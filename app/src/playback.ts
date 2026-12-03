@@ -2,6 +2,7 @@ import { MIDIControllers } from "spessasynth_core";
 import { WorkletSynthesizer } from "spessasynth_lib";
 import processorUrl from "spessasynth_lib/dist/spessasynth_processor.min.js?url";
 import type { Playback } from "./api";
+import { clock } from "./tempo";
 import { measureLen, Score } from "./types";
 
 const SOUNDFONT_URL = "/soundfonts/MuseScore_General.sf3";
@@ -47,7 +48,7 @@ export class Player {
   }
 
   /** `sounds` come from the Rust core with ties already merged. */
-  async play(score: Score, { sounds, channels, pedals, order }: Playback, fromMeasure: number, onTick: (key: string | null) => void, onEnd: () => void) {
+  async play(score: Score, { sounds, channels, pedals, order, tempos }: Playback, fromMeasure: number, onTick: (key: string | null) => void, onEnd: () => void) {
     this.stop();
     await this.init();
     const ctx = this.ctx!;
@@ -62,8 +63,10 @@ export class Player {
       acc += measureLen(score, mi);
     }
     const fromIdx = Math.max(0, order.indexOf(fromMeasure));
-    const secPerTick = 60 / (score.tempo * 480);
     const base = offsets[fromIdx] ?? 0;
+    const time = clock(tempos);
+    /** Seconds from the start position to a tick of playing time. */
+    const sec = (tick: number) => time(tick) - time(base);
 
     score.parts.forEach((p, i) => {
       if (!p.percussion) synth.programChange(channels[i], p.program);
@@ -75,8 +78,8 @@ export class Player {
     for (const s of sounds) {
       if (s.start < base) continue;
       const ch = s.channel;
-      const at = (s.start - base) * secPerTick;
-      const off = at + s.ticks * secPerTick * 0.98;
+      const at = sec(s.start);
+      const off = at + (sec(s.start + s.ticks) - at) * 0.98;
       evs.push({ at, on: true, ch, midi: s.midi, vel: s.velocity }, { at: off, on: false, ch, midi: s.midi, vel: 0 });
       endSec = Math.max(endSec, off);
       this.channels.add(ch);
@@ -88,7 +91,7 @@ export class Player {
         pedalState.set(p.channel, p.down);
         continue;
       }
-      evs.push({ at: (p.at - base) * secPerTick, on: false, ch: p.channel, midi: 0, vel: 0, pedal: p.down ? 127 : 0 });
+      evs.push({ at: sec(p.at), on: false, ch: p.channel, midi: 0, vel: 0, pedal: p.down ? 127 : 0 });
       this.channels.add(p.channel);
     }
     for (const [ch, down] of pedalState) if (down) evs.push({ at: 0, on: false, ch, midi: 0, vel: 0, pedal: 127 });
@@ -97,7 +100,7 @@ export class Player {
     const timeline: { at: number; key: string }[] = [];
     for (let k = fromIdx; k < order.length; k++) {
       const mi = order[k];
-      for (const e of score.parts[0].measures[mi]?.events ?? []) timeline.push({ at: (offsets[k] + e.start - base) * secPerTick, key: `${mi}:${e.start}` });
+      for (const e of score.parts[0].measures[mi]?.events ?? []) timeline.push({ at: sec(offsets[k] + e.start), key: `${mi}:${e.start}` });
     }
 
     const t0 = ctx.currentTime + 0.1;

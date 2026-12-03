@@ -3,7 +3,7 @@ import { For, Show } from "solid-js";
 import { api } from "../api";
 import type { AppContext } from "../appCommands";
 import type { Registry } from "../commands";
-import { measureLen, measureNumber, PPQ, timeAt } from "../types";
+import { measureLen, measureNumber, PPQ, tempoMarkAt, timeAt } from "../types";
 import { createCommandControls } from "./CommandControls";
 
 export function Toolbars(props: { registry: Registry; ctx: AppContext }) {
@@ -11,6 +11,8 @@ export function Toolbars(props: { registry: Registry; ctx: AppContext }) {
   const { Cell, Cells, Menu } = createCommandControls(props.registry);
   const ids = (prefix: string) => props.registry.all().filter((c) => c.id.startsWith(prefix)).map((c) => c.id);
   const score = ed.score;
+  /** Tempo mark in force at the cursor. */
+  const mark = () => tempoMarkAt(score()!, ed.cursor().m, ed.cursor().start);
   /** "measure.beat" of the cursor. */
   const position = () => {
     const s = score();
@@ -33,8 +35,8 @@ export function Toolbars(props: { registry: Registry; ctx: AppContext }) {
         <Cell id="play.toggle" class="play" text />
         <span class="position" title="Compás y pulso del cursor">{position()}</span>
         <Show when={score()}>
-          <label class="field" title="Tempo de toda la pieza (negras por minuto)">♩ =
-            <input class="tempo" type="number" min="20" max="300" value={score()!.tempo} onChange={(e) => ed.run(api.setTempo(Number(e.currentTarget.value)))} />
+          <label class="field" title="Tempo en el cursor (negras por minuto). Al cambiarlo se cambia la marca en vigor; para añadir un cambio usa la paleta Tempo">♩ =
+            <input class="tempo" type="number" min="20" max="300" value={mark().bpm} onChange={(e) => ed.run(api.setTempoAt(mark().measure, mark().tick, Number(e.currentTarget.value)))} />
           </label>
         </Show>
         <span class="grow" />

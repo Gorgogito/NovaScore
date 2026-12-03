@@ -39,6 +39,8 @@ Guardar como MuseScore: Archivo ▸ Exportar ▸ MuseScore escribe .mscz/.mscx (
 
 Anacrusa y compases irregulares: selecciona el compás y usa Añadir ▸ Propiedades del compás… para darle su duración real; un primer compás más corto no se numera. Las barras doble, final, discontinua y punteada están en la paleta «Barras de compás». Ejemplo: `../samples/anacrusa.musicxml`.
 
+Cambios de tempo: selecciona una nota y elige en la paleta «Tempo» (o escribe el valor); vale hasta el siguiente cambio. «Quitar cambio de tempo» lo elimina. Ejemplo: `../samples/tempos.musicxml`.
+
 Cambios de compás: selecciona un compás y elige en la paleta «Indicaciones de compás» (las armaduras funcionan igual); vale desde ahí hasta el siguiente cambio.
 
 MuseScore: «Importar MuseScore» (o pasar el archivo como argumento) lee .mscz y .mscx de las versiones 2, 3 y 4. Herramienta de diagnóstico: `cargo run --release --example mscx_info -- archivo.mscz` (en `crates/nova-core`).

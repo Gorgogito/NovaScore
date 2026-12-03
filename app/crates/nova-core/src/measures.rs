@@ -143,6 +143,7 @@ impl Score {
             }
         }
         self.chords.retain(|c| c.measure != m || c.tick < len);
+        self.trim_tempo_changes();
         Ok(())
     }
 }

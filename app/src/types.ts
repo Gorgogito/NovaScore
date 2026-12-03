@@ -174,6 +174,8 @@ export interface Score {
   time: TimeSig;
   /** Later changes (measure is 0-based); each applies until the next one. */
   time_changes?: { measure: number; time: TimeSig }[];
+  /** Tempo changes after the initial `tempo`, sorted by position. */
+  tempo_changes?: TempoChange[];
   /** Measures with a length of their own (pick-up and irregular bars). */
   measure_lengths?: { measure: number; ticks: number }[];
   /** Special barlines at the end of a measure. */
@@ -287,6 +289,19 @@ export const displayScore = (s: Score): Score => {
     }),
   };
 };
+
+/** The tempo from a position until the next change (quarter notes per minute). */
+export interface TempoChange {
+  measure: number;
+  tick: number;
+  bpm: number;
+  /** It sounds but no mark is printed. */
+  hidden?: boolean;
+}
+
+/** Position of the tempo mark in force at a position (the start of the piece when there is no change before it). */
+export const tempoMarkAt = (s: Score, m: number, tick: number): TempoChange =>
+  [...(s.tempo_changes ?? [])].reverse().find((c) => c.measure < m || (c.measure === m && c.tick <= tick)) ?? { measure: 0, tick: 0, bpm: s.tempo };
 
 export type BarlineKind = "double" | "final" | "dashed" | "dotted";
 

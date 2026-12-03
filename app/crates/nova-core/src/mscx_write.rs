@@ -381,6 +381,12 @@ fn has_pitch(e: Option<&Event>, midi: i32) -> bool {
     matches!(e.map(|x| &x.content), Some(Content::Note { pitches, .. }) if pitches.iter().any(|q| q.midi() == midi))
 }
 
+/// A tempo mark ("quarter = bpm"); the value is in quarter notes per second.
+fn mscx_tempo(bpm: u32, hidden: bool) -> String {
+    let visible = if hidden { "\n            <visible>0</visible>" } else { "" };
+    format!("<Tempo>\n            <tempo>{:.5}</tempo>\n            <followText>1</followText>{visible}\n            <text><sym>metNoteQuarterUp</sym> = {bpm}</text>\n            </Tempo>", bpm as f64 / 60.0)
+}
+
 /// One voice of one measure.
 #[allow(clippy::too_many_arguments)]
 fn write_voice(out: &mut String, evs: &[Event], voice: usize, mlen: u32, prev_last: Option<&Event>, next_first: Option<&Event>, indent: &str, marks: &[Marks], tail: &[(SpannerKind, i32, i64)]) {
@@ -767,6 +773,28 @@ pub fn export_mscx(score: &Score) -> String {
                 } else {
                     evs
                 };
+                // Tempo changes go before the event that starts there (in any voice; else the one sounding in voice 1).
+                let with_tempo: Vec<Event>;
+                let mut evs = evs;
+                if pi == 0 {
+                    let starts_in = |v: usize, tick: u32| m.voice(v).map_or(false, |e| e.iter().any(|e| e.start == tick));
+                    let here: Vec<(u32, String)> = score
+                        .tempo_changes
+                        .iter()
+                        .filter(|c| c.measure == mi && (0..m.voice_count()).find(|&w| starts_in(w, c.tick)).unwrap_or(0) == v)
+                        .map(|c| (c.tick, mscx_tempo(c.bpm, c.hidden)))
+                        .collect();
+                    if !here.is_empty() {
+                        let mut owned = evs.to_vec();
+                        for (tick, xml) in here {
+                            if let Some(e) = owned.iter_mut().find(|e| e.start <= tick && tick < e.start + e.ticks) {
+                                e.extras.insert(0, Extra { place: ExtraPlace::Before, xml });
+                            }
+                        }
+                        with_tempo = owned;
+                        evs = &with_tempo;
+                    }
+                }
                 x.push_str("        <voice>\n");
                 if v == 0 {
                     if mi == 0 || starts_of(mi).is_some() {
@@ -786,12 +814,7 @@ pub fn export_mscx(score: &Score) -> String {
                             let _ = writeln!(x, "          <KeySig>\n            <concertKey>{}</concertKey>{actual}\n            </KeySig>", score.part_key_at(pi, 0));
                         }
                         if pi == 0 {
-                            let _ = writeln!(
-                                x,
-                                "          <Tempo>\n            <tempo>{:.5}</tempo>\n            <followText>1</followText>\n            <text><sym>metNoteQuarterUp</sym> = {}</text>\n            </Tempo>",
-                                score.tempo as f64 / 60.0,
-                                score.tempo
-                            );
+                            let _ = writeln!(x, "          {}", mscx_tempo(score.tempo, false));
                         }
                     }
                 }

@@ -291,7 +291,17 @@ El punto 4 va por bloques: **4a** duración y barra por compás (hecho), 4b camb
 - Las demás muestras vuelven igual salvo `septillos` (1 tick de redondeo, ya ocurría en el commit anterior) y `cambios_tonalidad`, donde MuseScore exporta la barra doble que pone solo antes del cambio.
 - Límites: el diálogo de nueva partitura no ofrece anacrusa; un compás irregular vacío muestra varios silencios; la importación de audio y MIDI no crea anacrusas; no hay barra invisible ni barras por pentagrama.
 
+### Paridad con MuseScore, fase 0 (4b): cambios de tempo (2026-12-03)
 
+- Modelo (`nova-core/src/tempo.rs`): `Score.tempo` sigue siendo el inicial y `Score.tempo_changes` los posteriores (compás, tick, ♩ por minuto, `hidden`). `tempo_map()` los despliega en tiempo de reproducción (con repeticiones); lo usan el MIDI y el reproductor (`src/tempo.ts`).
+- Formatos: `.mscz`, MusicXML y MIDI leen y escriben todos los cambios (antes solo el primero). Un MIDI con más de 32 cambios los toca sin imprimirlos.
+- La pista de dirección del MIDI sigue ahora el orden de reproducción: antes los cambios de compás y tonalidad no se desplegaban con las repeticiones.
+- Interfaz: la paleta Tempo y su campo actúan desde la nota seleccionada; el campo de la barra edita la marca en vigor. La marca inicial solo se dibuja cuando hay cambios.
+- Comprobado: 190 pruebas del núcleo, 13 de `src-tauri`, 11 del frontend; MuseScore lee posiciones, valores y ocultos de `samples/tempos.musicxml` (también tras volver a guardar el `.mscz`); PDF; por CDP 12 de tempo (incluida la duración real de la reproducción) y las regresiones anteriores.
+- Límites: sin texto de tempo («Allegro») ni figura distinta de la negra, se redondea a entero, sin rit./accel., las marcas no se seleccionan con el ratón; la importación de audio sigue dando un tempo constante.
+- Visto de paso y sin arreglar: al abrir un `.mscz` de varias partes vuelto a guardar por MuseScore, los signos de repetición quedan solo en el primer pentagrama.
+
+### Requisitos de hardware orientativos
 Basic Pitch: CPU, ~1–2 GB RAM. Demucs/MT3/piano de alta precisión: GPU NVIDIA con ≥6–8 GB VRAM recomendable. Audiveris: Java 17+, ~2 GB RAM.
 
 ## 8. Contenido del traspaso

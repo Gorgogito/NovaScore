@@ -2,7 +2,7 @@
 import { api } from "./api";
 import { Command, createRegistry } from "./commands";
 import { BASE, DUR_LABEL, KEY_NAMES, LETTER_STEP, TIME_SIGS } from "./constants";
-import { ArticKind, BarlineKind, DYNAMICS, Jump, JUMP_TEXT, keyAt, SpannerKind, timeAt } from "./types";
+import { ArticKind, BarlineKind, DYNAMICS, Jump, JUMP_TEXT, keyAt, SpannerKind, tempoMarkAt, timeAt } from "./types";
 import type { Assistant } from "./state/assistant";
 import type { Editor } from "./state/editor";
 import type { Files } from "./state/files";
@@ -180,6 +180,12 @@ export function createAppCommands({ ed, files, assistant, fret, text, playback, 
 
   /** What the palettes apply from the cursor on, or to the instrument under it. */
   const part = () => ed.score()?.parts[ed.cursor().part];
+  /** The tempo change of the cursor's measure: the one at the cursor, else the closest before it, else the first. */
+  const tempoHere = () => {
+    const { m, start } = ed.cursor();
+    const here = (ed.score()?.tempo_changes ?? []).filter((c) => c.measure === m);
+    return [...here].reverse().find((c) => c.tick <= start) ?? here[0];
+  };
   const scoreCommands: Command[] = [
     { id: "measure.properties", label: "Propiedades del compás…", title: "Duración del compás seleccionado: anacrusa o compás irregular", run: () => setMeasureDialog(true) },
     ...BARLINES.map(([kind, name]): Command => {
@@ -191,7 +197,8 @@ export function createAppCommands({ ed, files, assistant, fret, text, playback, 
       const [num, den] = t.split("/").map(Number);
       return { id: `time.set.${t}`, label: t, title: `Compás de ${t} desde el seleccionado hasta el siguiente cambio (si hay notas con otra duración se vacían)`, checked: () => hasScore() && timeAt(ed.score()!, ed.cursor().m).num === num && timeAt(ed.score()!, ed.cursor().m).den === den, run: () => ed.run(api.setTime(ed.cursor().m, num, den)) };
     }),
-    ...([[60, "Lento"], [80, "Andante"], [100, "Moderato"], [120, "Allegro"], [144, "Vivace"], [176, "Presto"]] as const).map(([bpm, name]): Command => ({ id: `tempo.set.${bpm}`, label: `${name} ♩ = ${bpm}`, title: `Tempo de toda la pieza: ${bpm} negras por minuto`, checked: () => ed.score()?.tempo === bpm, run: () => ed.run(api.setTempo(bpm)) })),
+    ...([[60, "Lento"], [80, "Andante"], [100, "Moderato"], [120, "Allegro"], [144, "Vivace"], [176, "Presto"]] as const).map(([bpm, name]): Command => ({ id: `tempo.set.${bpm}`, label: `${name} ♩ = ${bpm}`, title: `${bpm} negras por minuto desde la nota seleccionada hasta el siguiente cambio`, checked: () => hasScore() && tempoMarkAt(ed.score()!, ed.cursor().m, ed.cursor().start).bpm === bpm, run: () => ed.run(api.setTempoAt(ed.cursor().m, ed.cursor().start, bpm)) })),
+    { id: "tempo.remove", label: "Quitar cambio de tempo", title: "Quita el cambio de tempo del compás seleccionado", enabled: () => !!tempoHere(), run: () => { const c = tempoHere(); if (c) return ed.run(api.removeTempo(c.measure, c.tick)); } },
     ...(["treble", "bass"] as const).map((clef): Command => ({ id: `clef.set.${clef}`, label: clef === "treble" ? "Clave de sol" : "Clave de fa", title: `${clef === "treble" ? "Clave de sol" : "Clave de fa"} para todo el instrumento seleccionado`, enabled: () => !!part() && !part()!.percussion, checked: () => part()?.clef === clef, run: () => ed.run(api.updatePart(ed.cursor().part, { clef })) })),
   ];
 

@@ -1,0 +1,190 @@
+//! Tempo along the piece: `Score::tempo` is the initial one and `Score::tempo_changes` the later ones.
+//! Values are quarter notes per minute.
+use crate::{EditError, Score};
+use serde::{Deserialize, Serialize};
+
+pub const MIN_TEMPO: u32 = 20;
+pub const MAX_TEMPO: u32 = 300;
+
+/// The tempo from `tick` of measure `measure` (0-based) until the next change.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TempoChange {
+    pub measure: usize,
+    pub tick: u32,
+    pub bpm: u32,
+    /// It sounds but no mark is printed.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub hidden: bool,
+}
+
+impl Score {
+    /// Tempo in force at a position of the score.
+    pub fn tempo_at(&self, measure: usize, tick: u32) -> u32 {
+        self.tempo_changes.iter().rev().find(|c| (c.measure, c.tick) <= (measure, tick)).map_or(self.tempo, |c| c.bpm)
+    }
+
+    /// Set the tempo from a position until the next change; the start of the piece sets the initial one. Setting the
+    /// tempo already in force there removes the change.
+    pub fn set_tempo_at(&mut self, measure: usize, tick: u32, bpm: u32) -> Result<(), EditError> {
+        if measure >= self.parts.iter().map(|p| p.measures.len()).max().unwrap_or(0) || tick >= self.measure_len(measure) {
+            return Err(EditError::OutOfRange);
+        }
+        let bpm = bpm.clamp(MIN_TEMPO, MAX_TEMPO);
+        if (measure, tick) == (0, 0) {
+            self.tempo = bpm;
+            return Ok(());
+        }
+        self.tempo_changes.retain(|c| (c.measure, c.tick) != (measure, tick));
+        if bpm != self.tempo_at(measure, tick) {
+            self.tempo_changes.push(TempoChange { measure, tick, bpm, hidden: false });
+            self.tempo_changes.sort_by_key(|c| (c.measure, c.tick));
+        }
+        Ok(())
+    }
+
+    /// Remove the change at a position (the initial tempo cannot be removed).
+    pub fn remove_tempo(&mut self, measure: usize, tick: u32) -> Result<(), EditError> {
+        let n = self.tempo_changes.len();
+        self.tempo_changes.retain(|c| (c.measure, c.tick) != (measure, tick));
+        if self.tempo_changes.len() == n {
+            Err(EditError::OutOfRange)
+        } else {
+            Ok(())
+        }
+    }
+
+    /// Tempo along the playing time (repeats unfolded): `(tick, bpm)` wherever it changes, the first at tick 0.
+    /// A repeated passage is played again with the tempo written on it.
+    pub fn tempo_map(&self) -> Vec<(u32, u32)> {
+        let mut map: Vec<(u32, u32)> = Vec::new();
+        let mut pos = 0;
+        for m in self.playback_order() {
+            let mut push = |tick: u32, bpm: u32| {
+                if map.last().map_or(true, |&(_, b)| b != bpm) {
+                    map.push((tick, bpm));
+                }
+            };
+            push(pos, self.tempo_at(m, 0));
+            for c in self.tempo_changes.iter().filter(|c| c.measure == m && c.tick > 0) {
+                push(pos + c.tick, c.bpm);
+            }
+            pos += self.measure_len(m);
+        }
+        if map.is_empty() {
+            map.push((0, self.tempo));
+        }
+        map
+    }
+
+    /// Drop the changes that no longer fall inside their measure.
+    pub(crate) fn trim_tempo_changes(&mut self) {
+        let mut changes = std::mem::take(&mut self.tempo_changes);
+        changes.retain(|c| c.tick < self.measure_len(c.measure));
+        self.tempo_changes = changes;
+    }
+
+    /// Replace the tempos with the marks read from a file, given by position. The one at the very start is the initial
+    /// tempo; a silent mark that changes nothing is left out.
+    pub(crate) fn set_tempo_marks(&mut self, marks: impl IntoIterator<Item = ((usize, u32), (u32, bool))>, measures: usize) {
+        self.tempo_changes.clear();
+        let mut sorted: Vec<((usize, u32), (u32, bool))> = marks.into_iter().collect();
+        sorted.sort_by_key(|m| m.0);
+        for ((mut measure, mut tick), (bpm, hidden)) in sorted {
+            if measure < measures && tick >= self.measure_len(measure) {
+                (measure, tick) = (measure + 1, 0);
+            }
+            if measure >= measures {
+                continue;
+            }
+            let bpm = bpm.clamp(MIN_TEMPO, MAX_TEMPO);
+            if (measure, tick) == (0, 0) {
+                self.tempo = bpm;
+            } else if !hidden || bpm != self.tempo_at(measure, tick) {
+                self.tempo_changes.retain(|c| (c.measure, c.tick) != (measure, tick));
+                self.tempo_changes.push(TempoChange { measure, tick, bpm, hidden });
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::io::{export_midi, export_musicxml, import_midi, import_musicxml};
+    use crate::mscx::import_mscz;
+    use crate::mscx_write::export_mscz;
+    use crate::{Pitch, TimeSig, PPQ};
+
+    /// 4 measures of quarters: 100, 60 from measure 1, 144 from the third beat of measure 2, silent 90 in measure 3.
+    fn piece() -> Score {
+        let mut s = Score::new("Tempo", TimeSig { num: 4, den: 4 }, 0, 4);
+        for m in 0..4 {
+            for b in 0..4 {
+                s.put_note(0, 0, m, b * PPQ, PPQ, vec![Pitch { step: (b % 7) as u8, alter: 0, octave: 4 }]).unwrap();
+            }
+        }
+        s.set_tempo_at(1, 0, 60).unwrap();
+        s.set_tempo_at(2, PPQ * 2, 144).unwrap();
+        s.set_tempo_at(3, 0, 90).unwrap();
+        s.tempo_changes[2].hidden = true;
+        s
+    }
+
+    fn metas(midi: &[u8]) -> Vec<u32> {
+        midi.windows(6).filter(|w| w[..3] == [0xff, 0x51, 0x03]).map(|w| (60_000_000.0 / u32::from_be_bytes([0, w[3], w[4], w[5]]) as f64).round() as u32).collect()
+    }
+
+    #[test]
+    fn tempo_in_force_and_editing() {
+        let mut s = piece();
+        assert_eq!((s.tempo_at(0, 0), s.tempo_at(1, 960), s.tempo_at(2, 959), s.tempo_at(2, 960), s.tempo_at(3, 0)), (100, 60, 60, 144, 90));
+        // the tempo already in force removes the change
+        s.set_tempo_at(1, 0, 100).unwrap();
+        assert_eq!(s.tempo_changes.len(), 2);
+        s.set_tempo_at(0, 0, 80).unwrap();
+        assert_eq!((s.tempo, s.tempo_changes.len()), (80, 2));
+        s.remove_tempo(2, 960).unwrap();
+        assert!(s.remove_tempo(2, 960).is_err() && s.remove_tempo(0, 0).is_err() && s.set_tempo_at(9, 0, 90).is_err());
+        // a change past the new end of its measure goes away
+        let mut s = piece();
+        s.set_measure_len(2, Some(PPQ)).unwrap();
+        assert_eq!(s.tempo_changes.iter().map(|c| c.measure).collect::<Vec<_>>(), vec![1, 3]);
+        s.set_time_at(0, TimeSig { num: 2, den: 4 });
+        assert!(s.tempo_changes.iter().all(|c| c.tick < s.measure_len(c.measure)));
+    }
+
+    #[test]
+    fn map_follows_the_playing_order() {
+        let mut s = piece();
+        assert_eq!(s.tempo_map(), vec![(0, 100), (1920, 60), (4800, 144), (5760, 90)]);
+        // measures 0-1 repeated: the repetition goes back to the first tempo
+        s.parts[0].measures[0].start_repeat = true;
+        s.parts[0].measures[1].end_repeat = 2;
+        assert_eq!(s.tempo_map()[..4], [(0, 100), (1920, 60), (3840, 100), (5760, 60)]);
+        assert_eq!(metas(&export_midi(&s))[..4], [100, 60, 100, 60]);
+    }
+
+    #[test]
+    fn nova_files_old_and_new() {
+        let s = piece();
+        assert_eq!(serde_json::from_str::<Score>(&serde_json::to_string(&s).unwrap()).unwrap(), s);
+        let plain = serde_json::to_string(&Score::new("x", TimeSig { num: 4, den: 4 }, 0, 2)).unwrap();
+        assert!(!plain.contains("tempo_changes"));
+        serde_json::from_str::<Score>(&plain).unwrap();
+    }
+
+    #[test]
+    fn round_trips() {
+        let s = piece();
+        for (name, back) in [
+            ("musicxml", import_musicxml(&export_musicxml(&s)).unwrap().score),
+            ("mscz", import_mscz(&export_mscz(&s, "x").unwrap()).unwrap().score),
+        ] {
+            assert_eq!((back.tempo, &back.tempo_changes), (s.tempo, &s.tempo_changes), "{name}");
+        }
+        // MIDI keeps when and how fast, not whether a mark is printed
+        let midi = import_midi(&export_midi(&s)).unwrap().score;
+        let plain = |s: &Score| s.tempo_changes.iter().map(|c| (c.measure, c.tick, c.bpm)).collect::<Vec<_>>();
+        assert_eq!((midi.tempo, plain(&midi)), (100, plain(&s)));
+    }
+}

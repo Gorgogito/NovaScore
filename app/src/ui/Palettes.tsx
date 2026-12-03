@@ -3,6 +3,7 @@ import { createSignal, For, Show } from "solid-js";
 import type { AppContext } from "../appCommands";
 import { labelOf, Registry } from "../commands";
 import { api } from "../api";
+import { tempoMarkAt } from "../types";
 import { createCommandControls } from "./CommandControls";
 
 interface Palette {
@@ -40,7 +41,7 @@ export function Palettes(props: { registry: Registry; ctx: AppContext }) {
     { name: "Armaduras", ids: ids("key.set."), layout: "wide", hint: "Desde el compás seleccionado" },
     { name: "Indicaciones de compás", ids: [...ids("time.set."), "measure.properties"], hint: "Desde el compás seleccionado" },
     { name: "Barras de compás", ids: [...ids("barline."), "mark.repeatStart", "mark.repeatEnd"], hint: "Al final del compás seleccionado" },
-    { name: "Tempo", ids: ids("tempo.set."), layout: "list", hint: "Para toda la pieza" },
+    { name: "Tempo", ids: [...ids("tempo.set."), "tempo.remove"], layout: "list", hint: "Desde la nota seleccionada" },
     { name: "Altura", ids: ids("mark.line.ottava") },
     { name: "Alteraciones", ids: ["note.flat", "note.natural", "note.sharp"] },
     { name: "Dinámicas", ids: [...ids("mark.dynamic."), "mark.crescendo", "mark.decrescendo"] },
@@ -81,7 +82,7 @@ export function Palettes(props: { registry: Registry; ctx: AppContext }) {
                 </div>
                 <Show when={p.name === "Tempo"}>
                   <label class="field palette-extra">♩ =
-                    <input type="number" min="20" max="300" value={ed.score()!.tempo} onChange={(e) => ed.run(api.setTempo(Number(e.currentTarget.value)))} />
+                    <input type="number" min="20" max="300" value={tempoMarkAt(ed.score()!, ed.cursor().m, ed.cursor().start).bpm} onChange={(e) => ed.run(api.setTempoAt(ed.cursor().m, ed.cursor().start, Number(e.currentTarget.value)))} />
                   </label>
                 </Show>
                 <Show when={p.hint}><p class="palette-hint">{p.hint}</p></Show>

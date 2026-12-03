@@ -268,12 +268,14 @@ struct Playback {
     pedals: Vec<PedalEvent>,
     /// Measures in the order they are played (repeats unfolded).
     order: Vec<usize>,
+    /// Tempo along the playing time: (tick, quarter notes per minute).
+    tempos: Vec<(u32, u32)>,
 }
 
 #[tauri::command]
 fn get_sounds(state: State<AppState>) -> Playback {
     let doc = lock(&state);
-    Playback { sounds: io::audible_sounds(&doc.score), channels: doc.score.midi_channels(), pedals: io::audible_pedals(&doc.score), order: doc.score.playback_order() }
+    Playback { sounds: io::audible_sounds(&doc.score), channels: doc.score.midi_channels(), pedals: io::audible_pedals(&doc.score), order: doc.score.playback_order(), tempos: doc.score.tempo_map() }
 }
 
 /// Save as MuseScore 4: a `.mscz` archive, or a bare `.mscx` when the path ends in `.mscx`.
@@ -637,14 +639,18 @@ fn set_key(state: State<AppState>, measure: usize, fifths: i8) -> Res {
     Ok(doc.score.clone())
 }
 
+/// Tempo from a position until the next change (the start of the piece sets the initial one).
 #[tauri::command]
-fn set_tempo(state: State<AppState>, tempo: u32) -> Res {
+fn set_tempo_at(state: State<AppState>, measure: usize, tick: u32, bpm: u32) -> Res {
     let mut doc = lock(&state);
-    doc.edit(|s| {
-        s.tempo = tempo.clamp(20, 300);
-        Ok(())
-    })
-    .map_err(|e| e.to_string())?;
+    doc.edit(|s| s.set_tempo_at(measure, tick, bpm)).map_err(|e| e.to_string())?;
+    Ok(doc.score.clone())
+}
+
+#[tauri::command]
+fn remove_tempo(state: State<AppState>, measure: usize, tick: u32) -> Res {
+    let mut doc = lock(&state);
+    doc.edit(|s| s.remove_tempo(measure, tick)).map_err(|e| e.to_string())?;
     Ok(doc.score.clone())
 }
 
@@ -874,7 +880,7 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             get_score, toggle_repeat, toggle_marker, set_jump, set_dynamic, set_text, set_lyric, set_lyric_extend, set_string, toggle_articulation, toggle_spanner, remove_spanners, add_part, remove_part, update_part, new_score, enter_note, add_pitch, toggle_tie, get_sounds, export_pdf, export_mscz, startup_export, startup_export_part, quit, export_midi, export_musicxml, import_musicxml, import_midi, import_mscz, import_audio, omr_startup, omr_status, set_omr_path, import_omr, cancel_omr, piano_model_status, download_piano_model, cancel_piano_download, delete_piano_model, enter_rest, make_tuplet, clear_tuplet, delete_event, transpose_event, add_measures, delete_events, transpose_events, toggle_articulation_events, set_dynamic_events, toggle_spanners, remove_spanners_spans,
-            set_tech, set_time, set_measure_len, set_barline, set_fifths, set_key, transpose_range, set_tempo, detect_chords, set_chord, add_accompaniment, continue_phrase, harmonize, review_score, clear_chords, undo, redo, save_score, load_score, autosave, recovery_info, recover_score, discard_recovery
+            set_tech, set_time, set_measure_len, set_barline, set_fifths, set_key, transpose_range, set_tempo_at, remove_tempo, detect_chords, set_chord, add_accompaniment, continue_phrase, harmonize, review_score, clear_chords, undo, redo, save_score, load_score, autosave, recovery_info, recover_score, discard_recovery
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

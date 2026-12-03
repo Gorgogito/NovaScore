@@ -310,6 +310,7 @@ export function layoutScore(score: Score, pageWidth = PAGE_W, opts: LayoutOption
     !(score.chords ?? []).some((c) => c.measure === m) &&
     !(score.measure_lengths ?? []).some((c) => c.measure === m) &&
     !(score.barlines ?? []).some((c) => c.measure === m || c.measure === m - 1) &&
+    !(score.tempo_changes ?? []).some((c) => !c.hidden && c.measure === m) &&
     !score.parts.some((p) => (p.spanners ?? []).some((sp) => sp.start.measure <= m && m <= sp.end.measure));
   const REST_BLOCK_W = 90;
   const blocks: Prepared[] = [];

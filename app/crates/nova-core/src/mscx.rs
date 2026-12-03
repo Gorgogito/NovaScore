@@ -533,7 +533,8 @@ pub fn import_mscx_styled(text: &str, style: Option<String>) -> Result<ImportRep
     // ---- measures of every staff
     let mut time_map: std::collections::BTreeMap<usize, TimeSig> = Default::default();
     let mut got_key = false;
-    let mut got_tempo = false;
+    // (measure, tick) -> (tempo, silent)
+    let mut tempo_marks: std::collections::BTreeMap<(usize, u32), (u32, bool)> = Default::default();
     let mut key_map: std::collections::BTreeMap<usize, i8> = Default::default();
     // key signature of each staff (concert key) by measure
     let mut staff_keys: Vec<std::collections::BTreeMap<usize, i8>> = vec![Default::default(); staves.len()];
@@ -601,12 +602,6 @@ pub fn import_mscx_styled(text: &str, style: Option<String>) -> Result<ImportRep
                             } else if c != staves[si].clef {
                                 clef_changes += 1;
                             }
-                        }
-                    }
-                    "Tempo" if !got_tempo => {
-                        if let Some(t) = child(el, "tempo").and_then(|c| c.text()).and_then(|t| t.trim().parse::<f64>().ok()) {
-                            score.tempo = ((t * 60.0).round() as u32).clamp(20, 300);
-                            got_tempo = true;
                         }
                     }
                     _ => {}
@@ -702,6 +697,13 @@ pub fn import_mscx_styled(text: &str, style: Option<String>) -> Result<ImportRep
                         match bend_of_text(t).filter(|_| staves[si].tab) {
                             Some(n) => pending_bend = Some(n),
                             None => pending_text = Some(t.clone()),
+                        }
+                    }
+                    if el.has_tag_name("Tempo") {
+                        // quarter notes per second
+                        if let Some(t) = child(el, "tempo").and_then(|c| c.text()).and_then(|t| t.trim().parse::<f64>().ok()) {
+                            let silent = child(el, "visible").and_then(|c| c.text()).map_or(false, |v| v.trim() == "0");
+                            tempo_marks.entry((mi, pos.max(0) as u32)).or_insert(((t * 60.0).round() as u32, silent));
                         }
                     }
                     let native_barline = barline_of(el);
@@ -970,6 +972,7 @@ pub fn import_mscx_styled(text: &str, style: Option<String>) -> Result<ImportRep
         }
     }
     score.measure_lengths = length_map.into_iter().filter(|&(m, t)| t != score.time_at(m).measure_ticks()).map(|(measure, ticks)| MeasureLength { measure, ticks }).collect();
+    score.set_tempo_marks(tempo_marks, max_measures);
     // the final barline of the last measure is the usual one
     score.barlines = barline_map.into_iter().filter(|&(m, k)| !(k == Barline::Final && m + 1 >= max_measures)).map(|(measure, kind)| BarlineMark { measure, kind }).collect();
     let lens: Vec<u32> = (0..max_measures.max(1)).map(|i| score.measure_len(i)).collect();

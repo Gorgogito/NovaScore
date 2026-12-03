@@ -1,3 +1,4 @@
+import type { TempoMap } from "./tempo";
 import { invoke } from "@tauri-apps/api/core";
 import type { EventRef } from "./selection";
 import type { BarlineKind, Jump, Marker, Pitch, Score, Spanner, SpannerKind, SpPos, Tech, Transpose } from "./types";
@@ -44,6 +45,8 @@ export interface Playback {
   pedals: PedalEvent[];
   /** Measures in playing order (repeats unfolded). */
   order: number[];
+  /** Tempo along the playing time. */
+  tempos: TempoMap;
 }
 type Imported = { score: Score; warnings: string[] };
 /** Opciones de la transcripción de audio; sin un campo se usa el valor automático. */
@@ -113,7 +116,8 @@ export const api = {
   /** Transpone de `from` a `to` (compases 0-based, incluidos) con armadura y cifrado. */
   transposeRange: (from: number, to: number, semitones: number) => invoke<Score>("transpose_range", { from, to, semitones }),
   setKey: (measure: number, fifths: number) => invoke<Score>("set_key", { measure, fifths }),
-  setTempo: (tempo: number) => invoke<Score>("set_tempo", { tempo }),
+  setTempoAt: (measure: number, tick: number, bpm: number) => invoke<Score>("set_tempo_at", { measure, tick, bpm }),
+  removeTempo: (measure: number, tick: number) => invoke<Score>("remove_tempo", { measure, tick }),
   detectChords: () => invoke<Score>("detect_chords"),
   setChord: (measure: number, tick: number, text: string) => invoke<Score>("set_chord", { measure, tick, text }),
   clearChords: () => invoke<Score>("clear_chords"),

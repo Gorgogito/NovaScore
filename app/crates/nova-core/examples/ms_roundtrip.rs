@@ -88,6 +88,11 @@ MuseScore {rb:?}"); }
     let layout = |s: &nova_core::Score| format!("lengths {:?} barlines {:?}", s.measure_lengths, s.barlines);
     let (la, lb) = (layout(&a), layout(&b));
     println!("measure lengths and barlines: {}", if la == lb { "(identical)".to_string() } else { format!("(DIFFERENT)\nours {la}\nMuseScore {lb}") });
+    let tempos = |s: &nova_core::Score| format!("{} {:?}", s.tempo, s.tempo_changes.iter().map(|c| (c.measure, c.tick, c.bpm, c.hidden)).collect::<Vec<_>>());
+    let (ta0, tb0) = (tempos(&a), tempos(&b));
+    println!("tempos: {}", if ta0 == tb0 { format!("(identical) {ta0}") } else { format!("(DIFFERENT)
+ours {ta0}
+MuseScore {tb0}") });
     let (ma, mb) = (marks(&a), marks(&b));
     println!("dynamics/articulations: ours {} / MuseScore {}", ma.len(), mb.len());
     if ma != mb {

@@ -5,6 +5,8 @@ pub mod beats;
 pub mod assist;
 pub mod chords;
 pub mod measures;
+pub mod tempo;
+pub use tempo::TempoChange;
 pub use measures::{Barline, BarlineMark, MeasureLength};
 pub mod io;
 pub mod mscx;
@@ -724,7 +726,11 @@ pub struct Score {
     /// Later key changes (concert key), sorted by measure and never equal to the key in force before them.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub key_changes: Vec<KeyChange>,
+    /// Initial tempo (quarter notes per minute).
     pub tempo: u32,
+    /// Later tempo changes, sorted by position.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub tempo_changes: Vec<TempoChange>,
     pub parts: Vec<Part>,
     /// Style settings (`score_style.mss`) of the MuseScore file this score came from.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -878,6 +884,7 @@ impl Score {
             fifths,
             key_changes: Vec::new(),
             tempo: 100,
+            tempo_changes: Vec::new(),
             measure_lengths: Vec::new(),
             barlines: Vec::new(),
             ms_style: None,
@@ -1480,6 +1487,9 @@ impl Score {
         for c in &other.measure_lengths {
             self.measure_lengths.push(MeasureLength { measure: c.measure + n0, ticks: c.ticks });
         }
+        for c in &other.tempo_changes {
+            self.tempo_changes.push(TempoChange { measure: c.measure + n0, ..*c });
+        }
         for b in &other.barlines {
             self.barlines.push(BarlineMark { measure: b.measure + n0, kind: b.kind });
         }
@@ -2021,6 +2031,7 @@ impl Score {
         // un acorde que queda fuera de su compás acortado ya no tiene dónde dibujarse
         let lens: Vec<u32> = (0..self.parts.first().map_or(0, |p| p.measures.len())).map(|i| self.measure_len(i)).collect();
         self.chords.retain(|c| lens.get(c.measure).map_or(false, |&l| c.tick < l));
+        self.trim_tempo_changes();
     }
 }
 

@@ -876,6 +876,12 @@ export function ScoreView(props: Props) {
     return out;
   };
 
+  /** Printed tempo marks. The initial one is only shown when the tempo changes later, as before. */
+  const tempoMarks = () => {
+    const changes = props.score.tempo_changes ?? [];
+    return changes.length ? [{ measure: 0, tick: 0, bpm: props.score.tempo }, ...changes.filter((c) => !c.hidden)] : [];
+  };
+
   /** Line (or lines) closing measure `m` at `x`; a repeat sign takes the place of a special barline. */
   const barline = (x: number, y: number, h: number, m: number) => {
     const line = (at: number, width = 1, dash?: string) => <line x1={at} x2={at} y1={y} y2={y + h} stroke="var(--ink)" stroke-width={width} stroke-dasharray={dash} />;
@@ -1125,6 +1131,20 @@ export function ScoreView(props: Props) {
                   const lift = Math.min(30, Math.max(0, idxTop - (bottomLineIndex(clef()) + 8) + 1) * (SP / 2));
                   return (
                     <text x={x - 2} y={tops[0] - 8 - lift} font-size="13" font-weight="600" fill="var(--ink)" font-family="system-ui" style={props.onChordClick ? { cursor: "pointer" } : undefined} onClick={(e) => props.onChordClick?.(c, e.clientX, e.clientY)}>{chordName(c, keyAt(props.score, c.measure), props.score.parts[0]?.transpose)}<title>{c.manual ? "Fijado a mano (se conserva al actualizar)" : "Detectado (se recalcula al actualizar)"}</title></text>
+                  );
+                }}
+              </For>
+              <For each={tempoMarks().filter((c) => sys.measures.some((m) => m.index === c.measure))}>
+                {(c) => {
+                  const m = sys.measures.find((x) => x.index === c.measure)!;
+                  const evs = m.lanes.filter((l) => l.part === 0).flatMap((l) => l.events).filter((le) => le.ev.start >= c.tick).sort((a, b) => a.ev.start - b.ev.start);
+                  const x = evs.length ? evs[0].x : m.x + m.headerW + 6;
+                  // above the measure numbers, and above the chord symbols when there are any
+                  const y = tops[0] - 36 - (props.score.chords?.length ? 18 : 0);
+                  return (
+                    <text class="tempo-mark" x={x - 2} y={y} font-size="13" font-weight="700" fill="var(--ink)" font-family="serif">
+                      <tspan font-family="Bravura" font-size="15">{String.fromCodePoint(0xeca5)}</tspan> = {c.bpm}
+                    </text>
                   );
                 }}
               </For>

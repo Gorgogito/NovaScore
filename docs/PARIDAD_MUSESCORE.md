@@ -93,7 +93,7 @@ Leyenda: ✅ está · 🟡 parcial · ❌ falta
 | Letra con estrofas y melismas | ✅ | 4 estrofas |
 | Texto de pentagrama | 🟡 | Solo texto plano |
 | Texto de sistema y de expresión | ❌ | |
-| Marcas de tempo y cambios de tempo (rit., accel.) | ❌ | Un único tempo para toda la pieza |
+| Marcas de tempo y cambios de tempo (rit., accel.) | 🟡 | Cambios a lo largo de la pieza; sin texto ni cambios graduales |
 | Formato (fuente, tamaño, negrita) | ❌ | |
 | Encabezado, pie, marcos de texto | ❌ | |
 
@@ -129,7 +129,7 @@ Es la distancia más grande: la maquetación actual (`layout.ts`) son unas 400 l
 | Función | Estado | Detalle |
 |---|---|---|
 | `.mscz/.mscx` leer v2–v4, escribir v4 | ✅ | Lo no entendido se conserva en archivos v4 |
-| MusicXML, MIDI | ✅ | MIDI sin tempo variable |
+| MusicXML, MIDI | ✅ | |
 | PDF | ✅ | |
 | PNG, SVG, audio (WAV/MP3/OGG/FLAC), vídeo MP4 | ❌ | |
 | Importar Guitar Pro, ABC, Capella y otros | ❌ | |
@@ -154,7 +154,7 @@ Audio a partitura local, detección de acordes, y asistente (acompañamiento, ar
 
 ## 2. Plan
 
-**Avance de la fase 0:** puntos 1, 2 y 3 hechos (2026-12-03: registro de órdenes, barra de menús y `App.tsx` repartido en módulos; selección general); del punto 4, hecha la parte de duración y barra por compás; pendientes tempo, clave y varios pentagramas, y los puntos 5 y 6.
+**Avance de la fase 0:** puntos 1, 2 y 3 hechos (2026-12-03: registro de órdenes, barra de menús y `App.tsx` repartido en módulos; selección general); del punto 4, hechas las partes de duración y barra por compás y de tempo; pendientes clave y varios pentagramas, y los puntos 5 y 6.
 
 Tamaño relativo: **S** pequeño · **M** medio · **L** grande · **XL** muy grande. No son fechas.
 

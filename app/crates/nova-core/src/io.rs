@@ -329,23 +329,30 @@ pub fn export_midi(score: &Score) -> Vec<u8> {
     vlq(&mut t0, 0);
     t0.extend([0xff, 0x03, score.title.len().min(127) as u8]);
     t0.extend(&score.title.as_bytes()[..score.title.len().min(127)]);
-    vlq(&mut t0, 0);
-    let us = 60_000_000 / score.tempo.max(1);
-    t0.extend([0xff, 0x51, 0x03, (us >> 16) as u8, (us >> 8) as u8, us as u8]);
-    let n_measures = score.parts.iter().map(|p| p.measures.len()).max().unwrap_or(0);
-    let measure_starts = score.measure_starts(n_measures);
+    // The conductor track follows the playing order, as the notes do (repeats unfolded).
+    let order = score.playback_order();
+    let offsets = play_offsets(score, &order);
     // one signature where the real length of the measures changes (pick-up and irregular bars get their own)
-    let mut sigs: Vec<(u32, TimeSig)> = vec![(0, score.actual_time_at(0))];
-    for (m, &start) in measure_starts.iter().enumerate().skip(1) {
-        let ts = score.actual_time_at(m);
-        if ts != sigs[sigs.len() - 1].1 {
+    let (mut sigs, mut keys): (Vec<(u32, TimeSig)>, Vec<(u32, i8)>) = (Vec::new(), Vec::new());
+    for (&m, &start) in order.iter().zip(&offsets) {
+        let (ts, key) = (score.actual_time_at(m), score.key_at(m));
+        if sigs.last().map_or(true, |s| s.1 != ts) {
             sigs.push((start, ts));
         }
+        if keys.last().map_or(true, |k| k.1 != key) {
+            keys.push((start, key));
+        }
     }
-    // time and key signatures share the conductor track, in tick order (time first when both start together)
-    let mut metas: Vec<(u32, Vec<u8>)> = sigs.into_iter().map(|(tick, ts)| (tick, vec![0xff, 0x58, 0x04, ts.num as u8, ts.den.max(1).ilog2() as u8, 24, 8])).collect();
-    let mut keys: Vec<(u32, i8)> = vec![(0, score.fifths)];
-    keys.extend(score.key_changes.iter().filter(|c| c.measure < n_measures).map(|c| (measure_starts[c.measure], c.fifths)));
+    // tempo, time and key signatures share the track, in tick order (in that order when they start together)
+    let mut metas: Vec<(u32, Vec<u8>)> = score
+        .tempo_map()
+        .into_iter()
+        .map(|(tick, bpm)| {
+            let us = 60_000_000 / bpm.max(1);
+            (tick, vec![0xff, 0x51, 0x03, (us >> 16) as u8, (us >> 8) as u8, us as u8])
+        })
+        .collect();
+    metas.extend(sigs.into_iter().map(|(tick, ts)| (tick, vec![0xff, 0x58, 0x04, ts.num as u8, ts.den.max(1).ilog2() as u8, 24, 8])));
     metas.extend(keys.into_iter().map(|(tick, f)| (tick, vec![0xff, 0x59, 0x02, f as u8, 0])));
     metas.sort_by_key(|m| m.0);
     let mut last_tick = 0u32;
@@ -703,6 +710,9 @@ pub fn export_musicxml(score: &Score) -> String {
             let tabs = tab_cache.entry((pi, v)).or_insert_with(|| score.tab_positions(pi, v));
             for (ei, e) in evs.iter().enumerate() {
                 if pi == 0 && v == 0 {
+                    for c in score.tempo_changes.iter().filter(|c| c.measure == mi && e.start <= c.tick && c.tick < e.start + e.ticks) {
+                        x.push_str(&xml_tempo(c, c.tick - e.start));
+                    }
                     // el acorde se escribe antes del evento que suena en su tick, con desplazamiento si cae a mitad
                     for c in score.chords.iter().filter(|c| c.measure == mi && e.start <= c.tick && c.tick < e.start + e.ticks) {
                         x.push_str(&xml_harmony(c, score.key_at(mi), c.tick - e.start));
@@ -910,6 +920,16 @@ fn measure_reach(meas: roxmltree::Node, mut divisions: f64) -> i64 {
         max = max.max(pos);
     }
     max
+}
+
+/// A tempo change `offset` ticks after the current position (a silent one is only a `<sound>`).
+fn xml_tempo(c: &TempoChange, offset: u32) -> String {
+    let off = if offset > 0 { format!("<offset>{offset}</offset>") } else { String::new() };
+    if c.hidden {
+        format!("      <sound tempo=\"{}\">{off}</sound>\n", c.bpm)
+    } else {
+        format!("      <direction placement=\"above\"><direction-type><metronome><beat-unit>quarter</beat-unit><per-minute>{t}</per-minute></metronome></direction-type>{off}<sound tempo=\"{t}\"/></direction>\n", t = c.bpm)
+    }
 }
 
 fn child_named<'a>(n: roxmltree::Node<'a, 'a>, tag: &str) -> Option<roxmltree::Node<'a, 'a>> {
@@ -1124,7 +1144,8 @@ pub fn import_musicxml(text: &str) -> Result<ImportReport, String> {
         score.composer = c.trim().to_string();
     }
     let mut time_map: std::collections::BTreeMap<usize, TimeSig> = Default::default();
-    let mut got_tempo = false;
+    // (measure, tick) -> (tempo, silent)
+    let mut tempo_marks: std::collections::BTreeMap<(usize, u32), (u32, bool)> = Default::default();
     let mut dropped = 0usize;
 
     // Part names/programs.
@@ -1410,15 +1431,17 @@ pub fn import_musicxml(text: &str) -> Result<ImportReport, String> {
                         if !is_sign && !raw_words.trim().is_empty() {
                             pending_text.insert(num_of(el, "staff").unwrap_or(1).max(1) as u32, raw_words.trim().to_string());
                         }
-                        if !got_tempo {
-                            let t = el
-                                .descendants()
-                                .find(|n| n.has_tag_name("sound") && n.attribute("tempo").is_some())
-                                .and_then(|n| n.attribute("tempo").and_then(|v| v.parse::<f64>().ok()))
-                                .or_else(|| el.attribute("tempo").and_then(|v| v.parse::<f64>().ok()));
-                            if let Some(t) = t {
-                                score.tempo = (t.round() as u32).clamp(20, 300);
-                                got_tempo = true;
+                        let t = el
+                            .descendants()
+                            .find(|n| n.has_tag_name("sound") && n.attribute("tempo").is_some())
+                            .and_then(|n| n.attribute("tempo").and_then(|v| v.parse::<f64>().ok()))
+                            .or_else(|| el.attribute("tempo").and_then(|v| v.parse::<f64>().ok()));
+                        if let Some(t) = t {
+                            let offset = (num_of(el, "offset").unwrap_or(0) as f64 * PPQ as f64 / divisions).round() as i64;
+                            let silent = el.has_tag_name("sound");
+                            let mark = tempo_marks.entry((mi, (pos + offset).max(0) as u32)).or_insert((t.round() as u32, silent));
+                            if mark.1 && !silent {
+                                *mark = (t.round() as u32, false);
                             }
                         }
                     }
@@ -1760,6 +1783,7 @@ pub fn import_musicxml(text: &str) -> Result<ImportReport, String> {
             score.measure_lengths.push(MeasureLength { measure: m, ticks: got as u32 });
         }
     }
+    score.set_tempo_marks(tempo_marks, max_measures);
     // the final barline of the last measure is the usual one
     score.barlines = barline_map.into_iter().filter(|&(m, k)| m < max_measures && !(k == Barline::Final && m + 1 == max_measures)).map(|(measure, kind)| BarlineMark { measure, kind }).collect();
     let lens: Vec<u32> = (0..max_measures).map(|i| score.measure_len(i)).collect();
@@ -1877,7 +1901,8 @@ pub fn import_midi(bytes: &[u8]) -> Result<ImportReport, String> {
     let mut warnings = Vec::new();
     let mut score = Score::new("MIDI importado", TimeSig { num: 4, den: 4 }, 0, 1);
     score.parts.clear();
-    let (mut got_tempo, mut got_key) = (false, false);
+    let mut got_key = false;
+    let mut tempo_events: Vec<(u32, u32)> = Vec::new();
     let mut ts_events: Vec<(u32, TimeSig)> = Vec::new();
     let mut key_events: Vec<(u32, i8)> = Vec::new();
 
@@ -1900,10 +1925,9 @@ pub fn import_midi(bytes: &[u8]) -> Result<ImportReport, String> {
                 TrackEventKind::Meta(MetaMessage::TrackName(n)) if track_name.is_empty() => {
                     track_name = String::from_utf8_lossy(n).trim().to_string();
                 }
-                TrackEventKind::Meta(MetaMessage::Tempo(us)) if !got_tempo => {
+                TrackEventKind::Meta(MetaMessage::Tempo(us)) => {
                     let us = us.as_int().max(1);
-                    score.tempo = ((60_000_000.0 / us as f64).round() as u32).clamp(20, 300);
-                    got_tempo = true;
+                    tempo_events.push((scale(t), ((60_000_000.0 / us as f64).round() as u32).clamp(20, 300)));
                 }
                 TrackEventKind::Meta(MetaMessage::TimeSignature(n, d, _, _)) => {
                     let den = 1u32 << d.min(5);
@@ -2140,6 +2164,28 @@ pub fn import_midi(bytes: &[u8]) -> Result<ImportReport, String> {
         warnings.push(format!("{hand_splits} pista(s) con un registro amplio se dividieron en dos pentagramas (mano derecha e izquierda, corte en do central)."));
     }
     warnings.push("Las notas se cuantizaron a semicorcheas (y a tercios, quintos o sextos de negra en los grupos irregulares); la percusión (canal 10) se importa como pentagrama de percusión.".into());
+    // Tempo: the first mark is the initial tempo; later ones are changes. A recording of a performance can have
+    // hundreds: they sound but are not printed.
+    tempo_events.sort_by_key(|e| e.0);
+    if let Some(&(_, first)) = tempo_events.first() {
+        let mut changes: Vec<(u32, u32)> = vec![(0, first)];
+        for &(tick, bpm) in &tempo_events[1..] {
+            let tick = ((tick + GRID / 2) / GRID) * GRID;
+            if changes.last().map_or(false, |c| c.0 == tick) {
+                changes.pop();
+            }
+            if changes.last().map_or(true, |c| c.1 != bpm) {
+                changes.push((tick, bpm));
+            }
+        }
+        let silent = changes.len() > 33;
+        if silent {
+            warnings.push(format!("{} cambios de tempo: se aplican al reproducir pero no se escriben en la partitura.", changes.len() - 1));
+        }
+        let measures = score.parts.iter().map(|p| p.measures.len()).max().unwrap_or(0);
+        let marks: Vec<((usize, u32), (u32, bool))> = changes.iter().map(|&(tick, bpm)| (score.locate(tick), (bpm, silent && tick > 0))).collect();
+        score.set_tempo_marks(marks, measures);
+    }
     Ok(ImportReport { score, warnings })
 }
 
