@@ -154,7 +154,7 @@ Audio a partitura local, detección de acordes, y asistente (acompañamiento, ar
 
 ## 2. Plan
 
-**Avance de la fase 0:** puntos 1, 2 y 3 hechos (2026-12-03: registro de órdenes, barra de menús y `App.tsx` repartido en módulos; selección general); del punto 4, completo (duración y barra por compás, tempo, clave e instrumentos de varios pentagramas), y los puntos 5 y 6.
+**Avance de la fase 0:** puntos 1, 2 y 3 hechos (2026-12-03: registro de órdenes, barra de menús y `App.tsx` repartido en módulos; selección general); del punto 4, completo (duración y barra por compás, tempo, clave e instrumentos de varios pentagramas); el 5, medido y corregido para editar partituras grandes (el PDF grande queda pendiente). Falta el punto 6.
 
 Tamaño relativo: **S** pequeño · **M** medio · **L** grande · **XL** muy grande. No son fechas.
 

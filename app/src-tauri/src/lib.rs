@@ -30,7 +30,7 @@ fn new_score(state: State<AppState>, title: String, num: u32, den: u32, fifths: 
         return Err("invalid time signature".into());
     }
     let mut doc = lock(&state);
-    doc.replace(Score::new(&title, TimeSig { num, den }, fifths.clamp(-7, 7), measures.clamp(1, 500)));
+    doc.replace(Score::new_piano(&title, TimeSig { num, den }, fifths.clamp(-7, 7), measures.clamp(1, 500)));
     Ok(doc.score.clone())
 }
 
@@ -894,7 +894,7 @@ fn initial_score() -> Score {
             }
         }
     }
-    Score::new("Sin título", TimeSig { num: 4, den: 4 }, 0, 16)
+    Score::new_piano("Sin título", TimeSig { num: 4, den: 4 }, 0, 16)
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]

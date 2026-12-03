@@ -1,7 +1,7 @@
 //! Instruments with several staves (piano, harp, organ). Every staff stays a `Part`; the staves after the first one
 //! of an instrument are marked `joined`. Name, sound and mixer belong to the instrument: all its staves hold the same
 //! values. Clefs, notes and slurs belong to each staff.
-use crate::{Clef, EditError, Score};
+use crate::{Clef, EditError, Score, TimeSig};
 use std::ops::Range;
 
 impl Score {
@@ -54,6 +54,14 @@ impl Score {
             p.solo = prev.solo;
             p.transpose = prev.transpose;
         }
+    }
+
+    /// The score the application starts with: a piano on two staves.
+    pub fn new_piano(title: &str, time: TimeSig, fifths: i8, measures: usize) -> Score {
+        let mut s = Score::new(title, time, fifths, measures);
+        let i = s.add_part("Piano", Clef::Bass, 0, false);
+        s.parts[i].joined = true;
+        s
     }
 
     /// Append an instrument with one staff per clef. Returns the index of its first staff.
@@ -126,7 +134,7 @@ mod tests {
     use crate::io::{export_midi, export_musicxml, import_midi, import_musicxml, sounds};
     use crate::mscx::import_mscz;
     use crate::mscx_write::export_mscz;
-    use crate::{Dynamic, Measure, PartUpdate, Pitch, SpPos, Spanner, SpannerKind, TimeSig, PPQ};
+    use crate::{Dynamic, Measure, PartUpdate, Pitch, SpPos, Spanner, SpannerKind, PPQ};
 
     fn p(step: u8, octave: i8) -> Vec<Pitch> {
         vec![Pitch { step, alter: 0, octave }]
@@ -189,6 +197,14 @@ mod tests {
         let mut s = piece();
         assert!(s.remove_part(0).is_ok());
         assert!(s.remove_part(1).is_err(), "the only instrument left");
+    }
+
+    #[test]
+    fn the_new_score_is_a_grand_staff() {
+        let s = Score::new_piano("x", TimeSig { num: 3, den: 4 }, 2, 4);
+        assert_eq!((s.instruments(), s.midi_channels()), (vec![0..2], vec![0, 0]));
+        assert_eq!((s.parts[0].clef, s.parts[1].clef), (Clef::Treble, Clef::Bass));
+        assert!(s.parts.iter().all(|p| p.name == "Piano" && p.measures.len() == 4));
     }
 
     #[test]

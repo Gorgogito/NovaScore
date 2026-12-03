@@ -2085,6 +2085,17 @@ impl Score {
     }
 }
 
+/// Memory the undo history aims to stay under, and the bytes one event of a snapshot takes (measured with
+/// `examples/perf.rs`).
+const UNDO_BYTES: usize = 500_000_000;
+const EVENT_BYTES: usize = 200;
+
+/// Steps of undo kept for a score: 500, fewer for very large scores, never under 50.
+fn undo_limit(score: &Score) -> usize {
+    let events: usize = score.parts.iter().flat_map(|p| &p.measures).map(|m| m.events.len() + m.voices.iter().map(Vec::len).sum::<usize>()).sum();
+    (UNDO_BYTES / (events.max(1) * EVENT_BYTES)).clamp(50, 500)
+}
+
 /// Document = score + linear undo/redo history (snapshot based).
 pub struct Document {
     pub score: Score,
@@ -2110,9 +2121,8 @@ impl Document {
         if self.score != before {
             self.undo.push(before);
             self.redo.clear();
-            if self.undo.len() > 500 {
-                self.undo.remove(0);
-            }
+            let excess = self.undo.len().saturating_sub(undo_limit(&self.score));
+            self.undo.drain(..excess);
         }
         Ok(r)
     }
@@ -2885,3 +2895,33 @@ mod tests {
     }
 }
 
+
+#[cfg(test)]
+mod undo_limit_tests {
+    use super::*;
+
+    #[test]
+    fn large_scores_keep_fewer_undo_steps() {
+        let time = TimeSig { num: 4, den: 4 };
+        assert_eq!(undo_limit(&Score::new("x", time, 0, 200)), 500);
+        let mut big = Score::new("x", time, 0, 500);
+        for _ in 0..39 {
+            big.add_part("p", Clef::Treble, 0, false);
+        }
+        // 20 000 events: 4 MB a step
+        assert_eq!(undo_limit(&big), 125);
+        let mut doc = Document::new(big);
+        for k in 0..130 {
+            doc.edit(|s| {
+                s.title = k.to_string();
+                Ok(())
+            })
+            .unwrap();
+        }
+        let mut steps = 0;
+        while doc.undo() {
+            steps += 1;
+        }
+        assert_eq!((steps, doc.score.title.as_str()), (125, "4"));
+    }
+}

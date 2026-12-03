@@ -315,9 +315,17 @@ El punto 4 va por bloques: **4a** duración y barra por compás (hecho), 4b camb
 - Modelo (`nova-core/src/instruments.rs`): cada pentagrama sigue siendo una `Part`; `joined` marca los que continúan el instrumento de la anterior. Nombre, sonido, mezclador, transposición y tonalidad propia son del instrumento (`update_part` los cambia en todos); claves, notas y líneas, de cada pentagrama. Quitar un instrumento quita sus pentagramas; comparten canal MIDI.
 - Formatos: `.mscz` escribe un `<Part>` con varios `<Staff>`, llave y barras unidas; MusicXML escribe un `<part>` con `<staves>` (antes, partes sueltas); ambos se leen igual. En MIDI, dos pistas seguidas con el mismo nombre y canal forman un instrumento. La importación de audio da un «Piano» en vez de «Mano derecha/izquierda».
 - Compatibilidad: al abrir un `.nova` antiguo, «Piano» + «Piano (2)» (o dos pentagramas del mismo `<Part>` de MuseScore) se unen (`Score::from_nova`).
-- Interfaz: llave, barras unidas, un nombre; tarjeta única en Instrumentos con «Separar» y «Unir al instrumento de arriba»; «Partes…» exporta por instrumento. Piano, órgano y arpa nacen con dos pentagramas; la partitura nueva sigue con uno.
+- Interfaz: llave, barras unidas, un nombre; tarjeta única en Instrumentos con «Separar» y «Unir al instrumento de arriba»; «Partes…» exporta por instrumento. Piano, órgano y arpa nacen con dos pentagramas, y también la partitura nueva (`Score::new_piano`).
 - Comprobado: 199 pruebas del núcleo, 13 de `src-tauri`, 11 del frontend; MuseScore lee igual `samples/piano.musicxml` (`.mscz`, vuelto a guardar y su MusicXML) y abre nuestro MusicXML con llave y todo; PDF completo y de la parte; por CDP 11 de 4d y las regresiones anteriores.
 - Límites: sin añadir o quitar pentagramas sueltos a un instrumento (salvo unir y separar), sin notación cruzada ni corchetes de familia; la tablatura no se combina con varios pentagramas; los signos de repetición no cruzan el hueco entre pentagramas; la distancia entre ellos es fija.
+
+### Paridad con MuseScore, fase 0 (5): rendimiento con partituras grandes (2026-12-03)
+
+- Medición: `cargo run --release --example perf` (núcleo; con una carpeta escribe las partituras de prueba como `.nova`) y, aparte, la aplicación optimizada cronometrada por CDP.
+- Causa: se dibujaban todos los sistemas y se rehacían en cada edición. Ahora `ScoreView` solo dibuja los cercanos a la pantalla (`src/viewport.ts`); el PDF los dibuja todos.
+- Antes → después (escribir una nota): 2×200 compases 344 → 36 ms; 12×200 2,3 s → 96 ms; 24×300 16 s → 0,25 s. Abrir 24×300: 7,3 s → 0,33 s. Memoria de JavaScript en 24×300: 3,3 GB → 69 MB.
+- Deshacer guarda copias completas: ahora se limita a unos 500 MB (500 pasos; 130 con 20 000 eventos; nunca menos de 50).
+- Pendiente: cada edición sigue devolviendo la partitura entera (unos 100 ms en 24×300); el PDF tarda 21 s en 12×200 y 61 s en 24×300 con la ventana ocupada; **fallo anterior**: en el PDF, los pentagramas que no caben en la página se cortan (con 24, se pierden del 14 en adelante).
 
 ### Requisitos de hardware orientativos
 Basic Pitch: CPU, ~1–2 GB RAM. Demucs/MT3/piano de alta precisión: GPU NVIDIA con ≥6–8 GB VRAM recomendable. Audiveris: Java 17+, ~2 GB RAM.

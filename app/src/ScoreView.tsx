@@ -1,10 +1,11 @@
-import { createMemo, For, Show, Match, Switch } from "solid-js";
+import { createEffect, createMemo, createSignal, For, onCleanup, onMount, Show, Match, Switch, untrack } from "solid-js";
 import { DRUM_X } from "./drum";
 import { ACC_GLYPH, ARTIC_GLYPH, CLEFS, dynamicText, ORNAMENT_GLYPH } from "./glyphs";
 import { JOINED_GAP, baseOf, bottomLineIndex, cancelledSigns, LayoutResult, LBeam, LEvent, LLane, LMeasure, LSystem, LYRIC_CHAR_W, LYRIC_LINE, SP, TAB_LYRIC_DY, TAB_SP, tabHeight, staffIdx, STAFF_H } from "./layout";
 import { tabPositions } from "./tab";
 import { instruments, ClefKind, clefAt, chordName, ChordMark, Cursor, EventData, JUMP_TEXT, keyAt, lyricCovers, measureLen, measureNumber, notatedTicks, partKeyAt, Pitch, PPQ, pitchMidi, Score, Spanner, SpPos, voiceEvents } from "./types";
 import { findEvent, Mark, Selection } from "./selection";
+import { systemsInBand } from "./viewport";
 
 const g = (cp: number) => String.fromCodePoint(cp);
 const g2 = g;
@@ -115,6 +116,36 @@ interface Props {
 }
 
 export function ScoreView(props: Props) {
+  // ---- only what is on screen is drawn -------------------------------------
+  let svg!: SVGSVGElement;
+  /** First and last system near the screen; printing draws them all. */
+  const [band, setBand] = createSignal<[number, number]>([0, -1], { equals: (a, b) => a[0] === b[0] && a[1] === b[1] });
+  const drawn = (i: number) => props.printMode || (i >= band()[0] && i <= band()[1]);
+  const measureBand = () => {
+    const canvas = svg.closest(".canvas");
+    const box = svg.getBoundingClientRect();
+    if (!canvas || !box.width) return setBand([0, props.layout.systems.length - 1]);
+    const view = canvas.getBoundingClientRect();
+    const scale = box.width / props.layout.width;
+    // half a screen more on each side, so that scrolling does not show blank paper
+    const margin = view.height / 2;
+    setBand(systemsInBand(props.layout.systems.map((s) => s.top), props.layout.height, (view.top - margin - box.top) / scale, (view.bottom + margin - box.top) / scale));
+  };
+  onMount(() => {
+    if (props.printMode) return;
+    const canvas = svg.closest(".canvas");
+    canvas?.addEventListener("scroll", measureBand, { passive: true });
+    // zoom, window size and the side panel all change the size of one of these
+    const sizes = new ResizeObserver(measureBand);
+    sizes.observe(svg);
+    if (canvas) sizes.observe(canvas);
+    createEffect(() => measureBand());
+    onCleanup(() => {
+      canvas?.removeEventListener("scroll", measureBand);
+      sizes.disconnect();
+    });
+  });
+
   const timeDigits = (n: number) => [...String(n)].map((d) => g(0xe080 + Number(d))).join("");
 
   /** Click area above and below a staff: the staves of one instrument are closer and share the gap. */
@@ -994,7 +1025,7 @@ export function ScoreView(props: Props) {
   };
 
   return (
-    <svg class="score" viewBox={`0 0 ${props.layout.width} ${props.layout.height}`} width={props.printMode ? String(props.layout.width) : "100%"} height={props.printMode ? String(props.layout.height) : undefined} role="img" aria-label="Partitura">
+    <svg ref={svg} class="score" viewBox={`0 0 ${props.layout.width} ${props.layout.height}`} width={props.printMode ? String(props.layout.width) : "100%"} height={props.printMode ? String(props.layout.height) : undefined} role="img" aria-label="Partitura">
       <Show when={props.showTitle !== false}>
         <text x={props.layout.width / 2} y={50} text-anchor="middle" font-size="26" font-weight="600" fill="var(--ink)" font-family="Georgia, serif">
           {props.score.title}
@@ -1007,168 +1038,171 @@ export function ScoreView(props: Props) {
         <text x={props.layout.width / 2} y={props.layout.height - 30} text-anchor="middle" font-size="11" fill="var(--ink-dim)" font-family="system-ui">{props.footer}</text>
       </Show>
       <For each={props.layout.systems}>
-        {(sys) => {
+        {(sys, index) => {
           if (sys.hidden) return null;
-          const tops = props.layout.staffTops(sys);
-          const first = sys.measures[0];
-          const last = sys.measures[sys.measures.length - 1];
-          return (
-            <g>
-              <For each={instruments(props.score).filter((r) => r.length > 1)}>
-                {(r) => {
-                  // brace over the staves of one instrument (the glyph is one staff high: it is stretched)
-                  const bottom = tops[r[r.length - 1]] + STAFF_H;
-                  return <text class="brace" transform={`translate(${first.x - 12} ${bottom}) scale(2.2 ${(bottom - tops[r[0]]) / STAFF_H})`} font-family="Bravura" font-size={FONT} fill="var(--ink)">{g(0xe000)}</text>;
-                }}
-              </For>
-              <For each={props.score.parts}>
-                {(part, pi) => {
-                  const top = tops[pi()];
-                  // barlines run through the staves of one instrument
-                  const lineH = () => (props.score.parts[pi() + 1]?.joined ? tops[pi() + 1] - top : STAFF_H);
-                  return (
-                    <g>
-                      <Show when={!part.tab_only}>
-                        <For each={[0, 1, 2, 3, 4]}>
-                          {(l) => <line x1={first.x} x2={last.x + last.width} y1={top + l * SP} y2={top + l * SP} stroke="var(--ink)" stroke-width={1} />}
-                        </For>
-                        <text x={first.x + 6} y={top + (part.percussion ? 2 : CLEFS[clefAt(part, first.index, 0)].line) * SP} class="clef" font-family="Bravura" font-size={FONT} fill="var(--ink)">
-                          {g(part.percussion ? 0xe069 : CLEFS[clefAt(part, first.index, 0)].glyph)}
-                        </text>
-                      </Show>
-                      <Show when={!part.joined && (sys === props.layout.systems[0] || instruments(props.score).length > 1)}>
-                        <text x={first.x + 4} y={top - 20} font-size="10" fill="var(--ink-dim)" font-family="system-ui" font-style="italic">{part.name}</text>
-                      </Show>
-                      <Show when={!part.percussion && !part.tab_only}>{keySig(top, first.x + 40, clefAt(part, first.index, 0), partKeyAt(props.score, part, first.index))}</Show>
-                      <For each={sys.measures}>
-                        {(m) => {
-                          const lanes = m.lanes.filter((l) => l.part === pi());
-                          // Hit areas: the active voice goes last so it wins when voices overlap.
-                          const hitOrder = [...lanes].sort((a, b) => Number(a.voice === props.cursor.voice) - Number(b.voice === props.cursor.voice));
-                          return (
-                            <g>
-                              <For each={part.tab_only ? [] : lanes}>
-                                {(lane) => {
-                                  const geo = computeBeams(lane, top, part.percussion);
+          const content = () => {
+            const tops = props.layout.staffTops(sys);
+            const first = sys.measures[0];
+            const last = sys.measures[sys.measures.length - 1];
+            return (
+              <g>
+                <For each={instruments(props.score).filter((r) => r.length > 1)}>
+                  {(r) => {
+                    // brace over the staves of one instrument (the glyph is one staff high: it is stretched)
+                    const bottom = tops[r[r.length - 1]] + STAFF_H;
+                    return <text class="brace" transform={`translate(${first.x - 12} ${bottom}) scale(2.2 ${(bottom - tops[r[0]]) / STAFF_H})`} font-family="Bravura" font-size={FONT} fill="var(--ink)">{g(0xe000)}</text>;
+                  }}
+                </For>
+                <For each={props.score.parts}>
+                  {(part, pi) => {
+                    const top = tops[pi()];
+                    // barlines run through the staves of one instrument
+                    const lineH = () => (props.score.parts[pi() + 1]?.joined ? tops[pi() + 1] - top : STAFF_H);
+                    return (
+                      <g>
+                        <Show when={!part.tab_only}>
+                          <For each={[0, 1, 2, 3, 4]}>
+                            {(l) => <line x1={first.x} x2={last.x + last.width} y1={top + l * SP} y2={top + l * SP} stroke="var(--ink)" stroke-width={1} />}
+                          </For>
+                          <text x={first.x + 6} y={top + (part.percussion ? 2 : CLEFS[clefAt(part, first.index, 0)].line) * SP} class="clef" font-family="Bravura" font-size={FONT} fill="var(--ink)">
+                            {g(part.percussion ? 0xe069 : CLEFS[clefAt(part, first.index, 0)].glyph)}
+                          </text>
+                        </Show>
+                        <Show when={!part.joined && (sys === props.layout.systems[0] || instruments(props.score).length > 1)}>
+                          <text x={first.x + 4} y={top - 20} font-size="10" fill="var(--ink-dim)" font-family="system-ui" font-style="italic">{part.name}</text>
+                        </Show>
+                        <Show when={!part.percussion && !part.tab_only}>{keySig(top, first.x + 40, clefAt(part, first.index, 0), partKeyAt(props.score, part, first.index))}</Show>
+                        <For each={sys.measures}>
+                          {(m) => {
+                            const lanes = m.lanes.filter((l) => l.part === pi());
+                            // Hit areas: the active voice goes last so it wins when voices overlap.
+                            const hitOrder = [...lanes].sort((a, b) => Number(a.voice === props.cursor.voice) - Number(b.voice === props.cursor.voice));
+                            return (
+                              <g>
+                                <For each={part.tab_only ? [] : lanes}>
+                                  {(lane) => {
+                                    const geo = computeBeams(lane, top, part.percussion);
+                                    return (
+                                      <g>
+                                        <For each={lane.events}>{(le, k) => renderEvent(lane, le, k(), top, m, sys, geo)}</For>
+                                        {tupletMarks(lane, top, geo)}
+                                        <For each={geo.lines}>
+                                          {(l) => <line x1={l.x1} y1={l.y1} x2={l.x2} y2={l.y2} stroke="var(--ink)" stroke-width={BEAM_T} />}
+                                        </For>
+                                      </g>
+                                    );
+                                  }}
+                                </For>
+                                <Show when={(m.restSpan ?? 0) > 1 && !part.tab_only}>
+                                  <line x1={m.x + m.headerW + 8} x2={m.x + m.width - 8} y1={top + 2 * SP} y2={top + 2 * SP} stroke="var(--ink)" stroke-width={SP * 0.5} />
+                                  <line x1={m.x + m.headerW + 8} x2={m.x + m.headerW + 8} y1={top + 1.2 * SP} y2={top + 2.8 * SP} stroke="var(--ink)" stroke-width={1.6} />
+                                  <line x1={m.x + m.width - 8} x2={m.x + m.width - 8} y1={top + 1.2 * SP} y2={top + 2.8 * SP} stroke="var(--ink)" stroke-width={1.6} />
+                                  <text x={m.x + (m.headerW + m.width) / 2} y={top - 6} text-anchor="middle" font-family="Georgia, serif" font-size="17" font-weight="600" fill="var(--ink)">{m.restSpan}</text>
+                                </Show>
+                                <Show when={m.showKey && !part.percussion && !part.tab_only && partKeyAt(props.score, part, m.index) !== partKeyAt(props.score, part, m.index - 1)}>
+                                  {keySig(top, m.x + 6, clefAt(part, m.index, 0), partKeyAt(props.score, part, m.index), partKeyAt(props.score, part, m.index - 1))}
+                                </Show>
+                                <For each={m.clefs.filter((c) => c.part === pi())}>
+                                  {(c) => (
+                                    <text x={c.x + 2} y={top + CLEFS[c.clef].line * SP} class="clef clef-change" font-family="Bravura" font-size={FONT} fill="var(--ink)">{g(CLEFS[c.clef].small)}</text>
+                                  )}
+                                </For>
+                                <Show when={m.showTime}>
+                                  <text x={m.x + m.headerW - 26} y={top + SP} font-family="Bravura" font-size={FONT} fill="var(--ink)">{timeDigits(m.time.num)}</text>
+                                  <text x={m.x + m.headerW - 26} y={top + 3 * SP} font-family="Bravura" font-size={FONT} fill="var(--ink)">{timeDigits(m.time.den)}</text>
+                                </Show>
+                                <Show when={!part.tab_only && props.cursor.part === pi() && props.cursor.m === m.index && !lanes.some((l) => l.voice === props.cursor.voice)}>
+                                  <rect x={m.x + m.headerW + 6} y={top - 6} width={16} height={STAFF_H + 12} rx={3} fill="var(--accent)" opacity={0.25} pointer-events="none" />
+                                </Show>
+                                <Show when={!props.printMode}>
+                                  <For each={hitOrder}>{(lane) => <For each={lane.events}>{(le) => renderHit(lane, le, top, m)}</For>}</For>
+                                </Show>
+                                {(() => {
+                                  const cur = props.score.parts[pi()].measures[m.index];
+                                  const next = props.score.parts[pi()].measures[m.index + 1];
+                                  const sameSystem = !!sys.measures.find((x) => x.index === m.index + 1);
+                                  const endsHere = (cur?.end_repeat ?? 0) > 0;
+                                  const startsNext = !!next?.start_repeat && sameSystem;
+                                  const bx = m.x + m.width;
+                                  const gy = top + STAFF_H;
                                   return (
                                     <g>
-                                      <For each={lane.events}>{(le, k) => renderEvent(lane, le, k(), top, m, sys, geo)}</For>
-                                      {tupletMarks(lane, top, geo)}
-                                      <For each={geo.lines}>
-                                        {(l) => <line x1={l.x1} y1={l.y1} x2={l.x2} y2={l.y2} stroke="var(--ink)" stroke-width={BEAM_T} />}
-                                      </For>
+                                      <Show when={endsHere && startsNext}>
+                                        <text x={bx} y={gy} text-anchor="middle" font-family="Bravura" font-size={FONT} fill="var(--ink)">{g(0xe042)}</text>
+                                      </Show>
+                                      <Show when={endsHere && !startsNext}>
+                                        <text x={bx + 1} y={gy} text-anchor="end" font-family="Bravura" font-size={FONT} fill="var(--ink)">{g(0xe041)}</text>
+                                      </Show>
+                                      <Show when={pi() === 0 && ((cur?.markers?.length ?? 0) > 0 || cur?.jump)}>
+                                        <For each={(cur?.markers ?? []).filter((k) => k === "Segno" || k === "Coda")}>
+                                          {(k) => (
+                                            <text x={m.x + (m.firstInSystem ? m.headerW : 0) + 16} y={top - 12} font-family="Bravura" font-size={String(SP * 2.4)} fill="var(--ink)">{g(k === "Segno" ? 0xe047 : 0xe048)}</text>
+                                          )}
+                                        </For>
+                                        <text x={bx - 4} y={top - 10} text-anchor="end" font-size="12" font-style="italic" font-family="serif" fill="var(--ink)">
+                                          {[...(cur?.markers ?? []).filter((k) => k === "ToCoda").map(() => "To Coda"), ...(cur?.markers ?? []).filter((k) => k === "Fine").map(() => "Fine"), ...(cur?.jump ? [JUMP_TEXT[cur.jump]] : [])].join("  ")}
+                                        </text>
+                                      </Show>
+                                      <Show when={cur?.start_repeat && !(m.index > 0 && (props.score.parts[pi()].measures[m.index - 1]?.end_repeat ?? 0) > 0 && !m.firstInSystem)}>
+                                        <text x={m.x + (m.firstInSystem ? m.headerW : 0) - 1} y={gy} font-family="Bravura" font-size={FONT} fill="var(--ink)">{g(0xe040)}</text>
+                                      </Show>
                                     </g>
                                   );
-                                }}
-                              </For>
-                              <Show when={(m.restSpan ?? 0) > 1 && !part.tab_only}>
-                                <line x1={m.x + m.headerW + 8} x2={m.x + m.width - 8} y1={top + 2 * SP} y2={top + 2 * SP} stroke="var(--ink)" stroke-width={SP * 0.5} />
-                                <line x1={m.x + m.headerW + 8} x2={m.x + m.headerW + 8} y1={top + 1.2 * SP} y2={top + 2.8 * SP} stroke="var(--ink)" stroke-width={1.6} />
-                                <line x1={m.x + m.width - 8} x2={m.x + m.width - 8} y1={top + 1.2 * SP} y2={top + 2.8 * SP} stroke="var(--ink)" stroke-width={1.6} />
-                                <text x={m.x + (m.headerW + m.width) / 2} y={top - 6} text-anchor="middle" font-family="Georgia, serif" font-size="17" font-weight="600" fill="var(--ink)">{m.restSpan}</text>
-                              </Show>
-                              <Show when={m.showKey && !part.percussion && !part.tab_only && partKeyAt(props.score, part, m.index) !== partKeyAt(props.score, part, m.index - 1)}>
-                                {keySig(top, m.x + 6, clefAt(part, m.index, 0), partKeyAt(props.score, part, m.index), partKeyAt(props.score, part, m.index - 1))}
-                              </Show>
-                              <For each={m.clefs.filter((c) => c.part === pi())}>
-                                {(c) => (
-                                  <text x={c.x + 2} y={top + CLEFS[c.clef].line * SP} class="clef clef-change" font-family="Bravura" font-size={FONT} fill="var(--ink)">{g(CLEFS[c.clef].small)}</text>
-                                )}
-                              </For>
-                              <Show when={m.showTime}>
-                                <text x={m.x + m.headerW - 26} y={top + SP} font-family="Bravura" font-size={FONT} fill="var(--ink)">{timeDigits(m.time.num)}</text>
-                                <text x={m.x + m.headerW - 26} y={top + 3 * SP} font-family="Bravura" font-size={FONT} fill="var(--ink)">{timeDigits(m.time.den)}</text>
-                              </Show>
-                              <Show when={!part.tab_only && props.cursor.part === pi() && props.cursor.m === m.index && !lanes.some((l) => l.voice === props.cursor.voice)}>
-                                <rect x={m.x + m.headerW + 6} y={top - 6} width={16} height={STAFF_H + 12} rx={3} fill="var(--accent)" opacity={0.25} pointer-events="none" />
-                              </Show>
-                              <Show when={!props.printMode}>
-                                <For each={hitOrder}>{(lane) => <For each={lane.events}>{(le) => renderHit(lane, le, top, m)}</For>}</For>
-                              </Show>
-                              {(() => {
-                                const cur = props.score.parts[pi()].measures[m.index];
-                                const next = props.score.parts[pi()].measures[m.index + 1];
-                                const sameSystem = !!sys.measures.find((x) => x.index === m.index + 1);
-                                const endsHere = (cur?.end_repeat ?? 0) > 0;
-                                const startsNext = !!next?.start_repeat && sameSystem;
-                                const bx = m.x + m.width;
-                                const gy = top + STAFF_H;
-                                return (
-                                  <g>
-                                    <Show when={endsHere && startsNext}>
-                                      <text x={bx} y={gy} text-anchor="middle" font-family="Bravura" font-size={FONT} fill="var(--ink)">{g(0xe042)}</text>
-                                    </Show>
-                                    <Show when={endsHere && !startsNext}>
-                                      <text x={bx + 1} y={gy} text-anchor="end" font-family="Bravura" font-size={FONT} fill="var(--ink)">{g(0xe041)}</text>
-                                    </Show>
-                                    <Show when={pi() === 0 && ((cur?.markers?.length ?? 0) > 0 || cur?.jump)}>
-                                      <For each={(cur?.markers ?? []).filter((k) => k === "Segno" || k === "Coda")}>
-                                        {(k) => (
-                                          <text x={m.x + (m.firstInSystem ? m.headerW : 0) + 16} y={top - 12} font-family="Bravura" font-size={String(SP * 2.4)} fill="var(--ink)">{g(k === "Segno" ? 0xe047 : 0xe048)}</text>
-                                        )}
-                                      </For>
-                                      <text x={bx - 4} y={top - 10} text-anchor="end" font-size="12" font-style="italic" font-family="serif" fill="var(--ink)">
-                                        {[...(cur?.markers ?? []).filter((k) => k === "ToCoda").map(() => "To Coda"), ...(cur?.markers ?? []).filter((k) => k === "Fine").map(() => "Fine"), ...(cur?.jump ? [JUMP_TEXT[cur.jump]] : [])].join("  ")}
-                                      </text>
-                                    </Show>
-                                    <Show when={cur?.start_repeat && !(m.index > 0 && (props.score.parts[pi()].measures[m.index - 1]?.end_repeat ?? 0) > 0 && !m.firstInSystem)}>
-                                      <text x={m.x + (m.firstInSystem ? m.headerW : 0) - 1} y={gy} font-family="Bravura" font-size={FONT} fill="var(--ink)">{g(0xe040)}</text>
-                                    </Show>
-                                  </g>
-                                );
-                              })()}
-                              {barline(m.x + m.width, top, lineH(), m.index)}
-                              <Show when={m === last && m.index === props.score.parts[0].measures.length - 1 && !props.score.barlines?.some((b) => b.measure === m.index)}>
-                                <line x1={m.x + m.width + 4} x2={m.x + m.width + 4} y1={top} y2={top + lineH()} stroke="var(--ink)" stroke-width={3.5} />
-                              </Show>
-                            </g>
-                          );
-                        }}
-                      </For>
-                      <line x1={first.x} x2={first.x} y1={top} y2={top + STAFF_H} stroke="var(--ink)" stroke-width={1.4} />
-                      <Show when={part.tuning && !part.percussion}>{tabStaff(pi(), top, sys)}</Show>
-                    </g>
-                  );
-                }}
-              </For>
-              <Show when={props.score.parts.length > 1}>
-                <line x1={first.x} x2={first.x} y1={tops[0]} y2={tops[tops.length - 1] + STAFF_H} stroke="var(--ink)" stroke-width={1.4} />
-              </Show>
-              <For each={(props.score.chords ?? []).filter((c) => sys.measures.some((m) => m.index === c.measure))}>
-                {(c) => {
-                  const m = sys.measures.find((x) => x.index === c.measure)!;
-                  // x del primer evento del primer pentagrama que empieza en el tick del acorde o después
-                  const evs = m.lanes.filter((l) => l.part === 0).flatMap((l) => l.events).filter((le) => le.ev.start >= c.tick).sort((a, b) => a.ev.start - b.ev.start);
-                  const x = evs.length ? evs[0].x : m.x + m.headerW + 6;
-                  // sube la etiqueta si hay notas (o sus plicas, ~7 medios espacios) por encima del pentagrama en este compás
-                  const idxTop = Math.max(-1e9, ...m.lanes.filter((l) => l.part === 0).flatMap((l) => l.events).map((le) => (le.ev.kind === "note" ? Math.max(...le.ev.pitches.map((q) => staffIdx(props.score.parts[0].percussion, q))) + 7 : -1e9)));
-                  const lift = Math.min(30, Math.max(0, idxTop - ((m.lanes.find((l) => l.part === 0)?.events[0]?.bottom ?? bottomLineIndex(props.score.parts[0].clef)) + 8) + 1) * (SP / 2));
-                  return (
-                    <text x={x - 2} y={tops[0] - 8 - lift} font-size="13" font-weight="600" fill="var(--ink)" font-family="system-ui" style={props.onChordClick ? { cursor: "pointer" } : undefined} onClick={(e) => props.onChordClick?.(c, e.clientX, e.clientY)}>{chordName(c, keyAt(props.score, c.measure), props.score.parts[0]?.transpose)}<title>{c.manual ? "Fijado a mano (se conserva al actualizar)" : "Detectado (se recalcula al actualizar)"}</title></text>
-                  );
-                }}
-              </For>
-              <For each={tempoMarks().filter((c) => sys.measures.some((m) => m.index === c.measure))}>
-                {(c) => {
-                  const m = sys.measures.find((x) => x.index === c.measure)!;
-                  const evs = m.lanes.filter((l) => l.part === 0).flatMap((l) => l.events).filter((le) => le.ev.start >= c.tick).sort((a, b) => a.ev.start - b.ev.start);
-                  const x = evs.length ? evs[0].x : m.x + m.headerW + 6;
-                  // above the measure numbers, and above the chord symbols when there are any
-                  const y = tops[0] - 36 - (props.score.chords?.length ? 18 : 0);
-                  return (
-                    <text class="tempo-mark" x={x - 2} y={y} font-size="13" font-weight="700" fill="var(--ink)" font-family="serif">
-                      <tspan font-family="Bravura" font-size="15">{String.fromCodePoint(0xeca5)}</tspan> = {c.bpm}
-                    </text>
-                  );
-                }}
-              </For>
-              <For each={sys.measures}>
-                {(m) => (
-                  <text x={m.x + m.headerW + 4} y={tops[0] - 22} font-size="10" fill="var(--ink-dim)" font-family="system-ui">{measureNumber(props.score, m.index)}</text>
-                )}
-              </For>
-            </g>
-          );
+                                })()}
+                                {barline(m.x + m.width, top, lineH(), m.index)}
+                                <Show when={m === last && m.index === props.score.parts[0].measures.length - 1 && !props.score.barlines?.some((b) => b.measure === m.index)}>
+                                  <line x1={m.x + m.width + 4} x2={m.x + m.width + 4} y1={top} y2={top + lineH()} stroke="var(--ink)" stroke-width={3.5} />
+                                </Show>
+                              </g>
+                            );
+                          }}
+                        </For>
+                        <line x1={first.x} x2={first.x} y1={top} y2={top + STAFF_H} stroke="var(--ink)" stroke-width={1.4} />
+                        <Show when={part.tuning && !part.percussion}>{tabStaff(pi(), top, sys)}</Show>
+                      </g>
+                    );
+                  }}
+                </For>
+                <Show when={props.score.parts.length > 1}>
+                  <line x1={first.x} x2={first.x} y1={tops[0]} y2={tops[tops.length - 1] + STAFF_H} stroke="var(--ink)" stroke-width={1.4} />
+                </Show>
+                <For each={(props.score.chords ?? []).filter((c) => sys.measures.some((m) => m.index === c.measure))}>
+                  {(c) => {
+                    const m = sys.measures.find((x) => x.index === c.measure)!;
+                    // x del primer evento del primer pentagrama que empieza en el tick del acorde o después
+                    const evs = m.lanes.filter((l) => l.part === 0).flatMap((l) => l.events).filter((le) => le.ev.start >= c.tick).sort((a, b) => a.ev.start - b.ev.start);
+                    const x = evs.length ? evs[0].x : m.x + m.headerW + 6;
+                    // sube la etiqueta si hay notas (o sus plicas, ~7 medios espacios) por encima del pentagrama en este compás
+                    const idxTop = Math.max(-1e9, ...m.lanes.filter((l) => l.part === 0).flatMap((l) => l.events).map((le) => (le.ev.kind === "note" ? Math.max(...le.ev.pitches.map((q) => staffIdx(props.score.parts[0].percussion, q))) + 7 : -1e9)));
+                    const lift = Math.min(30, Math.max(0, idxTop - ((m.lanes.find((l) => l.part === 0)?.events[0]?.bottom ?? bottomLineIndex(props.score.parts[0].clef)) + 8) + 1) * (SP / 2));
+                    return (
+                      <text x={x - 2} y={tops[0] - 8 - lift} font-size="13" font-weight="600" fill="var(--ink)" font-family="system-ui" style={props.onChordClick ? { cursor: "pointer" } : undefined} onClick={(e) => props.onChordClick?.(c, e.clientX, e.clientY)}>{chordName(c, keyAt(props.score, c.measure), props.score.parts[0]?.transpose)}<title>{c.manual ? "Fijado a mano (se conserva al actualizar)" : "Detectado (se recalcula al actualizar)"}</title></text>
+                    );
+                  }}
+                </For>
+                <For each={tempoMarks().filter((c) => sys.measures.some((m) => m.index === c.measure))}>
+                  {(c) => {
+                    const m = sys.measures.find((x) => x.index === c.measure)!;
+                    const evs = m.lanes.filter((l) => l.part === 0).flatMap((l) => l.events).filter((le) => le.ev.start >= c.tick).sort((a, b) => a.ev.start - b.ev.start);
+                    const x = evs.length ? evs[0].x : m.x + m.headerW + 6;
+                    // above the measure numbers, and above the chord symbols when there are any
+                    const y = tops[0] - 36 - (props.score.chords?.length ? 18 : 0);
+                    return (
+                      <text class="tempo-mark" x={x - 2} y={y} font-size="13" font-weight="700" fill="var(--ink)" font-family="serif">
+                        <tspan font-family="Bravura" font-size="15">{String.fromCodePoint(0xeca5)}</tspan> = {c.bpm}
+                      </text>
+                    );
+                  }}
+                </For>
+                <For each={sys.measures}>
+                  {(m) => (
+                    <text x={m.x + m.headerW + 4} y={tops[0] - 22} font-size="10" fill="var(--ink-dim)" font-family="system-ui">{measureNumber(props.score, m.index)}</text>
+                  )}
+                </For>
+              </g>
+            );
+          };
+          return <Show when={drawn(index())}>{untrack(content)}</Show>;
         }}
       </For>
       <For each={props.score.parts}>{(p, pi) => <For each={p.spanners ?? []}>{(sp) => renderSpanner(pi(), sp)}</For>}</For>
