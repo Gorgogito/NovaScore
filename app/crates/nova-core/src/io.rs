@@ -636,10 +636,8 @@ pub fn export_musicxml(score: &Score) -> String {
             if mi == 0 {
                 let (sign, line) = if part.tab_only && part.tuning.is_some() {
                     ("TAB", 5)
-                } else if part.clef == Clef::Treble {
-                    ("G", 2)
                 } else {
-                    ("F", 4)
+                    part.clef.xml()
                 };
                 // A transposing instrument reads its own key and writes <transpose>; pitches below are written ones.
                 let own_key = score.part_key_at(pi, 0);
@@ -709,6 +707,14 @@ pub fn export_musicxml(score: &Score) -> String {
             let mel = melismas.entry((pi, v)).or_insert_with(|| score.lyric_covers(pi, v));
             let tabs = tab_cache.entry((pi, v)).or_insert_with(|| score.tab_positions(pi, v));
             for (ei, e) in evs.iter().enumerate() {
+                // a clef change goes in the voice that has an event starting there (else in the first one)
+                for c in part.clef_changes.iter().filter(|c| !part.percussion && c.measure == mi && e.start <= c.tick && c.tick < e.start + e.ticks) {
+                    let starts = |w: usize| m.voice(w).map_or(false, |l| l.iter().any(|x| x.start == c.tick));
+                    if (0..m.voice_count()).find(|&w| starts(w)).unwrap_or(0) == v {
+                        let (sign, line) = c.clef.xml();
+                        let _ = writeln!(x, "      <attributes><clef><sign>{sign}</sign><line>{line}</line></clef></attributes>");
+                    }
+                }
                 if pi == 0 && v == 0 {
                     for c in score.tempo_changes.iter().filter(|c| c.measure == mi && e.start <= c.tick && c.tick < e.start + e.ticks) {
                         x.push_str(&xml_tempo(c, c.tick - e.start));
@@ -1169,6 +1175,7 @@ pub fn import_musicxml(text: &str) -> Result<ImportReport, String> {
     let mut staves: Vec<(String, u8, Clef, bool, Vec<Vec<Vec<Raw>>>)> = Vec::new();
     let mut staff_tr: std::collections::HashMap<usize, Transpose> = Default::default();
     let mut staff_tab: std::collections::HashMap<usize, Vec<u8>> = Default::default();
+    let mut staff_clefs: std::collections::HashMap<usize, Vec<((usize, u32), Clef)>> = Default::default();
     let mut staff_tab_only: std::collections::HashSet<usize> = Default::default();
     let mut key_read = false; // the score key comes from the first part
     let mut key_map: std::collections::BTreeMap<usize, i8> = Default::default();
@@ -1208,6 +1215,8 @@ pub fn import_musicxml(text: &str) -> Result<ImportReport, String> {
         let mut slur_open: std::collections::HashMap<(u32, usize, String), (usize, i64)> = Default::default();
         let mut wedge_open: std::collections::HashMap<(u32, String), (SpannerKind, usize, (usize, i64))> = Default::default();
         let mut clefs: std::collections::HashMap<u32, Clef> = Default::default();
+        // every clef of each staff with its position (measure, tick)
+        let mut clef_marks: std::collections::HashMap<u32, Vec<((usize, u32), Clef)>> = Default::default();
         // <transpose> of this part: its notes are written pitches and are stored as sounding ones.
         let mut part_tr: Option<Transpose> = None;
         let mut part_clef_tr: Option<Transpose> = None;
@@ -1276,8 +1285,12 @@ pub fn import_musicxml(text: &str) -> Result<ImportReport, String> {
                         }
                         for c in el.children().filter(|c| c.has_tag_name("clef")) {
                             let no = c.attribute("number").and_then(|v| v.parse().ok()).unwrap_or(1u32);
-                            let clef = if text_of(c, "sign").as_deref() == Some("F") { Clef::Bass } else { Clef::Treble };
+                            let sign = text_of(c, "sign").unwrap_or_default();
+                            let clef = Clef::from_xml(&sign, num_of(c, "line"));
                             clefs.insert(no, clef);
+                            if matches!(sign.as_str(), "G" | "F" | "C") {
+                                clef_marks.entry(no).or_default().push(((mi, pos.max(0) as u32), clef));
+                            }
                             // A clef with an octave sign (guitar: treble 8vb) only changes how the notes are drawn: the pitches
                             // of the file are already the sounding ones, so it is shown as a transposition without converting them.
                             if part_clef_tr.is_none() && text_of(c, "sign").as_deref() != Some("TAB") {
@@ -1517,9 +1530,8 @@ pub fn import_musicxml(text: &str) -> Result<ImportReport, String> {
                             continue;
                         }
                         let si = *staff_index.entry(staff).or_insert_with(|| {
-                            let clef = clefs.get(&staff).copied().unwrap_or(Clef::Treble);
                             let nm = if staff > 1 { format!("{pname} ({staff})") } else { pname.clone() };
-                            staves.push((nm, prog, clef, perc, Vec::new()));
+                            staves.push((nm, prog, Clef::Treble, perc, Vec::new()));
                             staff_sp.push(Vec::new());
                             staves.len() - 1
                         });
@@ -1693,10 +1705,9 @@ pub fn import_musicxml(text: &str) -> Result<ImportReport, String> {
                 staff_sp[first_staff_idx].push((0, SpannerKind::Volta, SpPos { measure: sm, tick: 0 }, SpPos { measure: em + 1, tick: 0 }, mask));
             }
         }
-        // Default clef lookup now that all attributes were read.
         for (staff, si) in &staff_index {
-            if let Some(c) = clefs.get(staff) {
-                staves[*si].2 = *c;
+            if let Some(marks) = clef_marks.remove(staff) {
+                staff_clefs.insert(*si, marks);
             }
         }
         for si in first_staff_idx..staves.len() {
@@ -1848,6 +1859,10 @@ pub fn import_musicxml(text: &str) -> Result<ImportReport, String> {
             .collect();
         part.percussion = perc;
         score.parts.push(part);
+        if let Some(marks) = staff_clefs.remove(&si).filter(|_| !perc) {
+            let pi = score.parts.len() - 1;
+            score.set_clef_marks(pi, marks);
+        }
     }
     score.unify_repeats();
     Ok(ImportReport { score, warnings })

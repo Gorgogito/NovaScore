@@ -2,6 +2,16 @@
 export const ACC_GLYPH: Record<number, number> = { [-2]: 0xe264, [-1]: 0xe260, 0: 0xe261, 1: 0xe262, 2: 0xe263 };
 export const SHARP_POS = [8, 5, 9, 6, 3, 7, 4];
 export const FLAT_POS = [4, 7, 3, 6, 2, 5, 1];
+
+/** Per clef: where the key signature goes (staff positions from the bottom line) and its symbols. `line` is the
+ *  staff space (from the top) where the glyph sits; `small` is the symbol used for a change inside the piece. */
+export const CLEFS = {
+  treble: { glyph: 0xe050, small: 0xe07a, line: 3, sharps: SHARP_POS, flats: FLAT_POS },
+  bass: { glyph: 0xe062, small: 0xe07c, line: 1, sharps: SHARP_POS.map((p) => p - 2), flats: FLAT_POS.map((p) => p - 2) },
+  alto: { glyph: 0xe05c, small: 0xe07b, line: 2, sharps: SHARP_POS.map((p) => p - 1), flats: FLAT_POS.map((p) => p - 1) },
+  // the tenor sharps do not follow the pattern of the other clefs
+  tenor: { glyph: 0xe05c, small: 0xe07b, line: 1, sharps: [2, 6, 3, 7, 4, 8, 5], flats: FLAT_POS.map((p) => p + 1) },
+} as const;
 // SMuFL dynamics are built from single letters: p m f r s z.
 const DYN_GLYPH: Record<string, number> = { p: 0xe520, m: 0xe521, f: 0xe522, r: 0xe523, s: 0xe524, z: 0xe525 };
 export const dynamicText = (name: string) => [...name].map((c) => String.fromCodePoint(DYN_GLYPH[c] ?? 0x20)).join("");

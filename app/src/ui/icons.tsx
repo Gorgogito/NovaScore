@@ -99,6 +99,8 @@ const FIXED: Record<string, () => JSX.Element> = {
   "text.chord": word("C7"),
   "clef.set.treble": clefIcon(0xe050, 22),
   "clef.set.bass": clefIcon(0xe062, 14),
+  "clef.set.alto": clefIcon(0xe05c, 18),
+  "clef.set.tenor": clefIcon(0xe05c, 14),
 };
 
 /** The symbol of a command, or `null` when it is better shown with its name. */

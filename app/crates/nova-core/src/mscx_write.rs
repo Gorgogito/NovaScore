@@ -151,7 +151,7 @@ fn generated_staff(p: &Part) -> String {
     if p.percussion {
         "<StaffType group=\"percussion\">\n          <name>perc5Line</name>\n          <keysig>0</keysig>\n          </StaffType>\n        <defaultClef>PERC</defaultClef>".into()
     } else {
-        let clef = if p.clef == Clef::Bass { "\n        <defaultClef>F</defaultClef>" } else { "" };
+        let clef = if p.clef == Clef::Treble { String::new() } else { format!("\n        <defaultClef>{}</defaultClef>", p.clef.mscx()) };
         format!("<StaffType group=\"pitched\">\n          <name>stdNormal</name>\n          </StaffType>{clef}")
     }
 }
@@ -385,6 +385,11 @@ fn has_pitch(e: Option<&Event>, midi: i32) -> bool {
 fn mscx_tempo(bpm: u32, hidden: bool) -> String {
     let visible = if hidden { "\n            <visible>0</visible>" } else { "" };
     format!("<Tempo>\n            <tempo>{:.5}</tempo>\n            <followText>1</followText>{visible}\n            <text><sym>metNoteQuarterUp</sym> = {bpm}</text>\n            </Tempo>", bpm as f64 / 60.0)
+}
+
+fn mscx_clef(c: Clef) -> String {
+    let t = c.mscx();
+    format!("<Clef>\n            <concertClefType>{t}</concertClefType>\n            <transposingClefType>{t}</transposingClefType>\n            </Clef>")
 }
 
 /// One voice of one measure.
@@ -795,6 +800,26 @@ pub fn export_mscx(score: &Score) -> String {
                         evs = &with_tempo;
                     }
                 }
+                // Clef changes inside the measure, like the tempo ones.
+                let with_clefs: Vec<Event>;
+                {
+                    let starts_in = |v: usize, tick: u32| m.voice(v).map_or(false, |e| e.iter().any(|e| e.start == tick));
+                    let here: Vec<_> = part
+                        .clef_changes
+                        .iter()
+                        .filter(|c| !part.percussion && c.measure == mi && c.tick > 0 && (0..m.voice_count()).find(|&w| starts_in(w, c.tick)).unwrap_or(0) == v)
+                        .collect();
+                    if !here.is_empty() {
+                        let mut owned = evs.to_vec();
+                        for c in here {
+                            if let Some(e) = owned.iter_mut().find(|e| e.start <= c.tick && c.tick < e.start + e.ticks) {
+                                e.extras.insert(0, Extra { place: ExtraPlace::Before, xml: mscx_clef(c.clef) });
+                            }
+                        }
+                        with_clefs = owned;
+                        evs = &with_clefs;
+                    }
+                }
                 x.push_str("        <voice>\n");
                 if v == 0 {
                     if mi == 0 || starts_of(mi).is_some() {
@@ -822,6 +847,10 @@ pub fn export_mscx(score: &Score) -> String {
                 let next_first = part.measures.get(mi + 1).and_then(|n| n.voice(v)).and_then(|e| e.first());
                 let (marks, tail) = compute_marks(score, part, v, mi, evs);
                 write_voice(&mut x, evs, v, mlen, prev_last, next_first, "          ", &marks, &tail);
+                // A clef change at the start of the next measure goes before the barline.
+                if let Some(c) = part.clef_changes.iter().find(|c| v == 0 && !part.percussion && c.measure == mi + 1 && c.tick == 0) {
+                    let _ = writeln!(x, "          {}", mscx_clef(c.clef));
+                }
                 if let Some(k) = score.barline_at(mi).filter(|_| v == 0) {
                     let _ = writeln!(x, "          <BarLine>\n            <subtype>{}</subtype>\n            </BarLine>", k.mscx_subtype());
                 }

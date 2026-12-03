@@ -1,7 +1,7 @@
 import type { TempoMap } from "./tempo";
 import { invoke } from "@tauri-apps/api/core";
 import type { EventRef } from "./selection";
-import type { BarlineKind, Jump, Marker, Pitch, Score, Spanner, SpannerKind, SpPos, Tech, Transpose } from "./types";
+import type { ClefKind, BarlineKind, Jump, Marker, Pitch, Score, Spanner, SpannerKind, SpPos, Tech, Transpose } from "./types";
 
 export interface Entered {
   score: Score;
@@ -18,7 +18,7 @@ export interface Sound {
 }
 export interface PartUpdate {
   name?: string;
-  clef?: "treble" | "bass";
+  clef?: ClefKind;
   program?: number;
   volume?: number;
   muted?: boolean;
@@ -102,7 +102,9 @@ export const api = {
   toggleSpanners: (spanners: { part: number; spanner: Spanner }[]) => invoke<Score>("toggle_spanners", { spanners }),
   removeSpannersSpans: (spans: { part: number; voice: number; from: SpPos; to: SpPos }[]) => invoke<Score>("remove_spanners_spans", { spans }),
 
-  addPart: (name: string, clef: "treble" | "bass", program: number, percussion: boolean, transpose?: Transpose, tuning?: number[]) =>
+  setClefAt: (part: number, measure: number, tick: number, clef: ClefKind) => invoke<Score>("set_clef_at", { part, measure, tick, clef }),
+  removeClef: (part: number, measure: number, tick: number) => invoke<Score>("remove_clef", { part, measure, tick }),
+  addPart: (name: string, clef: ClefKind, program: number, percussion: boolean, transpose?: Transpose, tuning?: number[]) =>
     invoke<Score>("add_part", { name, clef, program, percussion, transpose: transpose ?? null, tuning: tuning ?? null }),
   removePart: (part: number) => invoke<Score>("remove_part", { part }),
   updatePart: (part: number, update: PartUpdate) => invoke<Score>("update_part", { part, update }),

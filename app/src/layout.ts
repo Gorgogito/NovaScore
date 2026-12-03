@@ -1,5 +1,5 @@
 import { drumPos } from "./drum";
-import { EventData, measureLen, PPQ, notatedTicks, partKeyAt, PartKey, Pitch, pitchMidi, Score, timeAt, TimeSig, Transpose, voiceCount, voiceEvents } from "./types";
+import { ClefKind, clefAt, EventData, measureLen, PPQ, notatedTicks, partKeyAt, PartKey, Pitch, pitchMidi, Score, timeAt, TimeSig, Transpose, voiceCount, voiceEvents } from "./types";
 
 export const SP = 10; // staff space in px
 export const STAFF_H = SP * 4;
@@ -34,6 +34,8 @@ export interface LEvent {
   accs: LAccidental[];
   accCols: number;
   stemUp: boolean;
+  /** Bottom staff line of the clef in force at this event. */
+  bottom: number;
 }
 
 export interface LBeam {
@@ -66,6 +68,8 @@ export interface LMeasure {
   time: TimeSig;
   headerW: number;
   lanes: LLane[];
+  /** Clef changes drawn in this measure (a change at the start of the next one goes before its barline). */
+  clefs: { part: number; clef: ClefKind; x: number }[];
 }
 
 export interface LSystem {
@@ -103,8 +107,12 @@ export function keyAlter(fifths: number, step: number): number {
   return 0;
 }
 
-/** Diatonic index of the bottom staff line for each clef (E4 treble, G2 bass). */
-export const bottomLineIndex = (clef: "treble" | "bass") => (clef === "treble" ? 30 : 18);
+/** Diatonic index of the bottom staff line for each clef (E4 treble, G2 bass, F3 alto, D3 tenor). */
+const BOTTOM_LINE = { treble: 30, bass: 18, alto: 24, tenor: 22 };
+export const bottomLineIndex = (clef: ClefKind) => BOTTOM_LINE[clef];
+
+/** Room a small clef takes in front of a note or a barline. */
+const SMALL_CLEF_W = 24;
 
 export const diatonic = (p: Pitch) => p.octave * 7 + p.step;
 
@@ -192,6 +200,8 @@ export function layoutScore(score: Score, pageWidth = PAGE_W, opts: LayoutOption
     contentW: number;
     time: TimeSig;
     restSpan?: number;
+    /** Clef changes before the note of an onset, and before the closing barline (`onset` -1). */
+    clefs: { part: number; clef: ClefKind; onset: number }[];
   }
 
   const prepared: Prepared[] = [];
@@ -204,7 +214,7 @@ export function layoutScore(score: Score, pageWidth = PAGE_W, opts: LayoutOption
       const meas = p.measures[m];
       // in a pick-up bar the beats count from its end
       const beatOffset = m === 0 ? Math.max(0, (score.time.num * PPQ * 4) / score.time.den - mlen) : 0;
-      const bottom = bottomLineIndex(p.clef);
+      const bottomAt = (tick: number) => bottomLineIndex(p.percussion ? "treble" : clefAt(p, m, tick));
       const nv = meas ? voiceCount(meas) : 1;
       const multi = nv > 1;
       const partLanes: LLane[] = [];
@@ -213,8 +223,9 @@ export function layoutScore(score: Score, pageWidth = PAGE_W, opts: LayoutOption
         if (!evs && v > 0) continue;
         const events: LEvent[] = (evs ?? []).map((ev) => {
           const mid = midOf(ev, p.percussion);
+          const bottom = bottomAt(ev.start);
           const stemUp = multi ? v % 2 === 0 : mid !== null ? mid - bottom < 4 : false;
-          return { ev, voice: v, x: 0, slotX: 0, slotW: 0, accs: [], accCols: 0, stemUp };
+          return { ev, voice: v, x: 0, slotX: 0, slotW: 0, accs: [], accCols: 0, stemUp, bottom };
         });
         partLanes.push({ part: pi, voice: v, multi, events, beams: [] });
       }
@@ -256,7 +267,7 @@ export function layoutScore(score: Score, pageWidth = PAGE_W, opts: LayoutOption
         const close = (end: number) => {
           if (startIdx >= 0 && end - startIdx >= 1) {
             let sum = 0;
-            for (let k = startIdx; k <= end; k++) sum += (midOf(evs[k].ev, p.percussion) ?? 0) - bottom;
+            for (let k = startIdx; k <= end; k++) sum += (midOf(evs[k].ev, p.percussion) ?? 0) - evs[k].bottom;
             const up = multi ? lane.voice % 2 === 0 : sum / (end - startIdx + 1) < 4;
             for (let k = startIdx; k <= end; k++) evs[k].stemUp = up;
             lane.beams.push({ from: startIdx, to: end, stemUp: up });
@@ -291,11 +302,19 @@ export function layoutScore(score: Score, pageWidth = PAGE_W, opts: LayoutOption
       const oi = onsets.indexOf(le.ev.start);
       lyricW[oi] = Math.max(lyricW[oi], w);
     }
+    // Clef changes: before the first note from their tick on; after the last one, or at the start of the next
+    // measure, they go before the barline.
+    const clefs = score.parts.flatMap((p, part) =>
+      p.percussion || p.tab_only ? [] : (p.clef_changes ?? [])
+        .filter((c) => (c.measure === m && c.tick > 0) || (c.measure === m + 1 && c.tick === 0))
+        .map((c) => ({ part, clef: c.clef, onset: c.measure === m ? onsets.findIndex((o) => o >= c.tick) : -1 })),
+    );
     const slotW = onsets.map((o, i) => {
       const next = i + 1 < onsets.length ? onsets[i + 1] : mlen;
-      return Math.max(slotWeight(next - o) + (accCols[i] ? 3 + 10 * accCols[i] : 0), lyricW[i]);
+      const clefRoom = clefs.some((c) => c.onset === i) ? SMALL_CLEF_W : 0;
+      return Math.max(slotWeight(next - o) + (accCols[i] ? 3 + 10 * accCols[i] : 0) + clefRoom, lyricW[i]);
     });
-    prepared.push({ index: m, onsets, slotW, accCols, lanes, contentW: slotW.reduce((a, b) => a + b, 0), time: timeAt(score, m) });
+    prepared.push({ index: m, onsets, slotW, accCols, lanes, contentW: slotW.reduce((a, b) => a + b, 0), time: timeAt(score, m), clefs });
   }
 
   // Runs of empty measures become one block: only measures that are rests in every part, with nothing written in them
@@ -311,6 +330,7 @@ export function layoutScore(score: Score, pageWidth = PAGE_W, opts: LayoutOption
     !(score.measure_lengths ?? []).some((c) => c.measure === m) &&
     !(score.barlines ?? []).some((c) => c.measure === m || c.measure === m - 1) &&
     !(score.tempo_changes ?? []).some((c) => !c.hidden && c.measure === m) &&
+    !score.parts.some((p) => (p.clef_changes ?? []).some((c) => c.measure === m || (c.measure === m + 1 && c.tick === 0))) &&
     !score.parts.some((p) => (p.spanners ?? []).some((sp) => sp.start.measure <= m && m <= sp.end.measure));
   const REST_BLOCK_W = 90;
   const blocks: Prepared[] = [];
@@ -319,7 +339,7 @@ export function layoutScore(score: Score, pageWidth = PAGE_W, opts: LayoutOption
     if (opts.multiRests && plainRest(prepared[i].index)) {
       while (j + 1 < prepared.length && plainRest(prepared[j + 1].index) && !hasTime(prepared[j + 1].index) && !isKeyChange(prepared[j + 1].index)) j++;
     }
-    blocks.push(j > i ? { ...prepared[i], onsets: [0], slotW: [REST_BLOCK_W], accCols: [0], lanes: [], contentW: REST_BLOCK_W, restSpan: j - i + 1 } : prepared[i]);
+    blocks.push(j > i ? { ...prepared[i], onsets: [0], slotW: [REST_BLOCK_W], accCols: [0], lanes: [], clefs: [], contentW: REST_BLOCK_W, restSpan: j - i + 1 } : prepared[i]);
     i = j;
   }
 
@@ -331,8 +351,10 @@ export function layoutScore(score: Score, pageWidth = PAGE_W, opts: LayoutOption
   const headerFor = (first: boolean, idx: number) => (first ? clefW + sysKeyW(idx) : changeW(idx)) + (hasTime(idx) ? timeW : 0);
   // A repeat sign at the start of a measure needs room before the first note.
   const extraL = (idx: number) => (score.parts[0].measures[idx]?.start_repeat ? 12 : 0);
+  // room before the closing barline for the clefs of the next measure
+  const extraR = (p: Prepared) => (p.clefs.some((c) => c.onset < 0) ? SMALL_CLEF_W : 0);
   for (const p of blocks) {
-    const w = p.contentW + 22 + extraL(p.index) + headerFor(cur.length === 0, p.index);
+    const w = p.contentW + 22 + extraL(p.index) + extraR(p) + headerFor(cur.length === 0, p.index);
     if (cur.length > 0 && used + w > usable) {
       lines.push(cur);
       cur = [];
@@ -357,13 +379,13 @@ export function layoutScore(score: Score, pageWidth = PAGE_W, opts: LayoutOption
   lines.forEach((line, li) => {
     const top = TOP + li * (systemH + sysGap);
     const headers = line.map((p, i) => headerFor(i === 0, p.index));
-    const fixed = headers.reduce((a, b) => a + b, 0) + 22 * line.length + line.reduce((a, p) => a + extraL(p.index), 0);
+    const fixed = headers.reduce((a, b) => a + b, 0) + 22 * line.length + line.reduce((a, p) => a + extraL(p.index) + extraR(p), 0);
     const flex = line.reduce((a, p) => a + p.contentW, 0);
     let factor = (usable - fixed) / flex;
     if (li === lines.length - 1) factor = Math.min(factor, 1.35);
     let x = MARGIN_X;
     const measures: LMeasure[] = line.map((p, i) => {
-      const width = headers[i] + 22 + extraL(p.index) + p.contentW * factor;
+      const width = headers[i] + 22 + extraL(p.index) + extraR(p) + p.contentW * factor;
       let sx = x + headers[i] + 11 + extraL(p.index);
       const slots = new Map<number, [number, number, number]>();
       p.onsets.forEach((o, k) => {
@@ -375,7 +397,7 @@ export function layoutScore(score: Score, pageWidth = PAGE_W, opts: LayoutOption
         ...lane,
         events: lane.events.map((le) => {
           const [sxx, sw, k] = slots.get(le.ev.start)!;
-          const pad = p.accCols[k] ? 3 + 10 * p.accCols[k] : 4;
+          const pad = (p.accCols[k] ? 3 + 10 * p.accCols[k] : 4) + (p.clefs.some((c) => c.onset === k) ? SMALL_CLEF_W : 0);
           return { ...le, slotX: sxx, slotW: sw, x: sxx + pad };
         }),
       }));
@@ -391,6 +413,7 @@ export function layoutScore(score: Score, pageWidth = PAGE_W, opts: LayoutOption
         time: p.time,
         headerW: headers[i],
         lanes,
+        clefs: p.clefs.map((c) => ({ part: c.part, clef: c.clef, x: c.onset < 0 ? x + width - SMALL_CLEF_W - 1 : slots.get(p.onsets[c.onset])![0] })),
       };
       x += width;
       return lm;

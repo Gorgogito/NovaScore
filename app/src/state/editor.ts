@@ -4,10 +4,10 @@ import { api } from "../api";
 import { BASE, KEY_NAMES, LETTER_STEP, pitchFromMidi } from "../constants";
 import { drumFromPos, DRUM_KEYS } from "../drum";
 import { INSTRUMENTS } from "../instruments";
-import { keyAlter, layoutScore } from "../layout";
+import { bottomLineIndex, keyAlter, layoutScore } from "../layout";
 import { existingRefs, eventsOf, findEvent, firstOfParts, lanesOf, mainLanes, makeSelection, Mark, rangeRefs, refKey, Selection, sortRefs, toRef, type EventRef } from "../selection";
 import { playableStrings, tabPositions } from "../tab";
-import { ArticKind, Cursor, displayScore, Jump, Marker, measureLen, measureNumber, ottavaShiftAt, partKeyAt, Pitch, pitchMidi, Score, soundingPitch, SpannerKind, voiceEvents, keyAt } from "../types";
+import { ArticKind, clefAt, Cursor, displayScore, Jump, Marker, measureLen, measureNumber, ottavaShiftAt, partKeyAt, Pitch, pitchMidi, Score, soundingPitch, SpannerKind, voiceEvents, keyAt } from "../types";
 
 export function createEditor() {
   const [score, setScore] = createSignal<Score | null>(null);
@@ -514,7 +514,7 @@ export function createEditor() {
         await enter(pitchFromMidi(drumFromPos(pos)));
         return;
       }
-      const bottom = s.parts[part].clef === "treble" ? 30 : 18;
+      const bottom = bottomLineIndex(clefAt(s.parts[part], m, start));
       const idx = bottom + pos;
       const step = ((idx % 7) + 7) % 7;
       // A click is a written position: under an octave line the note sounds shifted.

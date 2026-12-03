@@ -98,7 +98,9 @@ export interface Spanner {
 
 export interface Part {
   name: string;
-  clef: "treble" | "bass";
+  clef: ClefKind;
+  /** Clef changes after the initial `clef`, sorted by position. */
+  clef_changes?: ClefChange[];
   program: number;
   volume: number;
   muted: boolean;
@@ -302,6 +304,18 @@ export interface TempoChange {
 /** Position of the tempo mark in force at a position (the start of the piece when there is no change before it). */
 export const tempoMarkAt = (s: Score, m: number, tick: number): TempoChange =>
   [...(s.tempo_changes ?? [])].reverse().find((c) => c.measure < m || (c.measure === m && c.tick <= tick)) ?? { measure: 0, tick: 0, bpm: s.tempo };
+
+export type ClefKind = "treble" | "bass" | "alto" | "tenor";
+
+export interface ClefChange {
+  measure: number;
+  tick: number;
+  clef: ClefKind;
+}
+
+/** Clef of a part in force at a position. */
+export const clefAt = (p: { clef: ClefKind; clef_changes?: ClefChange[] }, m: number, tick: number): ClefKind =>
+  [...(p.clef_changes ?? [])].reverse().find((c) => c.measure < m || (c.measure === m && c.tick <= tick))?.clef ?? p.clef;
 
 export type BarlineKind = "double" | "final" | "dashed" | "dotted";
 

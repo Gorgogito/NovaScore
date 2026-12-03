@@ -88,6 +88,11 @@ MuseScore {rb:?}"); }
     let layout = |s: &nova_core::Score| format!("lengths {:?} barlines {:?}", s.measure_lengths, s.barlines);
     let (la, lb) = (layout(&a), layout(&b));
     println!("measure lengths and barlines: {}", if la == lb { "(identical)".to_string() } else { format!("(DIFFERENT)\nours {la}\nMuseScore {lb}") });
+    let clefs = |s: &nova_core::Score| format!("{:?}", s.parts.iter().map(|p| (p.clef, p.clef_changes.iter().map(|c| (c.measure, c.tick, c.clef)).collect::<Vec<_>>())).collect::<Vec<_>>());
+    let (ca, cb) = (clefs(&a), clefs(&b));
+    println!("clefs: {}", if ca == cb { format!("(identical) {ca}") } else { format!("(DIFFERENT)
+ours {ca}
+MuseScore {cb}") });
     let tempos = |s: &nova_core::Score| format!("{} {:?}", s.tempo, s.tempo_changes.iter().map(|c| (c.measure, c.tick, c.bpm, c.hidden)).collect::<Vec<_>>());
     let (ta0, tb0) = (tempos(&a), tempos(&b));
     println!("tempos: {}", if ta0 == tb0 { format!("(identical) {ta0}") } else { format!("(DIFFERENT)

@@ -274,10 +274,8 @@ fn clef_of(s: &str) -> (Clef, bool) {
     let s = s.trim();
     if s.starts_with("PERC") {
         (Clef::Treble, true)
-    } else if s.starts_with('F') {
-        (Clef::Bass, false)
     } else {
-        (Clef::Treble, false)
+        (Clef::from_mscx(s), false)
     }
 }
 
@@ -538,7 +536,9 @@ pub fn import_mscx_styled(text: &str, style: Option<String>) -> Result<ImportRep
     let mut key_map: std::collections::BTreeMap<usize, i8> = Default::default();
     // key signature of each staff (concert key) by measure
     let mut staff_keys: Vec<std::collections::BTreeMap<usize, i8>> = vec![Default::default(); staves.len()];
-    let (mut clef_changes, mut irregular, mut dropped_voices) = (0usize, 0usize, 0usize);
+    // clefs of each staff by position
+    let mut staff_clefs: Vec<std::collections::BTreeMap<(usize, u32), Clef>> = vec![Default::default(); staves.len()];
+    let (mut irregular, mut dropped_voices) = (0usize, 0usize);
     let mut max_measures = 0usize;
     let mut length_map: std::collections::BTreeMap<usize, u32> = Default::default();
     let mut barline_map: std::collections::BTreeMap<usize, Barline> = Default::default();
@@ -594,13 +594,11 @@ pub fn import_mscx_styled(text: &str, style: Option<String>) -> Result<ImportRep
                     "Clef" => {
                         let txt = text_of(el, "concertClefType").or_else(|| text_of(el, "transposingClefType")).or_else(|| text_of(el, "subtype")).or_else(|| el.text().map(|t| t.trim().to_string()));
                         if let Some(t) = txt.filter(|t| !t.is_empty()) {
-                            let (c, perc) = clef_of(&t);
+                            let (_, perc) = clef_of(&t);
+                            // the clefs themselves are read with their position, inside the voices
                             if !staves[si].clef_set && mi == 0 {
-                                staves[si].clef = c;
                                 staves[si].percussion |= perc;
                                 staves[si].clef_set = true;
-                            } else if c != staves[si].clef {
-                                clef_changes += 1;
                             }
                         }
                     }
@@ -704,6 +702,14 @@ pub fn import_mscx_styled(text: &str, style: Option<String>) -> Result<ImportRep
                         if let Some(t) = child(el, "tempo").and_then(|c| c.text()).and_then(|t| t.trim().parse::<f64>().ok()) {
                             let silent = child(el, "visible").and_then(|c| c.text()).map_or(false, |v| v.trim() == "0");
                             tempo_marks.entry((mi, pos.max(0) as u32)).or_insert(((t * 60.0).round() as u32, silent));
+                        }
+                    }
+                    if el.has_tag_name("Clef") {
+                        if let Some(t) = text_of(el, "concertClefType").or_else(|| text_of(el, "transposingClefType")).or_else(|| text_of(el, "subtype")).or_else(|| el.text().map(|t| t.trim().to_string())).filter(|t| !t.is_empty()) {
+                            let (c, perc) = clef_of(&t);
+                            if !perc {
+                                staff_clefs[si].insert((mi, pos.max(0) as u32), c);
+                            }
                         }
                     }
                     let native_barline = barline_of(el);
@@ -1096,13 +1102,14 @@ pub fn import_mscx_styled(text: &str, style: Option<String>) -> Result<ImportRep
         part.tab_only = tab_only && tuning.is_some();
         part.tuning = tuning;
         score.parts.push(part);
+        if !score.parts[score.parts.len() - 1].percussion {
+            let pi = score.parts.len() - 1;
+            score.set_clef_marks(pi, std::mem::take(&mut staff_clefs[si]));
+        }
     }
     score.unify_repeats();
 
     // ---- warnings
-    if clef_changes > 0 {
-        warnings.push(format!("Hay {clef_changes} cambio(s) de clave que no se importaron."));
-    }
     if irregular > 0 {
         warnings.push(format!("{irregular} compás(es) con una duración no admitida se ajustaron al compás completo."));
     }

@@ -1,9 +1,9 @@
 import { createMemo, For, Show, Match, Switch } from "solid-js";
 import { DRUM_X } from "./drum";
-import { ACC_GLYPH, ARTIC_GLYPH, dynamicText, FLAT_POS, ORNAMENT_GLYPH, SHARP_POS } from "./glyphs";
+import { ACC_GLYPH, ARTIC_GLYPH, CLEFS, dynamicText, ORNAMENT_GLYPH } from "./glyphs";
 import { baseOf, bottomLineIndex, cancelledSigns, LayoutResult, LBeam, LEvent, LLane, LMeasure, LSystem, LYRIC_CHAR_W, LYRIC_LINE, SP, TAB_LYRIC_DY, TAB_SP, tabHeight, staffIdx, STAFF_H } from "./layout";
 import { tabPositions } from "./tab";
-import { chordName, ChordMark, Cursor, EventData, JUMP_TEXT, keyAt, lyricCovers, measureLen, measureNumber, notatedTicks, partKeyAt, Pitch, PPQ, pitchMidi, Score, Spanner, SpPos, voiceEvents } from "./types";
+import { ClefKind, clefAt, chordName, ChordMark, Cursor, EventData, JUMP_TEXT, keyAt, lyricCovers, measureLen, measureNumber, notatedTicks, partKeyAt, Pitch, PPQ, pitchMidi, Score, Spanner, SpPos, voiceEvents } from "./types";
 import { findEvent, Mark, Selection } from "./selection";
 
 const g = (cp: number) => String.fromCodePoint(cp);
@@ -23,11 +23,11 @@ interface BeamGeo {
 }
 
 /** Compute beam lines and stem tips for the groups of one staff in one measure. */
-function computeBeams(lane: LLane, top: number, bottomIdx: number, percussion: boolean): BeamGeo {
+function computeBeams(lane: LLane, top: number, percussion: boolean): BeamGeo {
   const evs = lane.events;
   const bottomY = top + STAFF_H;
   const geo: BeamGeo = { tips: new Map(), lines: [] };
-  const yOf = (idx: number) => bottomY - (idx - bottomIdx) * (SP / 2);
+  const yOf = (idx: number, bottomIdx: number) => bottomY - (idx - bottomIdx) * (SP / 2);
   const stemX = (le: LEvent, up: boolean) => (up ? le.x + HEAD_W - 0.6 : le.x + 0.6);
 
   lane.beams.forEach((b: LBeam) => {
@@ -39,7 +39,7 @@ function computeBeams(lane: LLane, top: number, bottomIdx: number, percussion: b
       const ev = evs[k].ev;
       if (ev.kind !== "note") return 0;
       const ids = ev.pitches.map((p) => staffIdx(percussion, p));
-      return up ? yOf(Math.max(...ids)) : yOf(Math.min(...ids));
+      return yOf(up ? Math.max(...ids) : Math.min(...ids), evs[k].bottom);
     };
     const xs = idxs.map((k) => stemX(evs[k], up));
     const x1 = xs[0];
@@ -115,7 +115,6 @@ interface Props {
 }
 
 export function ScoreView(props: Props) {
-  const clef = () => props.score.parts[0].clef;
   const timeDigits = (n: number) => [...String(n)].map((d) => g(0xe080 + Number(d))).join("");
 
   const renderHit = (lane: LLane, le: LEvent, top: number, m: LMeasure) => (
@@ -148,7 +147,7 @@ export function ScoreView(props: Props) {
     const ev = le.ev;
     const part = props.score.parts[partIdx];
     const bottomY = top + STAFF_H;
-    const bottomIdx = bottomLineIndex(part.clef);
+    const bottomIdx = le.bottom;
     const { base, dotted } = baseOf(notatedTicks(ev));
     const inSelection = () => !!props.selection?.keys.has(`${partIdx}:${lane.voice}:${m.index}:${ev.start}`);
     const selected = () => inSelection() || (props.cursor.part === partIdx && props.cursor.voice === lane.voice && props.cursor.m === m.index && props.cursor.start === ev.start);
@@ -346,7 +345,6 @@ export function ScoreView(props: Props) {
   const tupletMarks = (lane: LLane, top: number, geo: BeamGeo) => {
     const part = props.score.parts[lane.part];
     const bottomY = top + STAFF_H;
-    const bottomIdx = bottomLineIndex(part.clef);
     const groups = new Map<string, number[]>();
     lane.events.forEach((le, k) => {
       const t = le.ev.tuplet;
@@ -370,7 +368,7 @@ export function ScoreView(props: Props) {
           bots.push(top + 3 * SP);
           return;
         }
-        const ys = le.ev.pitches.map((p) => bottomY - (staffIdx(part.percussion, p) - bottomIdx) * (SP / 2));
+        const ys = le.ev.pitches.map((p) => bottomY - (staffIdx(part.percussion, p) - le.bottom) * (SP / 2));
         const topY = Math.min(...ys);
         const botY = Math.max(...ys);
         const stem = baseOf(notatedTicks(le.ev)).base < 1920;
@@ -416,12 +414,11 @@ export function ScoreView(props: Props) {
           const part = props.score.parts[lane.part];
           const top = tops[lane.part];
           const bottomY = top + STAFF_H;
-          const bottomIdx = bottomLineIndex(part.clef);
           for (const le of lane.events) {
             let yTop = top + 2 * SP;
             let yBot = yTop;
             if (le.ev.kind === "note") {
-              const ys = le.ev.pitches.map((p) => bottomY - (staffIdx(part.percussion, p) - bottomIdx) * (SP / 2));
+              const ys = le.ev.pitches.map((p) => bottomY - (staffIdx(part.percussion, p) - le.bottom) * (SP / 2));
               yTop = Math.min(...ys);
               yBot = Math.max(...ys);
             }
@@ -968,13 +965,12 @@ export function ScoreView(props: Props) {
   };
 
   /** Key signature at `x`; with `prev` (a key change) the signs it cancels are drawn first as naturals. */
-  const keySig = (top: number, x: number, f: number, prev = 0) => {
-    const posList = f > 0 ? SHARP_POS : FLAT_POS;
-    const shift = clef() === "bass" ? -2 : 0;
+  const keySig = (top: number, x: number, clef: ClefKind, f: number, prev = 0) => {
+    const posList = f > 0 ? CLEFS[clef].sharps : CLEFS[clef].flats;
     const nat = cancelledSigns(prev, f);
     const natFrom = Math.sign(prev) === Math.sign(f) ? Math.abs(f) : 0;
-    const natPos = prev > 0 ? SHARP_POS : FLAT_POS;
-    const y = (list: number[], i: number) => top + STAFF_H - (list[i] + shift) * (SP / 2);
+    const natPos = prev > 0 ? CLEFS[clef].sharps : CLEFS[clef].flats;
+    const y = (list: readonly number[], i: number) => top + STAFF_H - list[i] * (SP / 2);
     return (
       <>
         <For each={Array.from({ length: nat }, (_, i) => i)}>
@@ -1023,14 +1019,14 @@ export function ScoreView(props: Props) {
                         <For each={[0, 1, 2, 3, 4]}>
                           {(l) => <line x1={first.x} x2={last.x + last.width} y1={top + l * SP} y2={top + l * SP} stroke="var(--ink)" stroke-width={1} />}
                         </For>
-                        <text x={first.x + 6} y={part.percussion ? top + 2 * SP : part.clef === "treble" ? top + 3 * SP : top + SP} font-family="Bravura" font-size={FONT} fill="var(--ink)">
-                          {g(part.percussion ? 0xe069 : part.clef === "treble" ? 0xe050 : 0xe062)}
+                        <text x={first.x + 6} y={top + (part.percussion ? 2 : CLEFS[clefAt(part, first.index, 0)].line) * SP} class="clef" font-family="Bravura" font-size={FONT} fill="var(--ink)">
+                          {g(part.percussion ? 0xe069 : CLEFS[clefAt(part, first.index, 0)].glyph)}
                         </text>
                       </Show>
                       <Show when={sys === props.layout.systems[0] || props.score.parts.length > 1}>
                         <text x={first.x + 4} y={top - 20} font-size="10" fill="var(--ink-dim)" font-family="system-ui" font-style="italic">{part.name}</text>
                       </Show>
-                      <Show when={!part.percussion && !part.tab_only}>{keySig(top, first.x + 40, partKeyAt(props.score, part, first.index))}</Show>
+                      <Show when={!part.percussion && !part.tab_only}>{keySig(top, first.x + 40, clefAt(part, first.index, 0), partKeyAt(props.score, part, first.index))}</Show>
                       <For each={sys.measures}>
                         {(m) => {
                           const lanes = m.lanes.filter((l) => l.part === pi());
@@ -1040,7 +1036,7 @@ export function ScoreView(props: Props) {
                             <g>
                               <For each={part.tab_only ? [] : lanes}>
                                 {(lane) => {
-                                  const geo = computeBeams(lane, top, bottomLineIndex(part.clef), part.percussion);
+                                  const geo = computeBeams(lane, top, part.percussion);
                                   return (
                                     <g>
                                       <For each={lane.events}>{(le, k) => renderEvent(lane, le, k(), top, m, sys, geo)}</For>
@@ -1059,8 +1055,13 @@ export function ScoreView(props: Props) {
                                 <text x={m.x + (m.headerW + m.width) / 2} y={top - 6} text-anchor="middle" font-family="Georgia, serif" font-size="17" font-weight="600" fill="var(--ink)">{m.restSpan}</text>
                               </Show>
                               <Show when={m.showKey && !part.percussion && !part.tab_only && partKeyAt(props.score, part, m.index) !== partKeyAt(props.score, part, m.index - 1)}>
-                                {keySig(top, m.x + 6, partKeyAt(props.score, part, m.index), partKeyAt(props.score, part, m.index - 1))}
+                                {keySig(top, m.x + 6, clefAt(part, m.index, 0), partKeyAt(props.score, part, m.index), partKeyAt(props.score, part, m.index - 1))}
                               </Show>
+                              <For each={m.clefs.filter((c) => c.part === pi())}>
+                                {(c) => (
+                                  <text x={c.x + 2} y={top + CLEFS[c.clef].line * SP} class="clef clef-change" font-family="Bravura" font-size={FONT} fill="var(--ink)">{g(CLEFS[c.clef].small)}</text>
+                                )}
+                              </For>
                               <Show when={m.showTime}>
                                 <text x={m.x + m.headerW - 26} y={top + SP} font-family="Bravura" font-size={FONT} fill="var(--ink)">{timeDigits(m.time.num)}</text>
                                 <text x={m.x + m.headerW - 26} y={top + 3 * SP} font-family="Bravura" font-size={FONT} fill="var(--ink)">{timeDigits(m.time.den)}</text>
@@ -1128,7 +1129,7 @@ export function ScoreView(props: Props) {
                   const x = evs.length ? evs[0].x : m.x + m.headerW + 6;
                   // sube la etiqueta si hay notas (o sus plicas, ~7 medios espacios) por encima del pentagrama en este compás
                   const idxTop = Math.max(-1e9, ...m.lanes.filter((l) => l.part === 0).flatMap((l) => l.events).map((le) => (le.ev.kind === "note" ? Math.max(...le.ev.pitches.map((q) => staffIdx(props.score.parts[0].percussion, q))) + 7 : -1e9)));
-                  const lift = Math.min(30, Math.max(0, idxTop - (bottomLineIndex(clef()) + 8) + 1) * (SP / 2));
+                  const lift = Math.min(30, Math.max(0, idxTop - ((m.lanes.find((l) => l.part === 0)?.events[0]?.bottom ?? bottomLineIndex(props.score.parts[0].clef)) + 8) + 1) * (SP / 2));
                   return (
                     <text x={x - 2} y={tops[0] - 8 - lift} font-size="13" font-weight="600" fill="var(--ink)" font-family="system-ui" style={props.onChordClick ? { cursor: "pointer" } : undefined} onClick={(e) => props.onChordClick?.(c, e.clientX, e.clientY)}>{chordName(c, keyAt(props.score, c.measure), props.score.parts[0]?.transpose)}<title>{c.manual ? "Fijado a mano (se conserva al actualizar)" : "Detectado (se recalcula al actualizar)"}</title></text>
                   );

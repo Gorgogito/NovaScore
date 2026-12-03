@@ -42,7 +42,7 @@ Leyenda: ✅ está · 🟡 parcial · ❌ falta
 ### Notación
 | Función | Estado | Detalle |
 |---|---|---|
-| Claves | 🟡 | Solo sol, fa y percusión. Sin do (viola usa clave de sol), octavadas ni **cambios de clave** |
+| Claves | 🟡 | Sol, fa, do (contralto y tenor) y percusión, con cambios en cualquier punto. Sin otras líneas ni claves octavadas propias |
 | Armaduras y cambios, tonalidad por parte | ✅ | Sin armaduras de cortesía |
 | Compases y cambios | 🟡 | Lista fija; sin compasillo/alla breve ni compases compuestos o aditivos |
 | Anacrusa y compases irregulares | ✅ | Desde «Propiedades del compás»; sin opción al crear la partitura |
@@ -154,7 +154,7 @@ Audio a partitura local, detección de acordes, y asistente (acompañamiento, ar
 
 ## 2. Plan
 
-**Avance de la fase 0:** puntos 1, 2 y 3 hechos (2026-12-03: registro de órdenes, barra de menús y `App.tsx` repartido en módulos; selección general); del punto 4, hechas las partes de duración y barra por compás y de tempo; pendientes clave y varios pentagramas, y los puntos 5 y 6.
+**Avance de la fase 0:** puntos 1, 2 y 3 hechos (2026-12-03: registro de órdenes, barra de menús y `App.tsx` repartido en módulos; selección general); del punto 4, hechas las partes de duración y barra por compás, de tempo y de clave; pendiente varios pentagramas, y los puntos 5 y 6.
 
 Tamaño relativo: **S** pequeño · **M** medio · **L** grande · **XL** muy grande. No son fechas.
 

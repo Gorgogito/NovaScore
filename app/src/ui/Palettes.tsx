@@ -37,7 +37,7 @@ export function Palettes(props: { registry: Registry; ctx: AppContext }) {
   };
 
   const palettes: Palette[] = [
-    { name: "Claves", ids: ids("clef.set."), hint: "Para todo el instrumento seleccionado" },
+    { name: "Claves", ids: [...ids("clef.set."), "clef.remove"], hint: "Desde la nota seleccionada" },
     { name: "Armaduras", ids: ids("key.set."), layout: "wide", hint: "Desde el compás seleccionado" },
     { name: "Indicaciones de compás", ids: [...ids("time.set."), "measure.properties"], hint: "Desde el compás seleccionado" },
     { name: "Barras de compás", ids: [...ids("barline."), "mark.repeatStart", "mark.repeatEnd"], hint: "Al final del compás seleccionado" },

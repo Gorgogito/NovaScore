@@ -4,6 +4,8 @@
 pub mod beats;
 pub mod assist;
 pub mod chords;
+pub mod clefs;
+pub use clefs::ClefChange;
 pub mod measures;
 pub mod tempo;
 pub use tempo::TempoChange;
@@ -515,6 +517,10 @@ impl TimeSig {
 pub enum Clef {
     Treble,
     Bass,
+    /// C clef on the third line (viola).
+    Alto,
+    /// C clef on the fourth line.
+    Tenor,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -556,6 +562,9 @@ pub struct Part {
     /// Slurs and hairpins, anchored to positions in time so they stay put while notes change.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub spanners: Vec<Spanner>,
+    /// Clef changes after the initial `clef`, sorted by position.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub clef_changes: Vec<ClefChange>,
     pub measures: Vec<Measure>,
 }
 
@@ -661,7 +670,7 @@ impl Part {
     }
 
     pub fn new(name: impl Into<String>, clef: Clef, program: u8, measures: Vec<Measure>) -> Part {
-        Part { name: name.into(), clef, program, volume: default_volume(), muted: false, solo: false, percussion: false, ms: None, transpose: None, tuning: None, tab_only: false, tab_staff: false, key: None, spanners: Vec::new(), measures }
+        Part { name: name.into(), clef, program, volume: default_volume(), muted: false, solo: false, percussion: false, ms: None, transpose: None, tuning: None, tab_only: false, tab_staff: false, key: None, spanners: Vec::new(), clef_changes: Vec::new(), measures }
     }
 }
 
@@ -1520,6 +1529,11 @@ impl Score {
         for (i, p) in self.parts.iter_mut().enumerate() {
             match other.parts.get(i) {
                 Some(o) => {
+                    // the clef the appended music starts with, then its changes
+                    if o.clef != p.clef_at(n0, 0) {
+                        p.clef_changes.push(ClefChange { measure: n0, tick: 0, clef: o.clef });
+                    }
+                    p.clef_changes.extend(o.clef_changes.iter().map(|c| ClefChange { measure: c.measure + n0, ..*c }));
                     p.measures.extend(o.measures.iter().cloned());
                     for sp in &o.spanners {
                         let mut sp = sp.clone();
@@ -1860,8 +1874,6 @@ impl Score {
         part.percussion = percussion;
         self.parts.push(part);
         self.unify_repeats();
-        let part = self.parts.pop().expect("the part just added");
-        self.parts.push(part);
         self.parts.len() - 1
     }
 
@@ -1892,6 +1904,9 @@ impl Score {
         }
         if let Some(v) = u.percussion {
             p.percussion = v;
+            if v {
+                p.clef_changes.clear();
+            }
         }
         if let Some(v) = u.solo {
             p.solo = v;
@@ -2037,6 +2052,7 @@ impl Score {
         let lens: Vec<u32> = (0..self.parts.first().map_or(0, |p| p.measures.len())).map(|i| self.measure_len(i)).collect();
         self.chords.retain(|c| lens.get(c.measure).map_or(false, |&l| c.tick < l));
         self.trim_tempo_changes();
+        self.trim_clef_changes();
     }
 }
 

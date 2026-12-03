@@ -2,7 +2,7 @@
 export interface Instrument {
   name: string;
   program: number;
-  clef: "treble" | "bass";
+  clef: "treble" | "bass" | "alto" | "tenor";
   /** Drum staff (MIDI channel 10). */
   percussion?: boolean;
   /** Transposing instrument: sounding = written + interval (MuseScore's sign). */
@@ -19,7 +19,7 @@ export const INSTRUMENTS: Instrument[] = [
   { name: "Guitarra de acero", program: 25, clef: "treble", transpose: { diatonic: -7, chromatic: -12 }, tuning: [40, 45, 50, 55, 59, 64] },
   { name: "Bajo eléctrico", program: 33, clef: "bass", transpose: { diatonic: -7, chromatic: -12 }, tuning: [28, 33, 38, 43] },
   { name: "Violín", program: 40, clef: "treble" },
-  { name: "Viola", program: 41, clef: "treble" },
+  { name: "Viola", program: 41, clef: "alto" },
   { name: "Violonchelo", program: 42, clef: "bass" },
   { name: "Contrabajo", program: 43, clef: "bass", transpose: { diatonic: -7, chromatic: -12 } },
   { name: "Arpa", program: 46, clef: "treble" },

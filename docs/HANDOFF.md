@@ -301,6 +301,15 @@ El punto 4 va por bloques: **4a** duración y barra por compás (hecho), 4b camb
 - Límites: sin texto de tempo («Allegro») ni figura distinta de la negra, se redondea a entero, sin rit./accel., las marcas no se seleccionan con el ratón; la importación de audio sigue dando un tempo constante.
 - Arreglado después: los signos de repetición, marcas y saltos son de toda la partitura. Antes, un `.mscz` vuelto a guardar por MuseScore (que los escribe solo en el primer pentagrama) los dejaba en la primera parte, un instrumento nuevo no los recibía y alternarlos podía invertirlos entre partes (`Score::unify_repeats`).
 
+### Paridad con MuseScore, fase 0 (4c): cambios de clave y claves de do (2026-12-03)
+
+- Modelo (`nova-core/src/clefs.rs`): `Clef` suma `Alto` y `Tenor`; `Part.clef` es la inicial y `Part.clef_changes` las posteriores (compás, tick, clave). Una clave nunca cambia la altura de las notas, solo dónde se dibujan.
+- Formatos: `.mscz` y MusicXML leen y escriben todas. Un cambio al principio de un compás se escribe en `.mscz` antes de la barra del anterior, como hace MuseScore. Una clave de do o sol en otra línea se lee como la más parecida.
+- Corregido de paso: al importar MusicXML, un pentagrama tomaba la **última** clave del archivo como inicial; y la armadura de todos los pentagramas se dibujaba con la clave del primero.
+- Interfaz: la paleta Claves actúa desde la nota seleccionada (antes cambiaba todo el instrumento); `clef.remove`. La viola nueva usa clave de contralto. Cambiar de instrumento en el panel solo cambia la clave inicial.
+- Comprobado: 195 pruebas del núcleo, 13 de `src-tauri`, 11 del frontend; MuseScore lee igual `samples/claves.musicxml` (también tras volver a guardar el `.mscz`, y su MusicXML); PDF; por CDP 13 de claves y las regresiones anteriores.
+- Límites: sin claves octavadas propias, de soprano, barítono ni mezzo; sin clave de cortesía especial; copiar compases no copia las claves; importar MIDI o audio no crea cambios.
+
 ### Requisitos de hardware orientativos
 Basic Pitch: CPU, ~1–2 GB RAM. Demucs/MT3/piano de alta precisión: GPU NVIDIA con ≥6–8 GB VRAM recomendable. Audiveris: Java 17+, ~2 GB RAM.
 

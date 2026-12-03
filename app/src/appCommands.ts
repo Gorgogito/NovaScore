@@ -2,7 +2,7 @@
 import { api } from "./api";
 import { Command, createRegistry } from "./commands";
 import { BASE, DUR_LABEL, KEY_NAMES, LETTER_STEP, TIME_SIGS } from "./constants";
-import { ArticKind, BarlineKind, DYNAMICS, Jump, JUMP_TEXT, keyAt, SpannerKind, tempoMarkAt, timeAt } from "./types";
+import { clefAt, ArticKind, BarlineKind, DYNAMICS, Jump, JUMP_TEXT, keyAt, SpannerKind, tempoMarkAt, timeAt } from "./types";
 import type { Assistant } from "./state/assistant";
 import type { Editor } from "./state/editor";
 import type { Files } from "./state/files";
@@ -180,6 +180,12 @@ export function createAppCommands({ ed, files, assistant, fret, text, playback, 
 
   /** What the palettes apply from the cursor on, or to the instrument under it. */
   const part = () => ed.score()?.parts[ed.cursor().part];
+  /** The clef change of the cursor's part and measure, chosen like the tempo one. */
+  const clefHere = () => {
+    const { m, start } = ed.cursor();
+    const here = (part()?.clef_changes ?? []).filter((c) => c.measure === m);
+    return [...here].reverse().find((c) => c.tick <= start) ?? here[0];
+  };
   /** The tempo change of the cursor's measure: the one at the cursor, else the closest before it, else the first. */
   const tempoHere = () => {
     const { m, start } = ed.cursor();
@@ -199,7 +205,8 @@ export function createAppCommands({ ed, files, assistant, fret, text, playback, 
     }),
     ...([[60, "Lento"], [80, "Andante"], [100, "Moderato"], [120, "Allegro"], [144, "Vivace"], [176, "Presto"]] as const).map(([bpm, name]): Command => ({ id: `tempo.set.${bpm}`, label: `${name} ♩ = ${bpm}`, title: `${bpm} negras por minuto desde la nota seleccionada hasta el siguiente cambio`, checked: () => hasScore() && tempoMarkAt(ed.score()!, ed.cursor().m, ed.cursor().start).bpm === bpm, run: () => ed.run(api.setTempoAt(ed.cursor().m, ed.cursor().start, bpm)) })),
     { id: "tempo.remove", label: "Quitar cambio de tempo", title: "Quita el cambio de tempo del compás seleccionado", enabled: () => !!tempoHere(), run: () => { const c = tempoHere(); if (c) return ed.run(api.removeTempo(c.measure, c.tick)); } },
-    ...(["treble", "bass"] as const).map((clef): Command => ({ id: `clef.set.${clef}`, label: clef === "treble" ? "Clave de sol" : "Clave de fa", title: `${clef === "treble" ? "Clave de sol" : "Clave de fa"} para todo el instrumento seleccionado`, enabled: () => !!part() && !part()!.percussion, checked: () => part()?.clef === clef, run: () => ed.run(api.updatePart(ed.cursor().part, { clef })) })),
+    ...([["treble", "Clave de sol"], ["bass", "Clave de fa"], ["alto", "Clave de do (contralto)"], ["tenor", "Clave de do (tenor)"]] as const).map(([clef, name]): Command => ({ id: `clef.set.${clef}`, label: name, title: `${name} desde la nota seleccionada hasta el siguiente cambio, solo en este instrumento (las notas no se mueven)`, enabled: () => !!part() && !part()!.percussion, checked: () => !!part() && clefAt(part()!, ed.cursor().m, ed.cursor().start) === clef, run: () => ed.run(api.setClefAt(ed.cursor().part, ed.cursor().m, ed.cursor().start, clef)) })),
+    { id: "clef.remove", label: "Quitar cambio de clave", title: "Quita el cambio de clave del compás seleccionado en este instrumento", enabled: () => !!clefHere(), run: () => { const c = clefHere(); if (c) return ed.run(api.removeClef(ed.cursor().part, c.measure, c.tick)); } },
   ];
 
   const assistantCommands: Command[] = [
