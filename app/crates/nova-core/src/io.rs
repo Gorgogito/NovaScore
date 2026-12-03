@@ -1849,6 +1849,7 @@ pub fn import_musicxml(text: &str) -> Result<ImportReport, String> {
         part.percussion = perc;
         score.parts.push(part);
     }
+    score.unify_repeats();
     Ok(ImportReport { score, warnings })
 }
 

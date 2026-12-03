@@ -19,7 +19,7 @@ MusicXML y lectura/escritura de `.mscz`/`.mscx` (v2–v4). **IA local:** audio�
 ## Comandos
 ```
 cd app && npm install && npm run tauri dev          # ejecutar
-cd app/crates/nova-core && cargo test               # 190 tests del núcleo
+cd app/crates/nova-core && cargo test               # 191 tests del núcleo
 cd app/crates/nova-audio && cargo test              # 5 tests; audio→notas (Basic Pitch/ONNX). Ejemplos: audio2notes, audio2score, roundtrip (mide F1 sobre samples/)
 cd app && npx tsc --noEmit                          # tipos del frontend
 cd app && npm test                                  # pruebas del frontend (node --test, tests/)

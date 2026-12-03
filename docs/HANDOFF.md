@@ -299,7 +299,7 @@ El punto 4 va por bloques: **4a** duración y barra por compás (hecho), 4b camb
 - Interfaz: la paleta Tempo y su campo actúan desde la nota seleccionada; el campo de la barra edita la marca en vigor. La marca inicial solo se dibuja cuando hay cambios.
 - Comprobado: 190 pruebas del núcleo, 13 de `src-tauri`, 11 del frontend; MuseScore lee posiciones, valores y ocultos de `samples/tempos.musicxml` (también tras volver a guardar el `.mscz`); PDF; por CDP 12 de tempo (incluida la duración real de la reproducción) y las regresiones anteriores.
 - Límites: sin texto de tempo («Allegro») ni figura distinta de la negra, se redondea a entero, sin rit./accel., las marcas no se seleccionan con el ratón; la importación de audio sigue dando un tempo constante.
-- Visto de paso y sin arreglar: al abrir un `.mscz` de varias partes vuelto a guardar por MuseScore, los signos de repetición quedan solo en el primer pentagrama.
+- Arreglado después: los signos de repetición, marcas y saltos son de toda la partitura. Antes, un `.mscz` vuelto a guardar por MuseScore (que los escribe solo en el primer pentagrama) los dejaba en la primera parte, un instrumento nuevo no los recibía y alternarlos podía invertirlos entre partes (`Score::unify_repeats`).
 
 ### Requisitos de hardware orientativos
 Basic Pitch: CPU, ~1–2 GB RAM. Demucs/MT3/piano de alta precisión: GPU NVIDIA con ≥6–8 GB VRAM recomendable. Audiveris: Java 17+, ~2 GB RAM.

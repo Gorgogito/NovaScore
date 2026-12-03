@@ -1690,12 +1690,14 @@ impl Score {
         if self.parts.iter().any(|p| measure >= p.measures.len()) {
             return Err(EditError::OutOfRange);
         }
+        // decided once for all parts, so that they never end up swapped
+        let has = self.parts.iter().any(|p| if start { p.measures[measure].start_repeat } else { p.measures[measure].end_repeat > 0 });
         for p in &mut self.parts {
             let m = &mut p.measures[measure];
             if start {
-                m.start_repeat = !m.start_repeat;
+                m.start_repeat = !has;
             } else {
-                m.end_repeat = if m.end_repeat == 0 { 2 } else { 0 };
+                m.end_repeat = if has { 0 } else { 2 };
             }
         }
         Ok(())
@@ -1706,11 +1708,11 @@ impl Score {
         if self.parts.is_empty() || self.parts.iter().any(|p| measure >= p.measures.len()) {
             return Err(EditError::OutOfRange);
         }
+        let has = self.parts.iter().any(|p| p.measures[measure].markers.contains(&marker));
         for p in &mut self.parts {
             let ms = &mut p.measures[measure].markers;
-            if let Some(i) = ms.iter().position(|m| *m == marker) {
-                ms.remove(i);
-            } else {
+            ms.retain(|m| *m != marker);
+            if !has {
                 ms.push(marker);
             }
         }
@@ -1856,6 +1858,9 @@ impl Score {
         let measures: Vec<Measure> = (0..n).map(|i| Measure::empty(self.measure_len(i))).collect();
         let mut part = Part::new(name, clef, program.min(127), measures);
         part.percussion = percussion;
+        self.parts.push(part);
+        self.unify_repeats();
+        let part = self.parts.pop().expect("the part just added");
         self.parts.push(part);
         self.parts.len() - 1
     }

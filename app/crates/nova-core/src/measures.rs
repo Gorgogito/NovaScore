@@ -91,6 +91,23 @@ impl Score {
         Ok(())
     }
 
+    /// Repeat signs, markers and jumps are of the whole score, but some files write them on one staff only: give
+    /// every part the union of them.
+    pub(crate) fn unify_repeats(&mut self) {
+        for m in 0..self.measure_count() {
+            let (mut start, mut end, mut markers, mut jump) = (false, 0, Vec::new(), None);
+            for me in self.parts.iter().filter_map(|p| p.measures.get(m)) {
+                start |= me.start_repeat;
+                end = end.max(me.end_repeat);
+                markers.extend(me.markers.iter().copied().filter(|k| !markers.contains(k)).collect::<Vec<_>>());
+                jump = jump.or(me.jump);
+            }
+            for me in self.parts.iter_mut().filter_map(|p| p.measures.get_mut(m)) {
+                (me.start_repeat, me.end_repeat, me.markers, me.jump) = (start, end, markers.clone(), jump);
+            }
+        }
+    }
+
     fn measure_count(&self) -> usize {
         self.parts.iter().map(|p| p.measures.len()).max().unwrap_or(0)
     }
@@ -279,6 +296,37 @@ mod tests {
         let xml = export_musicxml(&s);
         assert!(xml.contains("<measure number=\"0\" implicit=\"yes\">") && xml.contains("light-light"), "{xml}");
         same_layout(&s, &import_musicxml(&xml).unwrap().score);
+    }
+
+    #[test]
+    fn repeat_signs_belong_to_every_part() {
+        use crate::{Clef, Jump, Marker};
+        let mut s = Score::new("r", TimeSig { num: 4, den: 4 }, 0, 3);
+        s.add_part("Bajo", Clef::Bass, 0, false);
+        s.toggle_repeat(0, true).unwrap();
+        s.toggle_repeat(1, false).unwrap();
+        s.toggle_marker(1, Marker::Fine).unwrap();
+        s.set_jump(2, Some(Jump::DcAlFine)).unwrap();
+        let signs = |s: &Score| s.parts.iter().map(|p| p.measures.iter().map(|m| (m.start_repeat, m.end_repeat, m.markers.clone(), m.jump)).collect::<Vec<_>>()).collect::<Vec<_>>();
+        // an instrument added later reads the same signs
+        s.add_part("Otro", Clef::Treble, 0, false);
+        assert!(signs(&s).windows(2).all(|w| w[0] == w[1]), "{:?}", signs(&s));
+
+        // MuseScore saves them on the first staff only
+        let mut first_only = s.clone();
+        for p in first_only.parts.iter_mut().skip(1) {
+            p.measures.iter_mut().for_each(|m| (m.start_repeat, m.end_repeat, m.markers, m.jump) = (false, 0, Vec::new(), None));
+        }
+        for (name, back) in [
+            ("mscz", import_mscz(&export_mscz(&first_only, "r").unwrap()).unwrap().score),
+            ("musicxml", import_musicxml(&export_musicxml(&first_only)).unwrap().score),
+        ] {
+            assert_eq!(signs(&back), signs(&s), "{name}");
+        }
+        // toggling a sign that only one part has removes it everywhere instead of swapping it
+        first_only.toggle_repeat(0, true).unwrap();
+        first_only.toggle_marker(1, Marker::Fine).unwrap();
+        assert!(first_only.parts.iter().all(|p| !p.measures[0].start_repeat && p.measures[1].markers.is_empty()));
     }
 
     #[test]

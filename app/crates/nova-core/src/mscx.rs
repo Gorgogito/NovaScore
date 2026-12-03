@@ -1097,6 +1097,7 @@ pub fn import_mscx_styled(text: &str, style: Option<String>) -> Result<ImportRep
         part.tuning = tuning;
         score.parts.push(part);
     }
+    score.unify_repeats();
 
     // ---- warnings
     if clef_changes > 0 {
