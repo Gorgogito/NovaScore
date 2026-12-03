@@ -1,0 +1,172 @@
+/** Every command of NovaScore. To add one: define it here and name its id in `menus.ts` (menu, toolbar). */
+import { api } from "./api";
+import { Command, createRegistry } from "./commands";
+import { BASE, DUR_LABEL, LETTER_STEP } from "./constants";
+import { ArticKind, DYNAMICS, Jump, JUMP_TEXT, SpannerKind } from "./types";
+import type { Assistant } from "./state/assistant";
+import type { Editor } from "./state/editor";
+import type { Files } from "./state/files";
+import type { Fret } from "./state/fret";
+import type { Playback } from "./state/playback";
+import type { TextEntry } from "./state/textEntry";
+
+export interface AppContext {
+  ed: Editor;
+  files: Files;
+  assistant: Assistant;
+  fret: Fret;
+  text: TextEntry;
+  playback: Playback;
+  zoom: () => number;
+  setZoom: (z: number) => void;
+}
+
+export const TUPLETS: [actual: number, normal: number, name: string, key?: string][] = [
+  [3, 2, "Tresillo", "Ctrl+3"], [5, 4, "Quintillo", "Ctrl+5"], [6, 4, "Seisillo", "Ctrl+6"], [7, 4, "Septillo", "Ctrl+7"], [7, 8, "Septillo"], [2, 3, "Dosillo"], [4, 3, "Cuatrillo"],
+];
+const DUR_NAMES: Record<number, string> = { 3: "Semicorchea", 4: "Corchea", 5: "Negra", 6: "Blanca", 7: "Redonda" };
+export const TRANSPOSITIONS: [number, string][] = [
+  [1, "+1 semitono"], [2, "+2 (un tono)"], [3, "+3 (tercera menor)"], [5, "+5 (cuarta)"], [7, "+7 (quinta)"], [12, "+12 (octava)"],
+  [-1, "−1 semitono"], [-2, "−2 (un tono)"], [-3, "−3 (tercera menor)"], [-5, "−5 (cuarta)"], [-7, "−7 (quinta)"], [-12, "−12 (octava)"],
+];
+const CONTINUATIONS: [id: string, label: string, phrase: number, steps: number, kind?: "semitones" | "invert"][] = [
+  ["down1", "Secuencia descendente (último compás)", 1, -1], ["down2", "Secuencia descendente (2 compases)", 2, -1], ["down4", "Secuencia descendente (4 compases)", 4, -1],
+  ["up1", "Secuencia ascendente (último compás)", 1, 1], ["up2", "Secuencia ascendente (2 compases)", 2, 1], ["up4", "Secuencia ascendente (4 compases)", 4, 1],
+  ["dominant", "Modular a la dominante (+7, 2 compases)", 2, 7, "semitones"], ["subdominant", "Modular a la subdominante (+5, 2 compases)", 2, 5, "semitones"], ["tone", "Modular un tono más arriba (+2, 2 compases)", 2, 2, "semitones"],
+  ["invert", "Inversión en espejo (2 compases)", 2, 1, "invert"], ["cadence", "Terminar con la tónica", 0, 0],
+];
+const HARMONIES: [id: string, label: string, minor: boolean, progression?: string][] = [
+  ["major", "Melodía en mayor", false], ["minor", "Melodía en menor", true],
+  ["cadence", "I–IV–V–I", false, "I-IV-V-I"], ["pop", "I–V–vi–IV", false, "I-V-vi-IV"], ["fifties", "I–vi–IV–V (años 50)", false, "I-vi-IV-V"], ["jazz", "ii–V–I", false, "ii-V-I"],
+  ["pachelbel", "Canon de Pachelbel", false, "I-V-vi-iii-IV-I-IV-V"], ["blues", "Blues de 12 compases", false, "I7-I7-I7-I7-IV7-IV7-I7-I7-V7-IV7-I7-V7"],
+  ["minorCadence", "i–iv–V–i (menor)", true, "i-iv-V-i"], ["andalusian", "Cadencia andaluza (menor)", true, "i-bVII-bVI-V"], ["minorLoop", "i–VI–III–VII (menor)", true, "i-bVI-bIII-bVII"],
+];
+const ARTICULATIONS: [ArticKind, button: string, label: string, title: string, key?: string][] = [
+  ["staccato", "•", "Staccato", "Staccato (Mayús+S)", "Shift+S"], ["staccatissimo", "▾", "Staccatissimo", "Staccatissimo"], ["tenuto", "–", "Tenuto", "Tenuto (Mayús+T)", "Shift+T"],
+  ["accent", ">", "Acento", "Acento"], ["marcato", "^", "Marcato", "Marcato (Mayús+M)", "Shift+M"], ["portato", "–•", "Portato", "Portato (tenuto con staccato)"],
+  ["mordent", "mord", "Mordente", "Mordente: nota, la de abajo, nota"], ["shorttrill", "prall", "Mordente superior", "Mordente superior (pralltriller): nota, la de arriba, nota"],
+  ["turn", "grup", "Grupeto", "Grupeto: arriba, nota, abajo, nota"], ["invertedturn", "grup↺", "Grupeto invertido", "Grupeto invertido: abajo, nota, arriba, nota"],
+];
+const LINES: [SpannerKind, button: string, label: string, title: string][] = [
+  ["ottava8va", "8va", "Octava alta (8va)", "8va: suena una octava más alta que lo escrito"], ["ottava8vb", "8vb", "Octava baja (8vb)", "8vb: suena una octava más baja que lo escrito"],
+  ["ottava15ma", "15ma", "Dos octavas altas (15ma)", "15ma: dos octavas más alto"], ["ottava15mb", "15mb", "Dos octavas bajas (15mb)", "15mb: dos octavas más bajo"],
+  ["pedal", "Ped.", "Pedal", "Pedal de sostenuto del piano"], ["trill", "tr", "Trino", "Trino sobre la selección"],
+];
+const BENDS = ["", "medio tono", "un tono", "tono y medio", "dos tonos"];
+
+export function createAppCommands({ ed, files, assistant, fret, text, playback, zoom, setZoom }: AppContext) {
+  const hasScore = () => !!ed.score();
+  const guarded = (action: () => unknown) => () => files.guard(action);
+  const curBend = () => {
+    const t = fret.currentTech();
+    return typeof t === "object" ? t.bend : 0;
+  };
+
+  const fileCommands: Command[] = [
+    { id: "file.new", label: "Nuevo", title: "Nuevo (Ctrl+N)", keys: ["Ctrl+N"], run: guarded(() => files.setShowNew(true)) },
+    { id: "file.open", label: "Abrir", title: "Abrir (Ctrl+O)", keys: ["Ctrl+O"], run: guarded(files.open) },
+    { id: "file.save", label: "Guardar", button: () => `Guardar${ed.dirty() ? " •" : ""}`, title: "Guardar (Ctrl+S)", keys: ["Ctrl+S"], run: files.save },
+    { id: "file.import.xml", label: "Importar XML", title: "Importar MusicXML", run: guarded(() => files.importFile("xml")) },
+    { id: "file.import.mscz", label: "Importar MuseScore", title: "Importar MuseScore (.mscz / .mscx)", run: guarded(() => files.importFile("mscz")) },
+    { id: "file.import.midi", label: "Importar MIDI", title: "Importar MIDI", run: guarded(() => files.importFile("midi")) },
+    { id: "file.import.print", label: "Importar partitura impresa", title: "Reconocer una partitura impresa (PDF o imagen) con Audiveris", run: guarded(files.startOmr) },
+    { id: "file.import.audio", label: "Importar audio", title: "Transcribir un archivo de audio (wav, mp3, flac, ogg, m4a) a partitura", run: guarded(files.pickAudio) },
+    { id: "file.export.mscz", label: "Exportar MuseScore", title: "Guardar como MuseScore 4 (.mscz)", run: files.exportMuseScore },
+    { id: "file.export.xml", label: "Exportar XML", title: "Exportar MusicXML", run: () => files.exportAs("xml") },
+    { id: "file.export.midi", label: "Exportar MIDI", title: "Exportar MIDI", run: () => files.exportAs("midi") },
+    { id: "file.export.pdf", label: "Exportar PDF", title: "Exportar PDF", run: files.exportPdf },
+    { id: "file.parts.one", label: "La parte seleccionada", run: () => files.exportParts("one") },
+    { id: "file.parts.all", label: "Todas, un PDF por parte", run: () => files.exportParts("all") },
+  ];
+
+  const editCommands: Command[] = [
+    { id: "edit.undo", label: "Deshacer", button: "↶", title: "Deshacer (Ctrl+Z)", keys: ["Ctrl+Z"], run: () => ed.run(api.undo()) },
+    { id: "edit.redo", label: "Rehacer", button: "↷", title: "Rehacer (Ctrl+Y)", keys: ["Ctrl+Y", "Ctrl+Shift+Z"], run: () => ed.run(api.redo()) },
+    { id: "edit.delete", label: "Borrar", title: "Supr", keys: ["Delete"], run: ed.deleteAtCursor },
+    { id: "edit.deleteBack", label: "Borrar y retroceder", keys: ["Backspace"], run: ed.deleteBackwards },
+    { id: "edit.next", label: "Nota siguiente", keys: ["ArrowRight"], run: () => ed.moveWithSelection(1, false) },
+    { id: "edit.previous", label: "Nota anterior", keys: ["ArrowLeft"], run: () => ed.moveWithSelection(-1, false) },
+    { id: "edit.selectNext", label: "Seleccionar hasta la siguiente", keys: ["Shift+ArrowRight"], run: () => ed.moveWithSelection(1, true) },
+    { id: "edit.selectPrevious", label: "Seleccionar hasta la anterior", keys: ["Shift+ArrowLeft"], run: () => ed.moveWithSelection(-1, true) },
+    { id: "edit.semitoneUp", label: "Semitono ↑", title: "↑", keys: ["ArrowUp"], run: () => ed.transpose(1) },
+    { id: "edit.semitoneDown", label: "Semitono ↓", title: "↓", keys: ["ArrowDown"], run: () => ed.transpose(-1) },
+    { id: "edit.octaveUp", label: "Octava ↑", keys: ["Ctrl+ArrowUp"], run: () => ed.transpose(12) },
+    { id: "edit.octaveDown", label: "Octava ↓", keys: ["Ctrl+ArrowDown"], run: () => ed.transpose(-12) },
+    { id: "edit.scope.all", label: "Toda la pieza", checked: () => ed.transposeScope() === "all", run: () => ed.setTransposeScope("all") },
+    { id: "edit.scope.from", label: "Desde el compás del cursor", checked: () => ed.transposeScope() === "from", run: () => ed.setTransposeScope("from") },
+    ...TRANSPOSITIONS.map(([semi, label]): Command => ({ id: `edit.transpose.${semi}`, label, run: () => ed.transposeRange(semi) })),
+    { id: "edit.addMeasures", label: "+ 4 compases", run: () => ed.run(api.addMeasures(4)) },
+  ];
+
+  const viewCommands: Command[] = [
+    { id: "view.zoomOut", label: "Alejar", button: "−", run: () => setZoom(Math.max(50, zoom() - 10)) },
+    { id: "view.zoomIn", label: "Acercar", button: "+", run: () => setZoom(Math.min(200, zoom() + 10)) },
+    { id: "play.toggle", label: () => (playback.isPlaying() ? "■ Parar" : "▶ Reproducir"), title: "Reproducir (Espacio)", keys: ["Space"], checked: playback.isPlaying, run: playback.toggle },
+  ];
+
+  const noteCommands: Command[] = [
+    { id: "note.input", label: "Entrada de notas", button: "✎ Entrada de notas", title: "Modo entrada (N)", checked: ed.inputMode, run: ed.toggleInputMode },
+    // the N key also writes the help of the mode in the status bar
+    { id: "note.inputKey", label: "Entrada de notas (con ayuda)", keys: ["N"], run: ed.toggleInputModeByKey },
+    { id: "note.leaveInput", label: "Salir de la entrada de notas", keys: ["Escape"], run: () => ed.setInputMode(false) },
+    ...Object.keys(BASE).map(Number).map((d): Command => ({ id: `note.duration.${d}`, label: DUR_NAMES[d], button: DUR_LABEL[d], title: `Duración (${d})`, keys: [String(d)], checked: () => ed.dur() === d, run: () => ed.setDur(d) })),
+    { id: "note.dot", label: "Puntillo", button: "·", title: "Puntillo (.)", keys: ["."], checked: ed.dotted, run: () => ed.setDotted(!ed.dotted()) },
+    { id: "note.sharp", label: "Sostenido", button: "♯", title: "Sostenido (+)", keys: ["+", "="], checked: () => ed.pendingAlter() === 1, run: () => ed.toggleAlter(1) },
+    { id: "note.natural", label: "Becuadro", button: "♮", title: "Becuadro", checked: () => ed.pendingAlter() === 0, run: () => ed.toggleAlter(0) },
+    { id: "note.flat", label: "Bemol", button: "♭", title: "Bemol (−)", keys: ["-"], checked: () => ed.pendingAlter() === -1, run: () => ed.toggleAlter(-1) },
+    { id: "note.rest", label: "Silencio", title: "Silencio (0)", keys: ["0"], run: ed.enterRest },
+    ...Object.entries(LETTER_STEP).flatMap(([letter, step]): Command[] => [
+      { id: `note.enter.${letter}`, label: `Escribir ${letter.toUpperCase()}`, keys: [letter.toUpperCase()], run: () => ed.enterLetter(letter) },
+      { id: `note.chord.${letter}`, label: `Añadir ${letter.toUpperCase()} al acorde`, keys: [`Shift+${letter.toUpperCase()}`], run: () => ed.addToChord(step) },
+    ]),
+    { id: "note.tie", label: "Ligadura de prolongación", button: "Ligadura", title: "Ligadura de prolongación (T)", keys: ["T"], run: ed.toggleTie },
+    ...[0, 1, 2, 3].map((v): Command => ({ id: `note.voice.${v + 1}`, label: `Voz ${v + 1}`, button: String(v + 1), title: `Voz ${v + 1} (Ctrl+Alt+${v + 1})`, keys: [`Ctrl+Alt+${v + 1}`], checked: () => ed.cursor().voice === v, run: () => ed.setVoice(v) })),
+    ...TUPLETS.map(([a, n, name, key]): Command => ({ id: `note.tuplet.${a}-${n}`, label: `${name} ${a}:${n}`, keys: key ? [key] : undefined, run: () => ed.makeTuplet(a, n) })),
+    { id: "note.tuplet.clear", label: "Quitar tuplet", keys: ["Ctrl+0"], run: ed.clearTuplet },
+  ];
+
+  const markCommands: Command[] = [
+    { id: "mark.slur", label: "Ligadura de expresión", button: "⌒ Expresión", title: "Ligadura de expresión sobre la selección (S). Mayús+flechas selecciona varias notas", keys: ["S"], run: () => ed.addSpanner("slur") },
+    { id: "mark.crescendo", label: "Crescendo", button: "< Cresc.", title: "Crescendo (<)", keys: ["<"], run: () => ed.addSpanner("crescendo") },
+    { id: "mark.decrescendo", label: "Diminuendo", button: "> Dim.", title: "Decrescendo (>)", keys: [">"], run: () => ed.addSpanner("decrescendo") },
+    { id: "mark.remove", label: "Quitar expresión", title: "Quitar ligaduras de expresión y reguladores de la selección", run: ed.removeSpanners },
+    ...[...DYNAMICS].map((d): Command => ({ id: `mark.dynamic.${d}`, label: d, title: `Dinámica ${d} en la nota seleccionada`, checked: () => ed.cursorEvent()?.dynamic === d, run: () => ed.setDynamic(d) })),
+    ...ARTICULATIONS.map(([kind, button, label, title, key]): Command => ({ id: `mark.artic.${kind}`, label, button, title, keys: key ? [key] : undefined, run: () => ed.toggleArtic(kind) })),
+    ...LINES.map(([kind, button, label, title]): Command => ({ id: `mark.line.${kind}`, label, button, title, run: () => ed.addSpanner(kind) })),
+    { id: "mark.repeatStart", label: "Repetición al inicio", button: "|:", title: "Signo de repetición al inicio del compás seleccionado", run: () => ed.toggleRepeat(true) },
+    { id: "mark.repeatEnd", label: "Repetición al final", button: ":|", title: "Signo de repetición al final del compás seleccionado", run: () => ed.toggleRepeat(false) },
+    { id: "mark.volta1", label: "Primera casilla", button: "1.", title: "Primera casilla sobre los compases seleccionados", run: () => ed.addVolta(1) },
+    { id: "mark.volta2", label: "Segunda casilla", button: "2.", title: "Segunda casilla sobre los compases seleccionados", run: () => ed.addVolta(2) },
+    { id: "mark.segno", label: "Segno", button: "𝄋", title: "Segno al inicio del compás seleccionado (destino de D.S.)", run: () => ed.toggleMarker("Segno") },
+    { id: "mark.coda", label: "Coda", button: "𝄌", title: "Coda al inicio del compás seleccionado (destino de «al Coda»)", run: () => ed.toggleMarker("Coda") },
+    { id: "mark.toCoda", label: "To Coda", title: "«To Coda» al final del compás seleccionado", run: () => ed.toggleMarker("ToCoda") },
+    { id: "mark.fine", label: "Fine", title: "Fine al final del compás seleccionado", run: () => ed.toggleMarker("Fine") },
+    ...(Object.keys(JUMP_TEXT) as Jump[]).map((j): Command => ({ id: `mark.jump.${j}`, label: JUMP_TEXT[j], run: () => ed.setJump(j) })),
+    { id: "text.staff", label: "Texto de pentagrama", keys: ["Ctrl+T"], run: text.openTextEditor },
+    { id: "text.lyrics", label: "Letra", keys: ["L"], run: () => text.startLyrics() },
+    { id: "text.chord", label: "Símbolo de acorde", keys: ["K"], run: () => text.openChordEditor(ed.cursor().m, ed.cursor().start) },
+  ];
+
+  const tabCommands: Command[] = [
+    { id: "tab.fret", label: "Entrada por traste", button: () => `Traste${fret.fretMode() ? ` · cuerda ${fret.fretString()}` : ""}`, title: "Entrada por traste (F2): ↑↓ elige la cuerda, 0–9 escribe el traste, [ ] duración, R silencio", keys: ["F2"], checked: fret.fretMode, run: fret.toggle },
+    { id: "tab.hammer", label: "Ligado (H/P)", button: "H/P", title: "Ligado: martillo (H) si la siguiente nota es más aguda, tirón (P) si es más grave", enabled: () => !!fret.tuning(), checked: () => !!fret.tuning() && fret.currentTech() === "hammer", run: () => fret.setTech("hammer") },
+    { id: "tab.slide", label: "Deslizamiento", button: "Desliz.", title: "Deslizamiento hasta la siguiente nota", enabled: () => !!fret.tuning(), checked: () => !!fret.tuning() && fret.currentTech() === "slide", run: () => fret.setTech("slide") },
+    ...[1, 2, 3, 4].map((n): Command => ({ id: `tab.bend.${n}`, label: `Bending de ${BENDS[n]}`, button: `${["", "½", "1", "1½", "2"][n]}↗`, title: `Bending de ${BENDS[n]}`, enabled: () => !!fret.tuning(), checked: () => !!fret.tuning() && curBend() === n, run: () => fret.setTech({ bend: n }) })),
+  ];
+
+  const assistantCommands: Command[] = [
+    { id: "chords.toggle", label: () => (ed.score()?.chords?.length ? "Quitar acordes" : "Detectar acordes"), title: "Detectar el cifrado de acordes a partir de las notas (borrador); si ya hay, lo quita", run: assistant.toggleChords },
+    { id: "chords.refresh", label: "Actualizar acordes", title: "Vuelve a detectar los acordes con las notas actuales; los que fijaste a mano (o leíste de un archivo) se conservan", enabled: () => hasScore() && !!ed.score()!.chords?.length, run: assistant.refreshChords },
+    ...(["bass", "blocks", "arpeggio"] as const).map((style, i): Command => ({ id: `assist.accompaniment.${style}`, label: ["Bajo (fundamentales)", "Acordes sostenidos", "Arpegio en corcheas"][i], run: () => assistant.accompaniment(style) })),
+    ...CONTINUATIONS.map(([id, label, phrase, steps, kind]): Command => ({ id: `assist.continue.${id}`, label, run: () => assistant.continuePhrase(phrase, steps, kind ?? "degrees") })),
+    ...HARMONIES.map(([id, label, minor, progression]): Command => ({ id: `assist.harmonize.${id}`, label, run: () => assistant.harmonize(minor, progression) })),
+    ...[1, 2, 4].map((n): Command => ({ id: `assist.perBar.${n}`, label: n === 4 ? "1 acorde/pulso" : n === 2 ? "2 acordes/compás" : "1 acorde/compás", checked: () => assistant.chordsPerBar() === n, run: () => assistant.setChordsPerBar(n) })),
+    { id: "assist.sevenths", label: "Con séptimas", checked: assistant.sevenths, run: () => assistant.setSevenths(!assistant.sevenths()) },
+    { id: "assist.inversions", label: "Inversiones", checked: assistant.inversions, run: () => assistant.setInversions(!assistant.inversions()) },
+    { id: "assist.secondary", label: "Dom. secundarias", checked: assistant.secondary, run: () => assistant.setSecondary(!assistant.secondary()) },
+    { id: "assist.another", label: "Otra armonización", title: "Otra armonización válida de la misma melodía con las mismas opciones (la propuesta 1 es la mejor que se encontró; el primer y el último acorde no cambian). Repite para ver más; Ctrl+Z vuelve a la anterior", enabled: assistant.canTryAnother, run: assistant.anotherHarmonization },
+    { id: "assist.review", label: "Revisar", title: "Busca notas fuera de la tesitura del instrumento, voces cruzadas, quintas u octavas paralelas o directas y saltos melódicos de más de una octava", run: assistant.review },
+  ];
+
+  return createRegistry([...fileCommands, ...editCommands, ...viewCommands, ...noteCommands, ...markCommands, ...tabCommands, ...assistantCommands]);
+}

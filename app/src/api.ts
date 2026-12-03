@@ -111,6 +111,11 @@ export const api = {
 
   getSounds: () => invoke<Playback>("get_sounds"),
   save: (path: string) => invoke<void>("save_score", { path }),
+  /** Copia de seguridad del trabajo sin guardar (en los datos de la app). */
+  autosave: () => invoke<void>("autosave"),
+  recoveryInfo: () => invoke<{ title: string; age_secs: number } | null>("recovery_info"),
+  recoverScore: () => invoke<Score>("recover_score"),
+  discardRecovery: () => invoke<void>("discard_recovery"),
   load: (path: string) => invoke<Score>("load_score", { path }),
   exportPdf: (path: string, svgs: string[]) => invoke<void>("export_pdf", { path, svgs }),
   startupExportPart: () => invoke<number | null>("startup_export_part"),

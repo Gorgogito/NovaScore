@@ -24,7 +24,7 @@ app/
                                         io.rs    sounds()/pedals(), MIDI, MusicXML (import+export)
                                         mscx.rs  lector MuseScore 2/3/4     mscx_write.rs  escritor MuseScore 4.60
   src-tauri/          (Rust)           lib.rs   comandos Tauri, AppState(Mutex<Document>)   pdf.rs  SVG→PDF
-  src/                (Solid/TS)       App.tsx  estado+teclado+barras   ScoreView.tsx  dibujo SVG (Bravura)
+  src/                (Solid/TS)       App.tsx  composición+teclado   appCommands.ts+menus.ts  órdenes   state/ ui/   ScoreView.tsx  dibujo SVG (Bravura)
                                         layout.ts  maquetación           playback.ts  SpessaSynth   pdfExport.tsx  paginación A4
 ```
 Flujo: la UI llama a un comando Tauri por operación → el núcleo edita `Document` → devuelve el `Score` completo (JSON) → la UI lo redibuja. El núcleo es la única fuente de verdad.
@@ -235,6 +235,25 @@ Muestra `samples/ligaduras_sistemas.musicxml` (34 compases, violín y guitarra s
 **También se corrigió:** `staff_text_of` rechazaba cualquier `<StaffText>` con un hijo desconocido y MuseScore 4.4+ añade `<eid>` a todos los elementos, así que **los textos de pentagrama de un archivo guardado por MuseScore 4.7 se leían como marcado literal y no como texto de la nota**; ahora se ignora `<eid>`.
 **Verificado:** 174 tests (nuevo `guitar_techniques_round_trip_through_musescore`: tablatura sola y pentagrama con gemelo, un ligado, un «pull-off», dos deslizamientos —uno cruzando la barra—, un bending, sin textos sobrantes, y nada escrito sin tablatura); con **MuseScore 4.7.6 real**, `ms_roundtrip` sobre `tecnicas.musicxml` (también con `NOVA_TWIN=1`): notas, ligaduras y marcas idénticas y **las 4 técnicas idénticas tras el guardado de MuseScore**.
 **Límites:** el bending es un texto, no un `GuitarBend` real: MuseScore **no lo reproduce ni lo dibuja como bending** (el sonido no sube); el ligado se escribe aunque MuseScore solo lo dibuja en tablatura; MuseScore no escribe estas técnicas en MusicXML, así que su exportación no las contiene; el ligado y el deslizamiento de un acorde se ponen entre las notas más agudas; no se probó el reproductor de MuseScore ni su dibujo en pantalla (solo que el archivo se carga y se conserva) ni archivos de Guitar Pro importados por MuseScore (que traerían `GuitarBend` reales: esos no se leen); vibrato, armónicos, capodastro y afinaciones libres siguen sin existir.
+
+### Paridad con MuseScore, fase 0 (1): ligadura, cambios sin guardar y recuperación (2026-12-03)
+**Alcance (usuario):** uso personal; IA local y/o APIs libres. Plan aprobado en `docs/PARIDAD_MUSESCORE.md`.
+- **Atajos como MuseScore:** **T** = ligadura de prolongación (antes la rama del texto la tapaba) y **Ctrl+T** = texto de pentagrama (antes T). Las secciones anteriores que dicen «tecla T» para el texto quedan superadas.
+- **Cambios sin guardar:** Guardar / Descartar / Cancelar antes de Nuevo, Abrir, las importaciones y al cerrar la ventana (permiso `core:window:allow-destroy`).
+- **Recuperación:** cada 10 s, si hay cambios, `src-tauri/src/recovery.rs` escribe `recuperacion.nova` en los datos de la app; al arrancar se ofrece recuperarla. Se borra al guardar, abrir, crear o cerrar descartando.
+- **`LICENSE`** (GPL-3.0) en la raíz.
+- **Verificado:** 13 tests en `src-tauri` (1 ignorado), `tsc`, y 29 comprobaciones en el exe de depuración por CDP (incluye matar el proceso y recuperar, cierre de ventana y diálogo nativo «Guardar como»).
+- **Límites:** dos ventanas a la vez comparten la misma copia; se pueden perder hasta 10 s de trabajo; las teclas se probaron con eventos, no con teclado físico.
+
+### Paridad con MuseScore, fase 0 (2): registro de órdenes y reparto de `App.tsx` (2026-12-03)
+
+- `App.tsx` pasa de unas 1700 líneas a unas 90: solo compone. El estado está en `src/state/` (`editor`, `files`, `assistant`, `fret`, `textEntry`, `playback`) y el dibujo de la interfaz en `src/ui/`.
+- Cada acción es una orden (`id`, texto, título, atajos, `run`, marcado/activo) definida en `src/appCommands.ts`. `src/commands.ts` es el registro (rechaza ids o atajos repetidos); el teclado, las barras y la **barra de menús nueva** (`src/menus.ts`, `ui/MenuBar.tsx`) salen de él. Para añadir una función: definir la orden y poner su id en un menú y, si procede, en `ui/Toolbars.tsx`.
+- Siguen como controles propios, fuera del registro: tempo, compás, tonalidad, las opciones de armonización de la barra (las casillas y desplegables; en el menú sí son órdenes) y el panel de instrumentos.
+- `npm test` ejecuta `app/tests/` con `node --test` (3 pruebas del registro). `package.json` decía licencia MIT; corregido a GPL-3.0-or-later.
+- Comprobado: grabación del comportamiento antes y después (389 estados: partitura, dibujo, barra de estado y botones tras atajos, clics, botones y desplegables). Única diferencia, buscada: Ctrl+Z llama ahora a `preventDefault`. Además, las 29 pruebas del bloque anterior, 52 de menús y diálogos de Windows (abrir y cancelar), `tsc` y `npm test`. Todo con eventos sintéticos por CDP; los menús no se han probado a mano.
+- Límites: los menús no se recorren con el teclado (ni Alt ni flechas; solo Esc para cerrar) y, con un menú abierto, las demás teclas siguen actuando sobre la partitura.
+- Sospecha sin probar (viene de antes): en teclado español AltGr cuenta como Ctrl+Alt, así que Ctrl+Alt+1–4 (voces) y `[` `]` en la entrada por traste podrían fallar.
 
 ### Requisitos de hardware orientativos
 Basic Pitch: CPU, ~1–2 GB RAM. Demucs/MT3/piano de alta precisión: GPU NVIDIA con ≥6–8 GB VRAM recomendable. Audiveris: Java 17+, ~2 GB RAM.

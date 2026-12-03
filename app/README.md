@@ -6,10 +6,10 @@ Editor de partituras libre (GPL-3.0-or-later). Tauri 2 + Rust + TypeScript (Soli
 - `src-tauri`: comandos Tauri (estado del documento, guardar/abrir `.nova`).
 - `src`: interfaz (layout y render SMuFL con Bravura, reproducción provisional con Web Audio).
 
-Desarrollo: `npm install` y `npm run tauri dev`.
+Desarrollo: `npm install` y `npm run tauri dev`. Pruebas del frontend: `npm test`.
 
 Atajos: N entrada de notas · A–G notas · 0 silencio · 3–7 duración · . puntillo · +/- alteración ·
-Mayús+A–G añade nota al acorde · T ligadura · ←/→ mover · ↑/↓ semitono (Ctrl: octava) · Supr borrar · Espacio reproducir · Ctrl+Z/Y · Ctrl+S/O/N.
+Mayús+A–G añade nota al acorde · T ligadura de prolongación · Ctrl+T texto de pentagrama · ←/→ mover · ↑/↓ semitono (Ctrl: octava) · Supr borrar · Espacio reproducir · Ctrl+Z/Y · Ctrl+S/O/N.
 
 Importar/exportar MusicXML y MIDI desde la barra superior. Ejemplo: `../samples/demo.musicxml` (también se puede pasar un .nova/.musicxml como argumento al ejecutable).
 

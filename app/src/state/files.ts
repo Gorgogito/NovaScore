@@ -1,0 +1,309 @@
+/** Files: new, open, save, import, export, and the protection of unsaved work. */
+import { createEffect, createSignal, onCleanup } from "solid-js";
+import { listen } from "@tauri-apps/api/event";
+import { getCurrentWindow } from "@tauri-apps/api/window";
+import { open, save } from "@tauri-apps/plugin-dialog";
+import { api, AudioOptions } from "../api";
+import { scoreToSvgPages } from "../pdfExport";
+import { extractParts } from "../types";
+import type { Editor } from "./editor";
+
+export function createFiles(ed: Editor) {
+  const { score, cursor, setStatus, run, apply, dirty, setDirty, goToStart } = ed;
+  const [showNew, setShowNew] = createSignal(false);
+  const [audioFile, setAudioFile] = createSignal<string | null>(null);
+  /** Reconocimiento óptico (Audiveris): diálogo de instalación y reconocimiento en curso. */
+  const [omrSetup, setOmrSetup] = createSignal(false);
+  const [omrBusy, setOmrBusy] = createSignal<string | null>(null);
+
+  // ---- cambios sin guardar y copia de recuperación --------------------
+  /** Acción que descartaría los cambios, a la espera de que el usuario decida. */
+  const [unsaved, setUnsaved] = createSignal<{ run: () => unknown } | null>(null);
+  /** Copia de una sesión que se cerró sin guardar. */
+  const [recovery, setRecovery] = createSignal<{ title: string; age_secs: number } | null>(null);
+  /** No se escribe ninguna copia hasta haber mirado si quedaba una anterior. */
+  let recoveryChecked = false;
+  let autosavePending = false;
+  createEffect(() => {
+    score();
+    autosavePending = true;
+  });
+  const autosaveTimer = setInterval(() => {
+    if (!recoveryChecked || !autosavePending || !dirty()) return;
+    autosavePending = false;
+    api.autosave().catch((e) => {
+      autosavePending = true;
+      setStatus(`No se pudo guardar la copia de recuperación: ${e}`);
+    });
+  }, 10000);
+  onCleanup(() => clearInterval(autosaveTimer));
+
+  /** Ejecuta `action` ya, o pregunta antes si hay cambios sin guardar. */
+  const guard = (action: () => unknown) => {
+    if (dirty()) setUnsaved({ run: action });
+    else void action();
+  };
+  /** La partitura en pantalla ya está a salvo (guardada, abierta o nueva). */
+  const markClean = () => {
+    setDirty(false);
+    void api.discardRecovery().catch(() => {});
+  };
+  const recover = async () => {
+    setRecovery(null);
+    goToStart();
+    if (await run(api.recoverScore(), false)) {
+      setDirty(true);
+      setStatus("Trabajo recuperado. Guárdalo para conservarlo.");
+    }
+    recoveryChecked = true;
+  };
+  const dropRecovery = async () => {
+    setRecovery(null);
+    await api.discardRecovery().catch((e) => setStatus(String(e)));
+    recoveryChecked = true;
+  };
+
+  // ---- new / open / save -----------------------------------------------------
+  const create = async (title: string, num: number, den: number, fifths: number, measures: number) => {
+    setShowNew(false);
+    goToStart();
+    if (await run(api.newScore(title, num, den, fifths, measures), false)) {
+      markClean();
+      ed.setLastMidi(67);
+    }
+  };
+  /** `false` si el usuario canceló o no se pudo escribir. */
+  const doSave = async () => {
+    const path = await save({ filters: [{ name: "NovaScore", extensions: ["nova"] }], defaultPath: `${score()!.title}.nova` });
+    if (!path) return false;
+    try {
+      await api.save(path);
+      markClean();
+      setStatus(`Guardado: ${path}`);
+      return true;
+    } catch (e) {
+      setStatus(String(e));
+      return false;
+    }
+  };
+  const doOpen = async () => {
+    const path = await open({ filters: [{ name: "NovaScore", extensions: ["nova"] }], multiple: false });
+    if (typeof path !== "string") return;
+    goToStart();
+    if (await run(api.load(path), false)) {
+      markClean();
+      setStatus(`Abierto: ${path}`);
+    }
+  };
+  const resolveUnsaved = async (choice: "save" | "discard" | "cancel") => {
+    const pending = unsaved();
+    setUnsaved(null);
+    if (!pending || choice === "cancel") return;
+    if (choice === "save" && !(await doSave())) return;
+    await pending.run();
+  };
+
+  // ---- export ------------------------------------------------------------------
+  const exportMuseScore = async () => {
+    const path = await save({ filters: [{ name: "MuseScore", extensions: ["mscz", "mscx"] }], defaultPath: `${score()!.title}.mscz` });
+    if (!path) return;
+    try {
+      await api.exportMscz(path);
+      setStatus(`Guardado como MuseScore: ${path}`);
+    } catch (e) {
+      setStatus(`No se pudo guardar como MuseScore: ${e}`);
+    }
+  };
+  const exportAs = async (kind: "midi" | "xml") => {
+    const ext = kind === "midi" ? "mid" : "musicxml";
+    const path = await save({ filters: [{ name: kind === "midi" ? "MIDI" : "MusicXML", extensions: [ext] }], defaultPath: `${score()!.title}.${ext}` });
+    if (!path) return;
+    try {
+      await (kind === "midi" ? api.exportMidi(path) : api.exportMusicxml(path));
+      setStatus(`Exportado: ${path}`);
+    } catch (e) {
+      setStatus(String(e));
+    }
+  };
+  const exportPdf = async () => {
+    const path = await save({ filters: [{ name: "PDF", extensions: ["pdf"] }], defaultPath: `${score()!.title}.pdf` });
+    if (!path) return;
+    try {
+      setStatus("Generando PDF…");
+      await api.exportPdf(path, scoreToSvgPages(score()!));
+      setStatus(`Exportado: ${path}`);
+    } catch (e) {
+      setStatus(`No se pudo exportar el PDF: ${e}`);
+    }
+  };
+  /** Parts for the players: one PDF with the part under the cursor, or one PDF per part in a folder. Runs of rests are grouped. */
+  const exportParts = async (kind: "one" | "all") => {
+    const s = score()!;
+    const safe = (t: string) => t.replace(/[\\/:*?"<>|]/g, "_");
+    try {
+      if (kind === "one") {
+        const i = cursor().part;
+        const path = await save({ filters: [{ name: "PDF", extensions: ["pdf"] }], defaultPath: `${s.title} - ${s.parts[i].name}.pdf` });
+        if (!path) return;
+        setStatus("Generando la parte…");
+        await api.exportPdf(path, scoreToSvgPages(extractParts(s, [i]), { multiRests: true }));
+        setStatus(`Parte «${s.parts[i].name}» exportada: ${path}`);
+      } else {
+        const dir = await open({ directory: true, title: "Carpeta para los PDF de las partes" });
+        if (!dir || Array.isArray(dir)) return;
+        setStatus("Generando las partes…");
+        for (const [i, p] of s.parts.entries()) {
+          // two parts with the same name must not overwrite each other
+          const dup = s.parts.filter((q) => q.name === p.name).length > 1 ? ` (${i + 1})` : "";
+          await api.exportPdf(`${dir}/${safe(s.title)} - ${safe(p.name)}${dup}.pdf`, scoreToSvgPages(extractParts(s, [i]), { multiRests: true }));
+        }
+        setStatus(`${s.parts.length} partes exportadas en ${dir}`);
+      }
+    } catch (e) {
+      setStatus(`No se pudo exportar las partes: ${e}`);
+    }
+  };
+
+  // ---- import ------------------------------------------------------------------
+  /** Show an imported score as unsaved work. */
+  const showImported = (s: Parameters<typeof apply>[0], message: string) => {
+    goToStart();
+    apply(s, false);
+    setDirty(true);
+    setStatus(message);
+  };
+  const importFile = async (kind: "xml" | "midi" | "mscz") => {
+    const filters = {
+      xml: [{ name: "MusicXML", extensions: ["musicxml", "xml", "mxl"] }],
+      midi: [{ name: "MIDI", extensions: ["mid", "midi"] }],
+      mscz: [{ name: "MuseScore", extensions: ["mscz", "mscx"] }],
+    }[kind];
+    const path = await open({ filters, multiple: false });
+    if (typeof path !== "string") return;
+    try {
+      setStatus("Importando…");
+      const r = await (kind === "xml" ? api.importMusicxml(path) : kind === "midi" ? api.importMidi(path) : api.importMscz(path));
+      showImported(r.score, r.warnings.length ? `Importado. ${r.warnings.join(" ")}` : `Importado: ${path}`);
+    } catch (e) {
+      setStatus(String(e));
+    }
+  };
+  const startOmr = async () => {
+    const st = await api.omrStatus();
+    if (!st.found) {
+      setOmrSetup(true);
+      return;
+    }
+    const path = await open({ filters: [{ name: "Partitura impresa (PDF o imagen)", extensions: ["pdf", "png", "jpg", "jpeg", "tif", "tiff", "bmp", "gif"] }], multiple: false });
+    if (typeof path !== "string") return;
+    const name = path.split(/[\/]/).pop() ?? path;
+    setOmrBusy(name);
+    setStatus("Reconociendo la partitura con Audiveris… (puede tardar varios minutos)");
+    try {
+      const r = await api.importOmr(path);
+      showImported(r.score, r.warnings.join(" "));
+    } catch (e) {
+      setStatus(`No se pudo reconocer la partitura: ${e}`);
+    } finally {
+      setOmrBusy(null);
+    }
+  };
+  const chooseAudiveris = async () => {
+    const path = await open({ multiple: false, title: "Ejecutable de Audiveris" });
+    if (typeof path !== "string") return;
+    try {
+      const st = await api.setOmrPath(path);
+      if (st.found) {
+        setOmrSetup(false);
+        setStatus(`Audiveris configurado: ${st.path}. Pulsa de nuevo «Importar partitura impresa».`);
+      }
+    } catch (e) {
+      setStatus(String(e));
+    }
+  };
+  const pickAudio = async () => {
+    const path = await open({ filters: [{ name: "Audio", extensions: ["wav", "mp3", "flac", "ogg", "oga", "m4a", "aac"] }], multiple: false });
+    if (typeof path === "string") setAudioFile(path);
+  };
+  const importAudio = async (path: string, options: AudioOptions) => {
+    setAudioFile(null);
+    try {
+      setStatus("Transcribiendo audio… (puede tardar un poco)");
+      const r = await api.importAudio(path, options);
+      showImported(r.score, r.warnings.join(" "));
+    } catch (e) {
+      setStatus(`No se pudo transcribir el audio: ${e}`);
+    }
+  };
+
+  // ---- startup / closing -----------------------------------------------------
+  /** Ask before closing the window with unsaved work. */
+  const watchClose = () =>
+    getCurrentWindow().onCloseRequested((event) => {
+      if (!dirty()) return;
+      event.preventDefault();
+      setUnsaved({
+        run: async () => {
+          await api.discardRecovery().catch(() => {});
+          await getCurrentWindow().destroy();
+        },
+      });
+    });
+
+  /** What the app was launched to do: recognise a printed score, export a PDF and quit, or offer the recovery copy. */
+  const startup = async () => {
+    // `novascore.exe partitura.pdf`: the recognition runs while the window opens; wait for it before anything else
+    let omr = await api.omrStartup();
+    if (omr.state === "running") {
+      setOmrBusy(omr.name ?? "partitura");
+      setStatus("Reconociendo la partitura con Audiveris… (puede tardar varios minutos)");
+      await new Promise<void>(async (resolve) => {
+        const un = await listen("omr-finished", () => {
+          un();
+          resolve();
+        });
+        const again = await api.omrStartup(); // it may have finished before we started listening
+        if (again.state === "done") {
+          un();
+          omr = again;
+          resolve();
+        }
+      });
+      if (omr.state === "running") omr = await api.omrStartup();
+      setOmrBusy(null);
+    }
+    if (omr.state === "done") {
+      if (omr.imported) showImported(omr.imported.score, omr.imported.warnings.join(" "));
+      else setStatus(`No se pudo reconocer la partitura: ${omr.error}`);
+    }
+    // Headless-style export: NOVASCORE_EXPORT_PDF=out.pdf novascore score.musicxml
+    const out = await api.startupExport();
+    if (out) {
+      try {
+        await new Promise((r) => setTimeout(r, 400)); // let the music font load
+        await document.fonts.load("40px Bravura");
+        const part = await api.startupExportPart();
+        const s = score()!;
+        await api.exportPdf(out, part != null && part < s.parts.length ? scoreToSvgPages(extractParts(s, [part]), { multiRests: true }) : scoreToSvgPages(s));
+      } finally {
+        await api.quit();
+      }
+      return;
+    }
+    const left = await api.recoveryInfo();
+    if (left) setRecovery(left);
+    else recoveryChecked = true;
+  };
+
+  /** A dialog of this module is open: the keyboard shortcuts stay off. */
+  const modalOpen = () => !!(showNew() || audioFile() || omrSetup() || omrBusy() || unsaved() || recovery());
+
+  return {
+    showNew, setShowNew, audioFile, setAudioFile, omrSetup, setOmrSetup, omrBusy, unsaved, recovery, modalOpen,
+    guard, resolveUnsaved, recover, dropRecovery, create, save: doSave, open: doOpen,
+    exportMuseScore, exportAs, exportPdf, exportParts, importFile, startOmr, chooseAudiveris, pickAudio, importAudio,
+    watchClose, startup,
+  };
+}
+
+export type Files = ReturnType<typeof createFiles>;

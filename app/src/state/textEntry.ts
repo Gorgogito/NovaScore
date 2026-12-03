@@ -1,0 +1,147 @@
+/** Editors of written text: lyrics (L), staff text (Ctrl+T) and chord symbols (K). */
+import { createSignal } from "solid-js";
+import { api } from "../api";
+import { chordName, keyAt, voiceEvents } from "../types";
+import type { Editor } from "./editor";
+
+export function createTextEntry(ed: Editor) {
+  const { score, cursor, setCursor, setStatus, run } = ed;
+
+  // ---- chord symbols --------------------------------------------------------
+  /** Editor del símbolo de acorde (clic en un acorde, o K en la posición del cursor). */
+  const [chordEdit, setChordEdit] = createSignal<{ measure: number; tick: number; text: string; x: number; y: number } | null>(null);
+  const openChordEditor = (measure: number, tick: number, x = 260, y = 230) => {
+    const cur = score()?.chords?.find((c) => c.measure === measure && c.tick === tick);
+    setChordEdit({ measure, tick, text: cur ? chordName(cur, keyAt(score()!, measure), score()!.parts[0]?.transpose) : "", x, y });
+  };
+  const commitChord = async (text: string) => {
+    const e = chordEdit();
+    if (!e) return;
+    if (await run(api.setChord(e.measure, e.tick, text))) {
+      setChordEdit(null);
+      setStatus(text.trim() ? `Acorde fijado en el compás ${e.measure + 1}.` : `Acorde del compás ${e.measure + 1} borrado.`);
+    }
+  };
+
+  // ---- lyrics -----------------------------------------------------------------
+  /** Una sílaba por nota; Espacio avanza, «-» avanza uniendo con guion, Retroceso vuelve atrás. */
+  const [lyricEdit, setLyricEdit] = createSignal<{ verse: number; text: string } | null>(null);
+  const noteStarts = () => {
+    const s = score();
+    if (!s) return [];
+    const c = cursor();
+    return ed.positions().filter((p) => voiceEvents(s.parts[c.part].measures[p.m], c.voice)?.find((e) => e.start === p.start)?.kind === "note");
+  };
+  const lyricOf = (m: number, start: number, verse: number) =>
+    voiceEvents(score()!.parts[cursor().part].measures[m], cursor().voice)?.find((e) => e.start === start)?.lyrics?.find((y) => y.verse === verse);
+  const startLyrics = (verse = 0) => {
+    const notes = noteStarts();
+    if (!notes.length) { setStatus("No hay notas para poner letra."); return; }
+    const c = cursor();
+    const here = notes.find((p) => p.m === c.m && p.start === c.start) ?? notes.find((p) => p.m > c.m || (p.m === c.m && p.start > c.start)) ?? notes[0];
+    setCursor({ ...c, m: here.m, start: here.start });
+    setLyricEdit({ verse, text: lyricOf(here.m, here.start, verse)?.text ?? "" });
+    setStatus("Letra: escribe la sílaba; Espacio = siguiente nota, «-» = sílaba con guion, «_» = alargar con línea de melisma, Supr (vacío) = quitarla, Retroceso (vacío) = nota anterior, Esc = terminar.");
+  };
+  const lyricCommit = async (text: string, hyphen: boolean) => {
+    const e = lyricEdit();
+    if (!e) return;
+    const c = cursor();
+    const notes = noteStarts();
+    const i = notes.findIndex((p) => p.m === c.m && p.start === c.start);
+    const prev = i > 0 ? lyricOf(notes[i - 1].m, notes[i - 1].start, e.verse) : undefined;
+    const cont = prev?.syllabic === "begin" || prev?.syllabic === "middle";
+    const syl = hyphen ? (cont ? "middle" : "begin") : cont ? "end" : "single";
+    const t = text.trim();
+    if (t || lyricOf(c.m, c.start, e.verse)) {
+      if (!(await run(api.setLyric(c.part, c.voice, c.m, c.start, e.verse, t, syl)))) return;
+    }
+    const next = notes[i + 1];
+    if (!next) { setLyricEdit(null); setStatus("Letra: fin de las notas."); return; }
+    setCursor({ ...c, m: next.m, start: next.start });
+    setLyricEdit({ verse: e.verse, text: lyricOf(next.m, next.start, e.verse)?.text ?? "" });
+  };
+  /** «_»: la sílaba escrita (o la anterior, si el campo está vacío) se alarga con una línea de melisma sobre la nota siguiente (o la actual). */
+  const lyricUnderscore = async (text: string) => {
+    const e = lyricEdit();
+    if (!e) return;
+    const c = cursor();
+    const notes = noteStarts();
+    const i = notes.findIndex((p) => p.m === c.m && p.start === c.start);
+    const t = text.trim();
+    let origin = -1;
+    let target = i + 1;
+    if (t) {
+      const prev = i > 0 ? lyricOf(notes[i - 1].m, notes[i - 1].start, e.verse) : undefined;
+      const syl = prev?.syllabic === "begin" || prev?.syllabic === "middle" ? "end" : "single";
+      if (!(await run(api.setLyric(c.part, c.voice, c.m, c.start, e.verse, t, syl)))) return;
+      origin = i;
+    } else {
+      for (let j = i - 1; j >= 0 && origin < 0; j--) if (lyricOf(notes[j].m, notes[j].start, e.verse)) origin = j;
+      target = i;
+    }
+    if (origin < 0 || target >= notes.length) { setStatus("No hay sílaba que alargar o no hay más notas."); return; }
+    const tn = notes[target];
+    const tev = voiceEvents(score()!.parts[c.part].measures[tn.m], c.voice)!.find((x) => x.start === tn.start)!;
+    const o = notes[origin];
+    if (!(await run(api.setLyricExtend(c.part, c.voice, o.m, o.start, e.verse, tn.m, tn.start + tev.ticks)))) return;
+    const next = notes[target + 1];
+    if (!next) { setLyricEdit(null); setStatus("Letra: fin de las notas."); return; }
+    setCursor({ ...c, m: next.m, start: next.start });
+    setLyricEdit({ verse: e.verse, text: lyricOf(next.m, next.start, e.verse)?.text ?? "" });
+  };
+  /** Supr con el campo vacío (o el botón): quita la línea de melisma que pasa por la nota actual o nace en ella. */
+  const lyricClearExtend = async () => {
+    const ed2 = lyricEdit();
+    if (!ed2) return;
+    const c = cursor();
+    const notes = noteStarts();
+    const i = notes.findIndex((p) => p.m === c.m && p.start === c.start);
+    for (let j = i; j >= 0; j--) {
+      const l = lyricOf(notes[j].m, notes[j].start, ed2.verse);
+      if (!l?.extend_to) continue;
+      const e = l.extend_to;
+      // the line reaches the current note when it ends after the note starts
+      if (j === i || e.measure > c.m || (e.measure === c.m && e.tick > c.start)) {
+        if (await run(api.setLyricExtend(c.part, c.voice, notes[j].m, notes[j].start, ed2.verse, null, 0))) setStatus("Línea de melisma quitada.");
+        return;
+      }
+      break;
+    }
+    setStatus("No hay línea de melisma en esta nota.");
+  };
+  const lyricBack = () => {
+    const e = lyricEdit();
+    const c = cursor();
+    const notes = noteStarts();
+    const i = notes.findIndex((p) => p.m === c.m && p.start === c.start);
+    if (!e || i <= 0) return;
+    const p = notes[i - 1];
+    setCursor({ ...c, m: p.m, start: p.start });
+    setLyricEdit({ verse: e.verse, text: lyricOf(p.m, p.start, e.verse)?.text ?? "" });
+  };
+
+  // ---- staff text -----------------------------------------------------------
+  /** Texto libre sobre el pentagrama en la posición del cursor. */
+  const [textEdit, setTextEdit] = createSignal<{ text: string } | null>(null);
+  const openTextEditor = () => {
+    const ev = ed.cursorEvent();
+    if (!ev) { setStatus("Coloca el cursor sobre una nota o un silencio para poner texto."); return; }
+    setTextEdit({ text: ev.text ?? "" });
+  };
+  const commitText = async (text: string) => {
+    const c = cursor();
+    if (await run(api.setText(c.part, c.voice, c.m, c.start, text))) {
+      setTextEdit(null);
+      setStatus(text.trim() ? "Texto de pentagrama fijado." : "Texto de pentagrama borrado.");
+    }
+  };
+
+  return {
+    chordEdit, setChordEdit, openChordEditor, commitChord,
+    lyricEdit, setLyricEdit, startLyrics, lyricCommit, lyricUnderscore, lyricClearExtend, lyricBack,
+    textEdit, setTextEdit, openTextEditor, commitText,
+  };
+}
+
+export type TextEntry = ReturnType<typeof createTextEntry>;

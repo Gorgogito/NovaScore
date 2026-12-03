@@ -2,6 +2,7 @@ mod audio;
 mod deskew;
 mod omr;
 mod pdf;
+mod recovery;
 
 use nova_core::io::{self, PedalEvent, Sound};
 use nova_core::{Artic, Clef, Document, Dynamic, Jump, Marker, PartUpdate, Pitch, Score, SpPos, Spanner, SpannerKind, Syllabic, TimeSig};
@@ -728,6 +729,35 @@ fn load_score(state: State<AppState>, path: String) -> Res {
     Ok(doc.score.clone())
 }
 
+/// Folder of the autosaved copy.
+fn data_dir(app: &tauri::AppHandle) -> Result<std::path::PathBuf, String> {
+    app.path().app_data_dir().map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn autosave(app: tauri::AppHandle, state: State<AppState>) -> Result<(), String> {
+    recovery::write(&data_dir(&app)?, &lock(&state).score)
+}
+
+#[tauri::command]
+fn recovery_info(app: tauri::AppHandle) -> Option<recovery::RecoveryInfo> {
+    recovery::info(&data_dir(&app).ok()?)
+}
+
+/// Open the autosaved copy. The file stays until the score is saved or discarded.
+#[tauri::command]
+fn recover_score(app: tauri::AppHandle, state: State<AppState>) -> Res {
+    let score = recovery::read(&data_dir(&app)?).ok_or("No se pudo leer la copia de recuperación.")?;
+    let mut doc = lock(&state);
+    doc.replace(score);
+    Ok(doc.score.clone())
+}
+
+#[tauri::command]
+fn discard_recovery(app: tauri::AppHandle) -> Result<(), String> {
+    recovery::discard(&data_dir(&app)?)
+}
+
 /// Score to show on start: the file given as first CLI argument (.nova / .musicxml / .xml / .mid / .mscz / audio), or a blank one.
 fn initial_score() -> Score {
     if let Some(path) = std::env::args().nth(1) {
@@ -775,7 +805,7 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             get_score, toggle_repeat, toggle_marker, set_jump, set_dynamic, set_text, set_lyric, set_lyric_extend, set_string, toggle_articulation, toggle_spanner, remove_spanners, add_part, remove_part, update_part, new_score, enter_note, add_pitch, toggle_tie, get_sounds, export_pdf, export_mscz, startup_export, startup_export_part, quit, export_midi, export_musicxml, import_musicxml, import_midi, import_mscz, import_audio, omr_startup, omr_status, set_omr_path, import_omr, cancel_omr, piano_model_status, download_piano_model, cancel_piano_download, delete_piano_model, enter_rest, make_tuplet, clear_tuplet, delete_event, transpose_event, add_measures,
-            set_tech, set_time, set_fifths, set_key, transpose_range, set_tempo, detect_chords, set_chord, add_accompaniment, continue_phrase, harmonize, review_score, clear_chords, undo, redo, save_score, load_score
+            set_tech, set_time, set_fifths, set_key, transpose_range, set_tempo, detect_chords, set_chord, add_accompaniment, continue_phrase, harmonize, review_score, clear_chords, undo, redo, save_score, load_score, autosave, recovery_info, recover_score, discard_recovery
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

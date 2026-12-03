@@ -1,0 +1,210 @@
+# Paridad con MuseScore Studio: comparación y plan
+
+Fecha: 2026-12-03. Referencia: MuseScore Studio **4.7.x** ([notas de la 4.7](https://musescore.org/en/4.7), [manual oficial](https://handbook.musescore.org/)).
+
+**Cómo se hizo:** el lado de MuseScore sale del índice del manual y de las notas de la 4.7 (no se probó función por función en el programa). El lado de NovaScore sale de `docs/HANDOFF.md`, del modelo (`nova-core/src/lib.rs`), de los comandos Tauri y de la interfaz (`App.tsx`). No se ejecutó la aplicación para este análisis.
+
+Leyenda: ✅ está · 🟡 parcial · ❌ falta
+
+## Alcance acordado (2026-12-03)
+
+- Plan aprobado, empezando por la fase 0.
+- Aplicación de **uso personal**. Instaladores, idiomas y macOS/Linux (fase 7) pierden prioridad.
+- Reforzarla al máximo con **IA local y/o APIs libres o de código abierto**. Propuesta: lo local por defecto; cualquier envío a una API externa, opcional y avisado. El detalle de estas mejoras se planifica después de la paridad, salvo que se quiera adelantar algo.
+
+## 0. Problemas encontrados al revisar (resueltos el 2026-12-03, ver HANDOFF)
+
+- **La tecla T no pone la ligadura de prolongación.** En `app/src/App.tsx`, la rama `k === "t"` que abre el texto de pentagrama va antes que la de `toggleTie()`, así que la segunda nunca se alcanza. El botón y la ayuda siguen diciendo «(T)».
+- **Se puede perder trabajo:** no hay aviso de cambios sin guardar (cerrar, Nuevo, Abrir, importar) ni autoguardado o recuperación.
+- **No hay archivo `LICENSE`** en la raíz, aunque el proyecto es GPL-3.0-or-later.
+
+## 1. Comparación
+
+### Edición básica
+| Función | Estado | Detalle |
+|---|---|---|
+| Entrada por teclado y ratón, acordes, 4 voces | ✅ | |
+| Deshacer / rehacer | ✅ | Por instantáneas |
+| Selección | 🟡 | Solo un rango de una parte y una voz; no varias partes, compases completos ni selección por tipo |
+| Copiar / cortar / pegar, repetir selección (R) | ❌ | |
+| Insertar y borrar compases | ❌ | Solo «+ 4 compases» al final |
+| Duraciones | 🟡 | De redonda a semicorchea; sin fusa, semifusa ni breve en la interfaz; un solo puntillo |
+| Cambiar la duración de una nota existente | 🟡 | Se reescribe encima |
+| Alteraciones | 🟡 | ♯ ♮ ♭; sin dobles, de cortesía ni cambio enarmónico |
+| Quitar una nota de un acorde | ❌ | El núcleo lo tiene (`remove_pitch`), la interfaz no lo usa |
+| Modos de entrada (inserción, por duración, repitch, tiempo real) | ❌ | |
+| Entrada con teclado MIDI | ❌ | |
+| Arrastrar notas y elementos con el ratón | ❌ | |
+| Editar título, compositor y datos del proyecto | ❌ | El título se fija al crear; el compositor no se edita |
+| Buscar / ir a compás, línea de tiempo, navegador | ❌ | |
+| Implode / explode, reagrupar ritmos | ❌ | |
+
+### Notación
+| Función | Estado | Detalle |
+|---|---|---|
+| Claves | 🟡 | Solo sol, fa y percusión. Sin do (viola usa clave de sol), octavadas ni **cambios de clave** |
+| Armaduras y cambios, tonalidad por parte | ✅ | Sin armaduras de cortesía |
+| Compases y cambios | 🟡 | Lista fija; sin compasillo/alla breve ni compases compuestos o aditivos |
+| Anacrusa y compases irregulares | ❌ | Sin duración propia por compás |
+| Barras (doble, final, discontinua) | ❌ | |
+| Control de vigas y dirección de plicas | ❌ | Solo automático |
+| Grupos irregulares | 🟡 | 7 proporciones; sin proporción libre ni anidados |
+| Ligaduras de prolongación y expresión | ✅ | Sin *laissez vibrer*, sin ajustar su forma |
+| Dinámicas y reguladores | ✅ | Lista fija de 12 |
+| Articulaciones y ornamentos | 🟡 | 6 + 4 y trino; sin alteraciones en el adorno |
+| Calderones, respiraciones, cesuras | ❌ | |
+| Notas de adorno (apoyaturas, mordentes escritos) | ❌ | |
+| Trémolos, arpegios, glissandos | ❌ | Solo el deslizamiento de guitarra |
+| Cabezas de nota y notas pequeñas | ❌ | Solo la cruz de percusión |
+| Repeticiones, casillas, D.C./D.S./coda | ✅ | |
+| Compás de repetición (%) | ❌ | |
+| Silencios multicompás | 🟡 | Solo en los PDF de partes |
+| Números de compás, marcas de ensayo | ❌ | No se pueden configurar ni añadir marcas |
+| Octavas y pedal | ✅ | |
+| Otras líneas, flechas, corchetes de acorde, ámbito | ❌ | |
+
+### Instrumentos y pentagramas
+| Función | Estado | Detalle |
+|---|---|---|
+| Catálogo de instrumentos | 🟡 | 31 en la lista; MuseScore tiene cientos |
+| Instrumentos transpositores | ✅ | Sin vista en altura de concierto |
+| Instrumentos de varios pentagramas (piano, órgano) | ❌ | El piano son dos partes sueltas |
+| Llaves, corchetes, barras entre pentagramas | ❌ | |
+| Reordenar instrumentos | ❌ | |
+| Cambio de instrumento a mitad de pieza | ❌ | |
+| Ocultar pentagramas vacíos, propiedades de pentagrama | ❌ | |
+| Notación cruzada entre pentagramas | ❌ | |
+| Partes | 🟡 | Solo extracto a PDF; no son vistas editables y enlazadas con diseño propio |
+
+### Especializada
+| Función | Estado | Detalle |
+|---|---|---|
+| Tablatura | 🟡 | Sin capo, afinaciones propias desde la interfaz, vibrato, armónicos |
+| Bendings y dives | 🟡 | Bend simple; no es el `GuitarBend` de MuseScore |
+| Diagramas de acordes (trastes) | ❌ | |
+| Percusión | 🟡 | Entrada básica; sin panel ni juegos personalizables |
+| Cifrado de acordes | ✅ | Sin estilos de tipografía ni reproducción propia |
+| Bajo cifrado, digitaciones | ❌ | |
+| Acordeón, arpa (pedales), mensural, slash | ❌ | |
+
+### Texto
+| Función | Estado | Detalle |
+|---|---|---|
+| Letra con estrofas y melismas | ✅ | 4 estrofas |
+| Texto de pentagrama | 🟡 | Solo texto plano |
+| Texto de sistema y de expresión | ❌ | |
+| Marcas de tempo y cambios de tempo (rit., accel.) | ❌ | Un único tempo para toda la pieza |
+| Formato (fuente, tamaño, negrita) | ❌ | |
+| Encabezado, pie, marcos de texto | ❌ | |
+
+### Grabado y página
+Es la distancia más grande: la maquetación actual (`layout.ts`) son unas 400 líneas.
+
+| Función | Estado | Detalle |
+|---|---|---|
+| Dibujo SMuFL (Bravura) | ✅ | |
+| Vista de página en el editor y vista continua | 🟡 | Una sola vista; las páginas solo existen en el PDF |
+| Tamaño de página, márgenes, tamaño de pentagrama | ❌ | A4 fijo |
+| Saltos de sistema y de página, espaciado manual | ❌ | |
+| Evitar colisiones automáticamente | ❌ | Hay solapes conocidos |
+| Panel de propiedades | ❌ | |
+| Ajustar a mano la posición y forma de elementos | ❌ | |
+| Estilo de la partitura y archivos de estilo | ❌ | Solo se conserva el de un `.mscz` importado |
+| Fuentes musicales alternativas | ❌ | |
+| Marcos, imágenes, secciones/movimientos | ❌ | |
+
+### Sonido
+| Función | Estado | Detalle |
+|---|---|---|
+| Reproducción con SoundFont | ✅ | Con repeticiones, dinámicas, pedal y trinos |
+| Mezclador | 🟡 | Volumen, mute, solo; sin panorama, reverb ni efectos |
+| Elegir SoundFont propio | ❌ | |
+| Metrónomo, cuenta previa, bucle, velocidad de práctica | ❌ | |
+| Swing | ❌ | |
+| VST/VSTi, ASIO | ❌ | |
+| MuseSounds, sonidos en línea, *sound flags* | ❌ | Ver «Fuera de alcance» |
+| Salida/control MIDI | ❌ | |
+
+### Archivos
+| Función | Estado | Detalle |
+|---|---|---|
+| `.mscz/.mscx` leer v2–v4, escribir v4 | ✅ | Lo no entendido se conserva en archivos v4 |
+| MusicXML, MIDI | ✅ | MIDI sin tempo variable |
+| PDF | ✅ | |
+| PNG, SVG, audio (WAV/MP3/OGG/FLAC), vídeo MP4 | ❌ | |
+| Importar Guitar Pro, ABC, Capella y otros | ❌ | |
+| Abrir cualquier formato desde «Abrir», archivos recientes, varias pestañas | ❌ | «Abrir» solo lee `.nova` |
+| Plantillas y asistente de nueva partitura | ❌ | Un diálogo con 4 opciones |
+| Imprimir directamente | ❌ | |
+| «Guardar» sobre el archivo abierto y «Guardar como» | ❌ | Siempre pregunta la ruta |
+
+### Aplicación
+| Función | Estado |
+|---|---|
+| Barra de menús, paletas personalizables y con búsqueda, espacios de trabajo | ❌ |
+| Atajos configurables, preferencias | ❌ |
+| Temas claro/oscuro, idiomas | ❌ (solo español) |
+| Accesibilidad (lector de pantalla, braille) | ❌ |
+| Plugins | ❌ |
+| Línea de órdenes | 🟡 |
+| Instaladores y versiones para Windows, macOS, Linux | ❌ (solo probado en Windows, compilando) |
+
+### Lo que NovaScore tiene y MuseScore Studio no trae integrado
+Audio a partitura local, detección de acordes, y asistente (acompañamiento, armonización, secuencias, revisión). El reconocimiento de partituras impresas usa Audiveris desde la propia app.
+
+## 2. Plan
+
+**Avance de la fase 0:** puntos 1 y 2 hechos (el 2, el 2026-12-03: registro de órdenes, barra de menús y `App.tsx` repartido en módulos); pendientes los puntos 3 a 6.
+
+Tamaño relativo: **S** pequeño · **M** medio · **L** grande · **XL** muy grande. No son fechas.
+
+### Fase 0 — Cimientos (M–L)
+1. Arreglar la tecla T; aviso de cambios sin guardar; autoguardado y recuperación; `LICENSE`.
+2. Partir `App.tsx` (unas 1600 líneas): un registro de comandos del que salgan menús, botones y atajos.
+3. Selección general (varias partes y voces, compases completos, elementos).
+4. Ampliar el modelo para lo que viene: duración y barra por compás, clave y tempo en el tiempo, instrumento con varios pentagramas. Compatible con `.nova` antiguos.
+5. Medir el rendimiento con partituras grandes (hoy cada edición devuelve la partitura entera).
+6. Pruebas automáticas de la interfaz.
+
+**Hecho cuando:** nada de lo actual cambia de comportamiento, tests e ida y vuelta con MuseScore siguen idénticos.
+
+### Fase 1 — Edición diaria (L)
+Copiar/cortar/pegar y repetir · insertar y borrar compases · todas las duraciones y doble puntillo · dobles alteraciones y enarmonía · quitar notas de un acorde · cambiar duración · título y compositor · arrastrar notas · entrada MIDI · «Abrir» para todos los formatos y recientes · barra de menús.
+
+**Hecho cuando:** se puede copiar una partitura impresa de dos o tres páginas sin salir a MuseScore.
+
+### Fase 2 — Notación que falta (L)
+Todas las claves y cambios de clave · anacrusa y compases irregulares · barras · marcas de tempo y cambios graduales · calderones y respiraciones · notas de adorno · trémolos, arpegios, glissandos · vigas y plicas manuales · marcas de ensayo y números de compás · textos de sistema y expresión.
+
+Cada elemento entra completo: modelo, dibujo, interfaz, sonido, MusicXML y `.mscz`.
+
+### Fase 3 — Grabado y página (XL)
+Motor de maquetación con evitación de colisiones · vista de página · tamaño, márgenes y escala · saltos y espaciado · panel de propiedades · ajuste manual de elementos · estilo de la partitura · marcos, encabezado y pie · formato de texto.
+
+Es el bloque más caro y el que más se nota en la calidad del resultado.
+
+### Fase 4 — Instrumentos y partes (L)
+Instrumentos de varios pentagramas · llaves y corchetes · catálogo amplio y plantillas · reordenar · cambio de instrumento · ocultar pentagramas vacíos · notación cruzada · altura de concierto · partes enlazadas y editables.
+
+### Fase 5 — Sonido y exportación (M–L)
+Metrónomo, cuenta previa, bucle, velocidad · swing · panorama y efectos · SoundFont propio · exportar audio, PNG y SVG · imprimir · salida MIDI. VST3 al final (L por sí solo).
+
+### Fase 6 — Escritura especializada (L)
+Guitarra completa (capo, afinaciones, bends reales, diagramas) · percusión · digitaciones · bajo cifrado · arpa, acordeón · importar Guitar Pro.
+
+### Fase 7 — Aplicación y distribución (L)
+Paletas y espacios de trabajo · preferencias y atajos · temas e idiomas · accesibilidad · plugins · instaladores para Windows, macOS y Linux.
+
+### Opcional o al final
+Braille, notación mensural, exportar vídeo.
+
+### Fuera de alcance (propuesta)
+- **MuseSounds:** son gratuitos pero no libres; no encajan con GPL y componentes libres.
+- **Publicar en MuseScore.com / Audio.com y sonidos en línea:** servicios en la nube, contra el principio de procesamiento local.
+
+## 3. Cierre de cada fase
+Tests del núcleo y `tsc` · comprobación visual en PDF · ida y vuelta con MuseScore real si toca formatos · prueba en la aplicación · informe de lo probado y lo no probado.
+
+## 4. Límites de esta comparación
+- Agrupa funciones; el manual tiene muchos más detalles (cientos de propiedades de estilo, por ejemplo). Conviene detallar cada fase al empezarla.
+- MuseScore anuncia una versión 5.0; no se pudo leer el plan publicado, así que la referencia es 4.7. Conviene fijarla como objetivo para no perseguir un blanco móvil.
