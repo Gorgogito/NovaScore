@@ -1,0 +1,183 @@
+{
+  "title": "Sin título",
+  "composer": "",
+  "time": {
+    "num": 4,
+    "den": 4
+  },
+  "fifths": 0,
+  "tempo": 100,
+  "parts": [
+    {
+      "name": "Piano",
+      "clef": "treble",
+      "program": 0,
+      "volume": 100,
+      "muted": false,
+      "solo": false,
+      "percussion": false,
+      "measures": [
+        {
+          "events": [
+            {
+              "start": 0,
+              "ticks": 1920,
+              "kind": "rest"
+            }
+          ],
+          "voices": []
+        },
+        {
+          "events": [
+            {
+              "start": 0,
+              "ticks": 1920,
+              "kind": "rest"
+            }
+          ],
+          "voices": []
+        },
+        {
+          "events": [
+            {
+              "start": 0,
+              "ticks": 1920,
+              "kind": "rest"
+            }
+          ],
+          "voices": []
+        },
+        {
+          "events": [
+            {
+              "start": 0,
+              "ticks": 1920,
+              "kind": "rest"
+            }
+          ],
+          "voices": []
+        },
+        {
+          "events": [
+            {
+              "start": 0,
+              "ticks": 1920,
+              "kind": "rest"
+            }
+          ],
+          "voices": []
+        },
+        {
+          "events": [
+            {
+              "start": 0,
+              "ticks": 1920,
+              "kind": "rest"
+            }
+          ],
+          "voices": []
+        },
+        {
+          "events": [
+            {
+              "start": 0,
+              "ticks": 1920,
+              "kind": "rest"
+            }
+          ],
+          "voices": []
+        },
+        {
+          "events": [
+            {
+              "start": 0,
+              "ticks": 1920,
+              "kind": "rest"
+            }
+          ],
+          "voices": []
+        },
+        {
+          "events": [
+            {
+              "start": 0,
+              "ticks": 1920,
+              "kind": "rest"
+            }
+          ],
+          "voices": []
+        },
+        {
+          "events": [
+            {
+              "start": 0,
+              "ticks": 1920,
+              "kind": "rest"
+            }
+          ],
+          "voices": []
+        },
+        {
+          "events": [
+            {
+              "start": 0,
+              "ticks": 1920,
+              "kind": "rest"
+            }
+          ],
+          "voices": []
+        },
+        {
+          "events": [
+            {
+              "start": 0,
+              "ticks": 1920,
+              "kind": "rest"
+            }
+          ],
+          "voices": []
+        },
+        {
+          "events": [
+            {
+              "start": 0,
+              "ticks": 1920,
+              "kind": "rest"
+            }
+          ],
+          "voices": []
+        },
+        {
+          "events": [
+            {
+              "start": 0,
+              "ticks": 1920,
+              "kind": "rest"
+            }
+          ],
+          "voices": []
+        },
+        {
+          "events": [
+            {
+              "start": 0,
+              "ticks": 1920,
+              "kind": "rest"
+            }
+          ],
+          "voices": []
+        },
+        {
+          "events": [
+            {
+              "start": 0,
+              "ticks": 1920,
+              "kind": "rest"
+            }
+          ],
+          "voices": []
+        }
+      ]
+    }
+  ]
+}

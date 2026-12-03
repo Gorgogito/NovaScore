@@ -23,6 +23,7 @@ cd app/crates/nova-core && cargo test               # 201 tests del núcleo
 cd app/crates/nova-audio && cargo test              # 5 tests; audio→notas (Basic Pitch/ONNX). Ejemplos: audio2notes, audio2score, roundtrip (mide F1 sobre samples/)
 cd app && npx tsc --noEmit                          # tipos del frontend
 cd app && npm test                                  # pruebas del frontend (node --test, tests/)
+cd app && npm run test:ui                           # interfaz real (tests/ui; antes recompilar el exe de depuración)
 cd app && npx tauri build --debug --no-bundle       # exe de depuración (src-tauri/target/debug/novascore.exe)
 NOVASCORE_EXPORT_PDF=salida.pdf novascore.exe archivo.(musicxml|mscz|nova|mid|pdf|png…)   # exporta a PDF sin interacción (sirve para comprobar el dibujo)
 ```

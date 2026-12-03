@@ -327,6 +327,12 @@ El punto 4 va por bloques: **4a** duración y barra por compás (hecho), 4b camb
 - Deshacer guarda copias completas: ahora se limita a unos 500 MB (500 pasos; 130 con 20 000 eventos; nunca menos de 50).
 - Pendiente: cada edición sigue devolviendo la partitura entera (unos 100 ms en 24×300); el PDF tarda 21 s en 12×200 y 61 s en 24×300 con la ventana ocupada; Corregido después: en el PDF, los pentagramas que no caben en la página se cortaban (con 24, se perdían del 14 en adelante); ahora, si un sistema no cabe, la partitura se maqueta en una página mayor que se reduce a A4 (`src/paginate.ts`). Con muchas decenas de pentagramas quedan muy pequeños.
 
+### Paridad con MuseScore, fase 0 (6): pruebas automáticas de la interfaz (2026-12-03)
+
+- `app/tests/ui/` (`npm run test:ui`, con el exe de depuración recién compilado): 10 pruebas que manejan la aplicación real por el protocolo de depuración de WebView2; con `NOVA_UI_NATIVE=1` incluyen los diálogos de Windows. Detalles en su `README.md`.
+- Aisladas de los datos del usuario: `NOVASCORE_DATA_DIR` (nuevo, mueve la copia de recuperación) y `WEBVIEW2_USER_DATA_FOLDER`, en una carpeta temporal que se borra al terminar.
+- No cubren: teclado físico, sonido (salvo la duración de la reproducción), importar audio u OMR desde la interfaz, ni la apariencia (no comparan imágenes). La comparación de 159 estados de teclado usada al reorganizar `App.tsx` no se incluyó: es una foto de un momento, no una especificación.
+
 ### Requisitos de hardware orientativos
 Basic Pitch: CPU, ~1–2 GB RAM. Demucs/MT3/piano de alta precisión: GPU NVIDIA con ≥6–8 GB VRAM recomendable. Audiveris: Java 17+, ~2 GB RAM.
 

@@ -833,8 +833,12 @@ fn load_score(state: State<AppState>, path: String) -> Res {
     Ok(doc.score.clone())
 }
 
-/// Folder of the autosaved copy.
+/// Folder of the autosaved copy. `NOVASCORE_DATA_DIR` moves it, so that the interface tests (`tests/ui`) never touch
+/// the user's own copy.
 fn data_dir(app: &tauri::AppHandle) -> Result<std::path::PathBuf, String> {
+    if let Some(d) = std::env::var_os("NOVASCORE_DATA_DIR") {
+        return Ok(d.into());
+    }
     app.path().app_data_dir().map_err(|e| e.to_string())
 }
 
