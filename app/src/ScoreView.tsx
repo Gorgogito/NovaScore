@@ -1,5 +1,6 @@
 import { createMemo, For, Show } from "solid-js";
 import { DRUM_X } from "./drum";
+import { ACC_GLYPH, ARTIC_GLYPH, dynamicText, FLAT_POS, ORNAMENT_GLYPH, SHARP_POS } from "./glyphs";
 import { baseOf, bottomLineIndex, cancelledSigns, LayoutResult, LBeam, LEvent, LLane, LMeasure, LSystem, LYRIC_CHAR_W, LYRIC_LINE, SP, TAB_LYRIC_DY, TAB_SP, tabHeight, staffIdx, STAFF_H } from "./layout";
 import { tabPositions } from "./tab";
 import { chordName, ChordMark, Cursor, EventData, JUMP_TEXT, keyAt, lyricCovers, measureLen, notatedTicks, partKeyAt, Pitch, PPQ, pitchMidi, Score, Spanner, SpPos, voiceEvents } from "./types";
@@ -9,26 +10,9 @@ const g = (cp: number) => String.fromCodePoint(cp);
 const g2 = g;
 const FONT = String(SP * 4);
 const REST_GLYPH: Record<number, number> = { 1920: 0xe4e3, 960: 0xe4e4, 480: 0xe4e5, 240: 0xe4e6, 120: 0xe4e7, 60: 0xe4e8, 30: 0xe4e9 };
-const ACC_GLYPH: Record<number, number> = { [-2]: 0xe264, [-1]: 0xe260, 0: 0xe261, 1: 0xe262, 2: 0xe263 };
 const FLAG_UP = [0, 0xe240, 0xe242, 0xe244, 0xe246];
 const FLAG_DOWN = [0, 0xe241, 0xe243, 0xe245, 0xe247];
-const SHARP_POS = [8, 5, 9, 6, 3, 7, 4];
-const FLAT_POS = [4, 7, 3, 6, 2, 5, 1];
 const BEAM_T = 5;
-// SMuFL dynamics are built from single letters: p m f r s z.
-const DYN_GLYPH: Record<string, number> = { p: 0xe520, m: 0xe521, f: 0xe522, r: 0xe523, s: 0xe524, z: 0xe525 };
-const dynamicText = (name: string) => [...name].map((c) => String.fromCodePoint(DYN_GLYPH[c] ?? 0x20)).join("");
-// Articulation glyphs: [above, below] (SMuFL).
-const ARTIC_GLYPH: Record<string, [number, number]> = {
-  staccato: [0xe4a2, 0xe4a3],
-  staccatissimo: [0xe4a6, 0xe4a7],
-  tenuto: [0xe4a4, 0xe4a5],
-  accent: [0xe4a0, 0xe4a1],
-  marcato: [0xe4ac, 0xe4ad],
-  portato: [0xe4b2, 0xe4b3],
-};
-// Ornaments are always drawn above the staff.
-const ORNAMENT_GLYPH: Record<string, number> = { mordent: 0xe56d, shorttrill: 0xe56c, turn: 0xe567, invertedturn: 0xe568 };
 const HEAD_W = 11.8;
 
 const flagsOf = (base: number) => (base <= 240 ? Math.min(4, Math.round(Math.log2(480 / base))) : 0);

@@ -1,4 +1,4 @@
-/** Which commands each menu offers, by id. Toolbars are laid out in `ui/Toolbars.tsx`. */
+/** Which commands each menu offers, by id, ordered as in MuseScore Studio. Toolbars: `ui/Toolbars.tsx`; palettes: `ui/Palettes.tsx`. */
 import type { Registry } from "./commands";
 
 export const SEPARATOR = "-";
@@ -19,22 +19,34 @@ export function buildMenus(registry: Registry): Menu[] {
     },
     {
       label: "Editar",
-      items: ["edit.undo", "edit.redo", S, "edit.delete", { label: "Seleccionar", items: ["select.all", "select.measure", S, "edit.selectPrevious", "edit.selectNext", "select.staffUp", "select.staffDown", "select.toStart", "select.toEnd", S, "select.none"] }, S, "edit.semitoneUp", "edit.semitoneDown", "edit.octaveUp", "edit.octaveDown", { label: "Transponer", items: ["edit.scope.all", "edit.scope.from", S, ...group("edit.transpose.")] }, S, "edit.addMeasures"],
+      items: ["edit.undo", "edit.redo", S, "edit.delete", S, { label: "Seleccionar", items: ["select.all", "select.measure", S, "edit.selectPrevious", "edit.selectNext", "select.staffUp", "select.staffDown", "select.toStart", "select.toEnd", S, "select.none"] }],
     },
-    { label: "Ver", items: ["view.zoomIn", "view.zoomOut"] },
     {
-      label: "Notas",
-      items: ["note.input", "tab.fret", S, { label: "Duración", items: [...group("note.duration."), "note.dot"] }, { label: "Alteración", items: ["note.sharp", "note.natural", "note.flat"] }, "note.rest", "note.tie", S, { label: "Voz", items: group("note.voice.") }, { label: "Grupos irregulares", items: group("note.tuplet.") }],
+      label: "Ver",
+      items: ["view.palettes", "view.instruments", "view.assistant", S, "view.zoomIn", "view.zoomOut", "view.zoomReset", S, "play.toggle", "play.rewind"],
     },
     {
       label: "Añadir",
       items: [
-        "mark.slur", "mark.crescendo", "mark.decrescendo", "mark.remove", S,
-        { label: "Dinámica", items: group("mark.dynamic.") }, { label: "Articulación", items: group("mark.artic.") }, { label: "Líneas", items: group("mark.line.") },
+        { label: "Notas", items: ["note.input", ...group("note.duration."), "note.dot", S, "note.flat", "note.natural", "note.sharp", S, "note.rest", "note.tie"] },
+        { label: "Grupos irregulares", items: group("note.tuplet.") },
+        "edit.addMeasures", S,
+        { label: "Clave", items: group("clef.set.") }, { label: "Armadura", items: group("key.set.") }, { label: "Indicación de compás", items: group("time.set.") }, { label: "Tempo", items: group("tempo.set.") }, S,
+        { label: "Dinámica", items: group("mark.dynamic.") }, { label: "Articulación", items: group("mark.artic.") },
+        { label: "Líneas", items: ["mark.slur", "mark.crescendo", "mark.decrescendo", S, ...group("mark.line.")] },
         { label: "Repeticiones", items: ["mark.repeatStart", "mark.repeatEnd", "mark.volta1", "mark.volta2"] },
         { label: "Saltos", items: ["mark.segno", "mark.coda", "mark.toCoda", "mark.fine", S, ...group("mark.jump.")] },
-        { label: "Tablatura", items: ["tab.hammer", "tab.slide", ...group("tab.bend.")] },
-        S, "text.staff", "text.lyrics", "text.chord",
+        { label: "Texto", items: ["text.staff", "text.lyrics", "text.chord"] },
+        { label: "Tablatura", items: ["tab.fret", "tab.hammer", "tab.slide", ...group("tab.bend.")] },
+      ],
+    },
+    {
+      label: "Herramientas",
+      items: [
+        { label: "Transponer", items: ["edit.scope.all", "edit.scope.from", S, ...group("edit.transpose.")] },
+        "edit.semitoneUp", "edit.semitoneDown", "edit.octaveUp", "edit.octaveDown", S,
+        { label: "Voz", items: group("note.voice.") }, S,
+        "mark.remove",
       ],
     },
     {
@@ -48,6 +60,6 @@ export function buildMenus(registry: Registry): Menu[] {
         "assist.review",
       ],
     },
-    { label: "Reproducir", items: ["play.toggle"] },
+    { label: "Ayuda", items: ["help.shortcuts", "help.about"] },
   ];
 }

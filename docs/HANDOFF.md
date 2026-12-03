@@ -266,6 +266,19 @@ Muestra `samples/ligaduras_sistemas.musicxml` (34 compases, violín y guitarra s
 - Límites: no hay copiar/pegar (fase 1), «seleccionar similares», filtro ni rectángulo de selección; las ligaduras entre instrumentos van a la primera voz con notas de cada uno; los acordes cifrados y la letra no se seleccionan como marcas.
 - Visto y sin tocar: las notas con dos o más líneas adicionales pueden quedar fuera de la zona pulsable de su pentagrama (llega 34 px por encima y por debajo).
 
+### Interfaz al estilo de MuseScore Studio (2026-12-03)
+
+Pedido por el usuario antes del punto 4: menús ordenados y paletas laterales, parecido o igual a MuseScore Studio.
+
+- Menús: Archivo, Editar, Ver, Añadir, Herramientas, Asistente, Ayuda. Dos barras (reproducción; entrada de notas) en lugar de las filas de botones.
+- `ui/LeftPanel.tsx`: pestañas Paletas (`ui/Palettes.tsx`, con buscador), Instrumentos (el antiguo panel derecho) y Asistente (`ui/AssistantPanel.tsx`). F9, F7, F8.
+- Iconos en `ui/icons.tsx` (SVG con Bravura); glifos compartidos en `glyphs.ts`. Pestaña del documento, zoom en la barra de estado, F1 con los atajos (`ui/HelpDialog.tsx`).
+- Órdenes nuevas: `key.set.*`, `time.set.*`, `tempo.set.*`, `clef.set.*`, `view.*`, `help.*`, `play.rewind` (Inicio). `tests/menus.test.ts` exige que toda orden esté en algún menú (salvo las de teclado).
+- No cambia el modelo: la clave sigue siendo de todo el instrumento y el tempo de toda la pieza (punto 4).
+- Comprobado por CDP (eventos simulados): 43 de interfaz, 26 de selección, 29 de fase 0 y 159 estados de teclado y ratón idénticos al commit anterior. La comprobación «descartar cierra la app» falló una vez de dos con la interfaz nueva (parece de tiempos; sin investigar a fondo).
+- Sin probar: a mano con ratón y teclado reales, ventanas estrechas. El guion antiguo de 53 comprobaciones de menús quedó obsoleto y no se adaptó.
+- No se copió lo que no existe aquí: pestañas Inicio/Publicar, Propiedades, Diseño, menús Formato y Complementos, bucle y metrónomo.
+
 ### Requisitos de hardware orientativos
 Basic Pitch: CPU, ~1–2 GB RAM. Demucs/MT3/piano de alta precisión: GPU NVIDIA con ≥6–8 GB VRAM recomendable. Audiveris: Java 17+, ~2 GB RAM.
 

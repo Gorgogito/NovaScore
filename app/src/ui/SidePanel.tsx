@@ -18,8 +18,7 @@ const instrumentIndex = (program: number, clef: string, percussion: boolean, tr?
 export function SidePanel(props: { ed: Editor }) {
   const { score, cursor, run, selectPart, addInstrument, newInstrument, setNewInstrument } = props.ed;
   return (
-    <aside class="side">
-      <h3>Instrumentos</h3>
+    <div class="instruments">
       <For each={score()!.parts}>
         {(p, i) => (
           <div class="inst" classList={{ sel: cursor().part === i() }} onClick={() => selectPart(i())}>
@@ -70,6 +69,6 @@ export function SidePanel(props: { ed: Editor }) {
         </select>
         <button class="primary" onClick={addInstrument}>+ Añadir</button>
       </div>
-    </aside>
+    </div>
   );
 }

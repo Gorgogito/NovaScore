@@ -1,26 +1,31 @@
-/** Toolbar controls that take their text, state and action from a command. */
-import { For } from "solid-js";
-import { buttonTextOf, labelOf, Registry } from "../commands";
+/** Controls of the toolbars and palettes: text, symbol, state and action all come from a command. */
+import { For, JSX } from "solid-js";
+import { buttonTextOf, displayShortcut, labelOf, Registry } from "../commands";
+import { commandIcon } from "./icons";
 
 export function createCommandControls(registry: Registry) {
-  const Button = (props: { id: string; class?: string }) => {
+  /** A button showing the command's symbol, or its text when it has none (`text` forces the text). */
+  const Cell = (props: { id: string; class?: string; text?: boolean; children?: JSX.Element }) => {
     const c = registry.get(props.id);
+    const tip = () => c.title ?? labelOf(c) + (c.keys ? ` (${displayShortcut(c.keys[0])})` : "");
     return (
-      <button class={props.class} classList={{ on: !!c.checked?.() }} title={c.title} disabled={c.enabled ? !c.enabled() : false} onClick={() => void c.run()}>
-        {buttonTextOf(c)}
+      <button class={`cell ${props.class ?? ""}`} data-command={c.id} classList={{ on: !!c.checked?.() }} title={tip()} aria-label={labelOf(c)} disabled={c.enabled ? !c.enabled() : false} onClick={() => void c.run()}>
+        {props.children ?? (props.text ? labelOf(c) : (commandIcon(c.id) ?? buttonTextOf(c)))}
       </button>
     );
   };
-  const Buttons = (props: { ids: string[]; class?: string }) => <For each={props.ids}>{(id) => <Button id={id} class={props.class} />}</For>;
+  const Cells = (props: { ids: string[]; class?: string; text?: boolean }) => <For each={props.ids}>{(id) => <Cell id={id} class={props.class} text={props.text} />}</For>;
   /** A drop-down that runs the chosen command and goes back to its heading. */
   const Menu = (props: { heading: string; title: string; ids: string[]; class?: string }) => (
     <select
-      class={props.class ?? "assist-select"}
+      class={props.class}
       title={props.title}
       value=""
       onChange={(e) => {
         const id = e.currentTarget.value;
         e.currentTarget.value = "";
+        // the select must not keep the keyboard: the next key belongs to the score
+        e.currentTarget.blur();
         if (id) void registry.get(id).run();
       }}
     >
@@ -28,10 +33,10 @@ export function createCommandControls(registry: Registry) {
       <For each={props.ids}>
         {(id) => {
           const c = registry.get(id);
-          return <option value={id}>{labelOf(c)}{c.keys ? ` (${c.keys[0]})` : ""}</option>;
+          return <option value={id}>{labelOf(c)}{c.keys ? ` (${displayShortcut(c.keys[0])})` : ""}</option>;
         }}
       </For>
     </select>
   );
-  return { Button, Buttons, Menu };
+  return { Cell, Cells, Menu };
 }

@@ -1,0 +1,18 @@
+/** SMuFL code points (Bravura) and positions shared by the score drawing and the palette icons. */
+export const ACC_GLYPH: Record<number, number> = { [-2]: 0xe264, [-1]: 0xe260, 0: 0xe261, 1: 0xe262, 2: 0xe263 };
+export const SHARP_POS = [8, 5, 9, 6, 3, 7, 4];
+export const FLAT_POS = [4, 7, 3, 6, 2, 5, 1];
+// SMuFL dynamics are built from single letters: p m f r s z.
+const DYN_GLYPH: Record<string, number> = { p: 0xe520, m: 0xe521, f: 0xe522, r: 0xe523, s: 0xe524, z: 0xe525 };
+export const dynamicText = (name: string) => [...name].map((c) => String.fromCodePoint(DYN_GLYPH[c] ?? 0x20)).join("");
+// Articulation glyphs: [above, below].
+export const ARTIC_GLYPH: Record<string, [number, number]> = {
+  staccato: [0xe4a2, 0xe4a3],
+  staccatissimo: [0xe4a6, 0xe4a7],
+  tenuto: [0xe4a4, 0xe4a5],
+  accent: [0xe4a0, 0xe4a1],
+  marcato: [0xe4ac, 0xe4ad],
+  portato: [0xe4b2, 0xe4b3],
+};
+// Ornaments are always drawn above the staff.
+export const ORNAMENT_GLYPH: Record<string, number> = { mordent: 0xe56d, shorttrill: 0xe56c, turn: 0xe567, invertedturn: 0xe568 };

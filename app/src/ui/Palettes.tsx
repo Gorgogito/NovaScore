@@ -1,0 +1,95 @@
+/** The palettes of the left panel: collapsible groups of symbols that act on the selection, with a search box. */
+import { createSignal, For, Show } from "solid-js";
+import type { AppContext } from "../appCommands";
+import { labelOf, Registry } from "../commands";
+import { api } from "../api";
+import { createCommandControls } from "./CommandControls";
+
+interface Palette {
+  name: string;
+  ids: string[];
+  /** Grid of symbols (default), wider symbols, or a list of names. */
+  layout?: "wide" | "list";
+  hint?: string;
+}
+
+const OPEN_KEY = "novascore.palettes.open";
+const readOpen = (): string[] => {
+  try {
+    return JSON.parse(localStorage.getItem(OPEN_KEY) ?? "[]");
+  } catch {
+    return [];
+  }
+};
+
+export function Palettes(props: { registry: Registry; ctx: AppContext }) {
+  const { ed, fret } = props.ctx;
+  const { Cell } = createCommandControls(props.registry);
+  const ids = (prefix: string) => props.registry.all().filter((c) => c.id.startsWith(prefix)).map((c) => c.id);
+  const [open, setOpen] = createSignal(new Set(readOpen()));
+  const [query, setQuery] = createSignal("");
+  const toggle = (name: string) => {
+    const next = new Set(open());
+    if (!next.delete(name)) next.add(name);
+    setOpen(next);
+    localStorage.setItem(OPEN_KEY, JSON.stringify([...next]));
+  };
+
+  const palettes: Palette[] = [
+    { name: "Claves", ids: ids("clef.set."), hint: "Para todo el instrumento seleccionado" },
+    { name: "Armaduras", ids: ids("key.set."), layout: "wide", hint: "Desde el compás seleccionado" },
+    { name: "Indicaciones de compás", ids: ids("time.set."), hint: "Desde el compás seleccionado" },
+    { name: "Tempo", ids: ids("tempo.set."), layout: "list", hint: "Para toda la pieza" },
+    { name: "Altura", ids: ids("mark.line.ottava") },
+    { name: "Alteraciones", ids: ["note.flat", "note.natural", "note.sharp"] },
+    { name: "Dinámicas", ids: [...ids("mark.dynamic."), "mark.crescendo", "mark.decrescendo"] },
+    { name: "Articulaciones", ids: [...ids("mark.artic."), "mark.line.trill"] },
+    { name: "Líneas", ids: ["mark.slur", "mark.crescendo", "mark.decrescendo", "mark.line.pedal", "mark.line.trill", "mark.volta1", "mark.volta2", "mark.remove"] },
+    { name: "Texto", ids: ["text.staff", "text.lyrics", "text.chord"] },
+    { name: "Grupos irregulares", ids: ids("note.tuplet."), layout: "list" },
+    { name: "Repeticiones y saltos", ids: ["mark.repeatStart", "mark.repeatEnd", "mark.volta1", "mark.volta2", "mark.segno", "mark.coda", "mark.toCoda", "mark.fine"] },
+    { name: "Saltos (D.C., D.S.)", ids: ids("mark.jump."), layout: "list" },
+    { name: "Tablatura", ids: ["tab.fret", "tab.hammer", "tab.slide", ...ids("tab.bend.")] },
+  ];
+  // the tablature palette only when the instrument has one
+  const visible = () => palettes.filter((p) => p.name !== "Tablatura" || !!fret.tuning());
+  const plain = (s: string) => s.toLowerCase().normalize("NFD").replace(/\p{M}/gu, "");
+  /** With a search, only the palettes with matches, already open and holding just them. */
+  const shown = () => {
+    const q = plain(query().trim());
+    if (!q) return visible();
+    return visible()
+      .map((p) => (plain(p.name).includes(q) ? p : { ...p, ids: p.ids.filter((id) => plain(labelOf(props.registry.get(id))).includes(q)) }))
+      .filter((p) => p.ids.length);
+  };
+  const isOpen = (name: string) => !!query().trim() || open().has(name);
+
+  return (
+    <div class="palettes">
+      <input class="search" type="search" placeholder="Buscar en las paletas" value={query()} onInput={(e) => setQuery(e.currentTarget.value)} onKeyDown={(e) => { if (e.key === "Escape") { setQuery(""); e.currentTarget.blur(); } }} />
+      <Show when={ed.score()}>
+        <For each={shown()}>
+          {(p) => (
+            <section class="palette-group">
+              <button class="palette-head" aria-expanded={isOpen(p.name)} onClick={() => toggle(p.name)}>
+                <span class="arrow">{isOpen(p.name) ? "▾" : "▸"}</span>{p.name}
+              </button>
+              <Show when={isOpen(p.name)}>
+                <div class={`palette-cells ${p.layout ?? "grid"}`}>
+                  <For each={p.ids}>{(id) => <Cell id={id} text={p.layout === "list"} />}</For>
+                </div>
+                <Show when={p.name === "Tempo"}>
+                  <label class="field palette-extra">♩ =
+                    <input type="number" min="20" max="300" value={ed.score()!.tempo} onChange={(e) => ed.run(api.setTempo(Number(e.currentTarget.value)))} />
+                  </label>
+                </Show>
+                <Show when={p.hint}><p class="palette-hint">{p.hint}</p></Show>
+              </Show>
+            </section>
+          )}
+        </For>
+        <Show when={!shown().length}><p class="palette-hint">Nada coincide con la búsqueda.</p></Show>
+      </Show>
+    </div>
+  );
+}

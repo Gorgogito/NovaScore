@@ -37,6 +37,7 @@ export function MenuBar(props: { menus: Menu[]; registry: Registry }) {
     return (
       <button
         class="menu-item"
+        data-command={c.id}
         role="menuitem"
         disabled={c.enabled ? !c.enabled() : false}
         onClick={() => { close(); void c.run(); }}

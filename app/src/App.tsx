@@ -1,8 +1,9 @@
 /** Composition root: creates the state modules, the command registry and the layout. */
 import { createSignal, onCleanup, onMount, Show } from "solid-js";
 import { api } from "./api";
-import { AppContext, createAppCommands } from "./appCommands";
+import { AppContext, createAppCommands, Help, Panel } from "./appCommands";
 import { buildMenus } from "./menus";
+import { createCommandControls } from "./ui/CommandControls";
 import { ScoreView } from "./ScoreView";
 import { createAssistant } from "./state/assistant";
 import { createEditor } from "./state/editor";
@@ -12,7 +13,8 @@ import { createPlayback } from "./state/playback";
 import { createTextEntry } from "./state/textEntry";
 import { Dialogs } from "./ui/Dialogs";
 import { MenuBar } from "./ui/MenuBar";
-import { SidePanel } from "./ui/SidePanel";
+import { HelpDialog } from "./ui/HelpDialog";
+import { LeftPanel } from "./ui/LeftPanel";
 import { TextEditors } from "./ui/TextEditors";
 import { Toolbars } from "./ui/Toolbars";
 import "./styles.css";
@@ -25,12 +27,19 @@ export default function App() {
   const text = createTextEntry(ed);
   const playback = createPlayback(ed);
   const [zoom, setZoom] = createSignal(100);
-  const ctx: AppContext = { ed, files, assistant, fret, text, playback, zoom, setZoom };
+  const [panel, setPanel] = createSignal<Panel | null>("palettes");
+  const [help, setHelp] = createSignal<Help | null>(null);
+  const ctx: AppContext = { ed, files, assistant, fret, text, playback, zoom, setZoom, panel, setPanel, help, setHelp };
   const registry = createAppCommands(ctx);
   const menus = buildMenus(registry);
+  const { Cell } = createCommandControls(registry);
 
   // ---- keyboard ----------------------------------------------------------
   const onKey = async (e: KeyboardEvent) => {
+    if (help()) {
+      if (e.key === "Escape") setHelp(null);
+      return;
+    }
     if (!ed.score() || files.modalOpen() || assistant.issues()) return;
     const tag = (e.target as HTMLElement).tagName;
     if (tag === "INPUT" || tag === "SELECT") return;
@@ -61,16 +70,21 @@ export default function App() {
       <Toolbars registry={registry} ctx={ctx} />
 
       <div class="workspace">
-        <main class="canvas">
-          <Show when={ed.score() && ed.layout()} fallback={<p class="loading">Cargando…</p>}>
-            <div class="page" style={{ width: `${zoom()}%` }}>
-              <ScoreView score={ed.shown()!} layout={ed.layout()!} cursor={ed.cursor()} selection={ed.selection()} playing={playback.playing()} inputMode={ed.inputMode()} onPick={ed.onPick} onPickMeasure={ed.selectMeasure} onMark={ed.selectMark} mark={ed.mark()} onChordClick={(c, x, y) => text.openChordEditor(c.measure, c.tick, x, y)} onTabClick={ed.cycleString} fretLine={fret.fretMode() && fret.tuning() ? { part: ed.cursor().part, string: fret.fretString() } : null} />
-            </div>
-          </Show>
-        </main>
-        <Show when={ed.score()}>
-          <SidePanel ed={ed} />
+        <Show when={panel()}>
+          <LeftPanel registry={registry} ctx={ctx} />
         </Show>
+        <div class="document">
+          <Show when={ed.score()}>
+            <div class="doc-tabs"><span class="doc-tab" title={ed.dirty() ? "Hay cambios sin guardar" : ""}>{ed.score()!.title || "Sin título"}{ed.dirty() ? " •" : ""}</span></div>
+          </Show>
+          <main class="canvas">
+            <Show when={ed.score() && ed.layout()} fallback={<p class="loading">Cargando…</p>}>
+              <div class="page" style={{ width: `${zoom()}%` }}>
+                <ScoreView score={ed.shown()!} layout={ed.layout()!} cursor={ed.cursor()} selection={ed.selection()} playing={playback.playing()} inputMode={ed.inputMode()} onPick={ed.onPick} onPickMeasure={ed.selectMeasure} onMark={ed.selectMark} mark={ed.mark()} onChordClick={(c, x, y) => text.openChordEditor(c.measure, c.tick, x, y)} onTabClick={ed.cycleString} fretLine={fret.fretMode() && fret.tuning() ? { part: ed.cursor().part, string: fret.fretString() } : null} />
+              </div>
+            </Show>
+          </main>
+        </div>
       </div>
 
       <footer class="status">
@@ -78,10 +92,14 @@ export default function App() {
         <span>Compás {ed.cursor().m + 1} · Voz {ed.cursor().voice + 1}</span>
         <span>Duración: {ed.ticks()} ticks</span>
         <span class="grow">{ed.status()}</span>
+        <Cell id="view.zoomOut" class="flat" />
+        <span class="zoom">{zoom()}%</span>
+        <Cell id="view.zoomIn" class="flat" />
       </footer>
 
       <TextEditors text={text} />
       <Dialogs ed={ed} files={files} assistant={assistant} />
+      <HelpDialog registry={registry} help={help()} onClose={() => setHelp(null)} />
     </div>
   );
 }

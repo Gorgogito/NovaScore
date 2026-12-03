@@ -1,8 +1,8 @@
 /** Every command of NovaScore. To add one: define it here and name its id in `menus.ts` (menu, toolbar). */
 import { api } from "./api";
 import { Command, createRegistry } from "./commands";
-import { BASE, DUR_LABEL, LETTER_STEP } from "./constants";
-import { ArticKind, DYNAMICS, Jump, JUMP_TEXT, SpannerKind } from "./types";
+import { BASE, DUR_LABEL, KEY_NAMES, LETTER_STEP, TIME_SIGS } from "./constants";
+import { ArticKind, DYNAMICS, Jump, JUMP_TEXT, keyAt, SpannerKind, timeAt } from "./types";
 import type { Assistant } from "./state/assistant";
 import type { Editor } from "./state/editor";
 import type { Files } from "./state/files";
@@ -10,7 +10,15 @@ import type { Fret } from "./state/fret";
 import type { Playback } from "./state/playback";
 import type { TextEntry } from "./state/textEntry";
 
+export type Panel = "palettes" | "instruments" | "assistant";
+export type Help = "shortcuts" | "about";
+
 export interface AppContext {
+  /** Tab of the left panel (`null`: panel hidden). */
+  panel: () => Panel | null;
+  setPanel: (p: Panel | null) => void;
+  help: () => Help | null;
+  setHelp: (h: Help | null) => void;
   ed: Editor;
   files: Files;
   assistant: Assistant;
@@ -54,7 +62,7 @@ const LINES: [SpannerKind, button: string, label: string, title: string][] = [
 ];
 const BENDS = ["", "medio tono", "un tono", "tono y medio", "dos tonos"];
 
-export function createAppCommands({ ed, files, assistant, fret, text, playback, zoom, setZoom }: AppContext) {
+export function createAppCommands({ ed, files, assistant, fret, text, playback, zoom, setZoom, panel, setPanel, setHelp }: AppContext) {
   const hasScore = () => !!ed.score();
   const guarded = (action: () => unknown) => () => files.guard(action);
   const curBend = () => {
@@ -108,6 +116,11 @@ export function createAppCommands({ ed, files, assistant, fret, text, playback, 
   const viewCommands: Command[] = [
     { id: "view.zoomOut", label: "Alejar", button: "−", run: () => setZoom(Math.max(50, zoom() - 10)) },
     { id: "view.zoomIn", label: "Acercar", button: "+", run: () => setZoom(Math.min(200, zoom() + 10)) },
+    { id: "view.zoomReset", label: "Tamaño normal (100 %)", run: () => setZoom(100) },
+    ...([["palettes", "Paletas", "F9"], ["instruments", "Instrumentos y mezclador", "F7"], ["assistant", "Asistente", "F8"]] as const).map(([id, label, key]): Command => ({ id: `view.${id}`, label, keys: [key], checked: () => panel() === id, run: () => setPanel(panel() === id ? null : id) })),
+    { id: "help.shortcuts", label: "Atajos de teclado", keys: ["F1"], run: () => setHelp("shortcuts") },
+    { id: "help.about", label: "Acerca de NovaScore", run: () => setHelp("about") },
+    { id: "play.rewind", label: "Ir al principio", title: "Ir al principio (Inicio)", keys: ["Home"], run: async () => { if (playback.isPlaying()) await playback.toggle(); ed.setCursor({ ...ed.cursor(), m: 0, start: 0 }); } },
     { id: "play.toggle", label: () => (playback.isPlaying() ? "■ Parar" : "▶ Reproducir"), title: "Reproducir (Espacio)", keys: ["Space"], checked: playback.isPlaying, run: playback.toggle },
   ];
 
@@ -161,6 +174,18 @@ export function createAppCommands({ ed, files, assistant, fret, text, playback, 
     ...[1, 2, 3, 4].map((n): Command => ({ id: `tab.bend.${n}`, label: `Bending de ${BENDS[n]}`, button: `${["", "½", "1", "1½", "2"][n]}↗`, title: `Bending de ${BENDS[n]}`, enabled: () => !!fret.tuning(), checked: () => !!fret.tuning() && curBend() === n, run: () => fret.setTech({ bend: n }) })),
   ];
 
+  /** What the palettes apply from the cursor on, or to the instrument under it. */
+  const part = () => ed.score()?.parts[ed.cursor().part];
+  const scoreCommands: Command[] = [
+    ...KEY_NAMES.map((name, i): Command => ({ id: `key.set.${i - 7}`, label: name, title: `Armadura de ${name} desde el compás seleccionado hasta el siguiente cambio (las notas no se mueven)`, checked: () => hasScore() && keyAt(ed.score()!, ed.cursor().m) === i - 7, run: () => ed.run(api.setKey(ed.cursor().m, i - 7)) })),
+    ...TIME_SIGS.map((t): Command => {
+      const [num, den] = t.split("/").map(Number);
+      return { id: `time.set.${t}`, label: t, title: `Compás de ${t} desde el seleccionado hasta el siguiente cambio (si hay notas con otra duración se vacían)`, checked: () => hasScore() && timeAt(ed.score()!, ed.cursor().m).num === num && timeAt(ed.score()!, ed.cursor().m).den === den, run: () => ed.run(api.setTime(ed.cursor().m, num, den)) };
+    }),
+    ...([[60, "Lento"], [80, "Andante"], [100, "Moderato"], [120, "Allegro"], [144, "Vivace"], [176, "Presto"]] as const).map(([bpm, name]): Command => ({ id: `tempo.set.${bpm}`, label: `${name} ♩ = ${bpm}`, title: `Tempo de toda la pieza: ${bpm} negras por minuto`, checked: () => ed.score()?.tempo === bpm, run: () => ed.run(api.setTempo(bpm)) })),
+    ...(["treble", "bass"] as const).map((clef): Command => ({ id: `clef.set.${clef}`, label: clef === "treble" ? "Clave de sol" : "Clave de fa", title: `${clef === "treble" ? "Clave de sol" : "Clave de fa"} para todo el instrumento seleccionado`, enabled: () => !!part() && !part()!.percussion, checked: () => part()?.clef === clef, run: () => ed.run(api.updatePart(ed.cursor().part, { clef })) })),
+  ];
+
   const assistantCommands: Command[] = [
     { id: "chords.toggle", label: () => (ed.score()?.chords?.length ? "Quitar acordes" : "Detectar acordes"), title: "Detectar el cifrado de acordes a partir de las notas (borrador); si ya hay, lo quita", run: assistant.toggleChords },
     { id: "chords.refresh", label: "Actualizar acordes", title: "Vuelve a detectar los acordes con las notas actuales; los que fijaste a mano (o leíste de un archivo) se conservan", enabled: () => hasScore() && !!ed.score()!.chords?.length, run: assistant.refreshChords },
@@ -175,5 +200,5 @@ export function createAppCommands({ ed, files, assistant, fret, text, playback, 
     { id: "assist.review", label: "Revisar", title: "Busca notas fuera de la tesitura del instrumento, voces cruzadas, quintas u octavas paralelas o directas y saltos melódicos de más de una octava", run: assistant.review },
   ];
 
-  return createRegistry([...fileCommands, ...editCommands, ...viewCommands, ...noteCommands, ...markCommands, ...tabCommands, ...assistantCommands]);
+  return createRegistry([...fileCommands, ...editCommands, ...viewCommands, ...noteCommands, ...markCommands, ...scoreCommands, ...tabCommands, ...assistantCommands]);
 }
