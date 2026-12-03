@@ -1,9 +1,9 @@
 import { createMemo, For, Show, Match, Switch } from "solid-js";
 import { DRUM_X } from "./drum";
 import { ACC_GLYPH, ARTIC_GLYPH, CLEFS, dynamicText, ORNAMENT_GLYPH } from "./glyphs";
-import { baseOf, bottomLineIndex, cancelledSigns, LayoutResult, LBeam, LEvent, LLane, LMeasure, LSystem, LYRIC_CHAR_W, LYRIC_LINE, SP, TAB_LYRIC_DY, TAB_SP, tabHeight, staffIdx, STAFF_H } from "./layout";
+import { JOINED_GAP, baseOf, bottomLineIndex, cancelledSigns, LayoutResult, LBeam, LEvent, LLane, LMeasure, LSystem, LYRIC_CHAR_W, LYRIC_LINE, SP, TAB_LYRIC_DY, TAB_SP, tabHeight, staffIdx, STAFF_H } from "./layout";
 import { tabPositions } from "./tab";
-import { ClefKind, clefAt, chordName, ChordMark, Cursor, EventData, JUMP_TEXT, keyAt, lyricCovers, measureLen, measureNumber, notatedTicks, partKeyAt, Pitch, PPQ, pitchMidi, Score, Spanner, SpPos, voiceEvents } from "./types";
+import { instruments, ClefKind, clefAt, chordName, ChordMark, Cursor, EventData, JUMP_TEXT, keyAt, lyricCovers, measureLen, measureNumber, notatedTicks, partKeyAt, Pitch, PPQ, pitchMidi, Score, Spanner, SpPos, voiceEvents } from "./types";
 import { findEvent, Mark, Selection } from "./selection";
 
 const g = (cp: number) => String.fromCodePoint(cp);
@@ -117,12 +117,16 @@ interface Props {
 export function ScoreView(props: Props) {
   const timeDigits = (n: number) => [...String(n)].map((d) => g(0xe080 + Number(d))).join("");
 
+  /** Click area above and below a staff: the staves of one instrument are closer and share the gap. */
+  const reachUp = (part: number) => (props.score.parts[part].joined ? JOINED_GAP / 2 : 34);
+  const reachDown = (part: number) => (props.score.parts[part + 1]?.joined ? JOINED_GAP / 2 : 34);
+
   const renderHit = (lane: LLane, le: LEvent, top: number, m: LMeasure) => (
     <rect
       x={le.slotX - 2}
-      y={top - 34}
+      y={top - reachUp(lane.part)}
       width={Math.max(le.slotW, 8)}
-      height={STAFF_H + 68}
+      height={STAFF_H + reachUp(lane.part) + reachDown(lane.part)}
       fill="transparent"
       style={{ cursor: "pointer" }}
       onMouseDown={(e) => {
@@ -1010,9 +1014,18 @@ export function ScoreView(props: Props) {
           const last = sys.measures[sys.measures.length - 1];
           return (
             <g>
+              <For each={instruments(props.score).filter((r) => r.length > 1)}>
+                {(r) => {
+                  // brace over the staves of one instrument (the glyph is one staff high: it is stretched)
+                  const bottom = tops[r[r.length - 1]] + STAFF_H;
+                  return <text class="brace" transform={`translate(${first.x - 12} ${bottom}) scale(2.2 ${(bottom - tops[r[0]]) / STAFF_H})`} font-family="Bravura" font-size={FONT} fill="var(--ink)">{g(0xe000)}</text>;
+                }}
+              </For>
               <For each={props.score.parts}>
                 {(part, pi) => {
                   const top = tops[pi()];
+                  // barlines run through the staves of one instrument
+                  const lineH = () => (props.score.parts[pi() + 1]?.joined ? tops[pi() + 1] - top : STAFF_H);
                   return (
                     <g>
                       <Show when={!part.tab_only}>
@@ -1023,7 +1036,7 @@ export function ScoreView(props: Props) {
                           {g(part.percussion ? 0xe069 : CLEFS[clefAt(part, first.index, 0)].glyph)}
                         </text>
                       </Show>
-                      <Show when={sys === props.layout.systems[0] || props.score.parts.length > 1}>
+                      <Show when={!part.joined && (sys === props.layout.systems[0] || instruments(props.score).length > 1)}>
                         <text x={first.x + 4} y={top - 20} font-size="10" fill="var(--ink-dim)" font-family="system-ui" font-style="italic">{part.name}</text>
                       </Show>
                       <Show when={!part.percussion && !part.tab_only}>{keySig(top, first.x + 40, clefAt(part, first.index, 0), partKeyAt(props.score, part, first.index))}</Show>
@@ -1104,9 +1117,9 @@ export function ScoreView(props: Props) {
                                   </g>
                                 );
                               })()}
-                              {barline(m.x + m.width, top, STAFF_H, m.index)}
+                              {barline(m.x + m.width, top, lineH(), m.index)}
                               <Show when={m === last && m.index === props.score.parts[0].measures.length - 1 && !props.score.barlines?.some((b) => b.measure === m.index)}>
-                                <line x1={m.x + m.width + 4} x2={m.x + m.width + 4} y1={top} y2={top + STAFF_H} stroke="var(--ink)" stroke-width={3.5} />
+                                <line x1={m.x + m.width + 4} x2={m.x + m.width + 4} y1={top} y2={top + lineH()} stroke="var(--ink)" stroke-width={3.5} />
                               </Show>
                             </g>
                           );

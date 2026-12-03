@@ -1229,8 +1229,8 @@ pub fn notes_to_score(raw: &[RawNote], o: &QuantizeOptions) -> Result<ImportRepo
         let clef = if mean < 55.0 { Clef::Bass } else { Clef::Treble };
         staves.push(("Instrumento".into(), clef, q.clone()));
     } else {
-        staves.push(("Mano derecha".into(), Clef::Treble, high));
-        staves.push(("Mano izquierda".into(), Clef::Bass, low));
+        staves.push(("Piano".into(), Clef::Treble, high));
+        staves.push(("Piano".into(), Clef::Bass, low));
     }
 
     let mut score = Score::new(&o.title, time, fifths, 1);
@@ -1246,6 +1246,10 @@ pub fn notes_to_score(raw: &[RawNote], o: &QuantizeOptions) -> Result<ImportRepo
     }
     if dropped_voices {
         warnings.push("Algunas notas no pudieron colocarse y se omitieron.".into());
+    }
+    // both hands are one piano
+    if score.parts.len() == 2 && score.parts[0].name == score.parts[1].name {
+        score.parts[1].joined = true;
     }
     let max_len = score.parts.iter().map(|p| p.measures.len()).max().unwrap_or(1);
     let lens: Vec<u32> = (0..max_len).map(|i| score.measure_len(i)).collect();

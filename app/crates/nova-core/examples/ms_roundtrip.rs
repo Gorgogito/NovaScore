@@ -88,6 +88,13 @@ MuseScore {rb:?}"); }
     let layout = |s: &nova_core::Score| format!("lengths {:?} barlines {:?}", s.measure_lengths, s.barlines);
     let (la, lb) = (layout(&a), layout(&b));
     println!("measure lengths and barlines: {}", if la == lb { "(identical)".to_string() } else { format!("(DIFFERENT)\nours {la}\nMuseScore {lb}") });
+    let staves = |s: &nova_core::Score| format!("{:?}", s.instruments().into_iter().map(|r| (s.parts[r.start].name.clone(), r.len())).collect::<Vec<_>>());
+    let (ia, ib) = (staves(&a), staves(&b));
+    // MuseScore writes the flat sign of an instrument name as a plain "b"
+    let same = ia.replace('♭', "b") == ib;
+    println!("instruments and staves: {}", if same { format!("(identical) {ia}") } else { format!("(DIFFERENT)
+ours {ia}
+MuseScore {ib}") });
     let clefs = |s: &nova_core::Score| format!("{:?}", s.parts.iter().map(|p| (p.clef, p.clef_changes.iter().map(|c| (c.measure, c.tick, c.clef)).collect::<Vec<_>>())).collect::<Vec<_>>());
     let (ca, cb) = (clefs(&a), clefs(&b));
     println!("clefs: {}", if ca == cb { format!("(identical) {ca}") } else { format!("(DIFFERENT)

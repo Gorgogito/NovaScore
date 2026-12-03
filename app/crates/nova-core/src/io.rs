@@ -234,6 +234,33 @@ pub struct PedalEvent {
     pub down: bool,
 }
 
+/// Mark what was written for the `k`-th staff (0-based) of an instrument: `<staff>` in its notes and directions,
+/// voice numbers of its own (4 per staff) and the staff number of its clef changes.
+fn xml_on_staff(body: &str, k: usize) -> String {
+    let staff = format!("<staff>{}</staff>", k + 1);
+    let mut s = body.replace("<clef>", &format!("<clef number=\"{}\">", k + 1));
+    for v in 1..=MAX_VOICES {
+        s = s.replace(&format!("<voice>{v}</voice>"), &format!("<voice>{}</voice>", k * MAX_VOICES + v));
+    }
+    // insert the staff in every element that starts with `open`, before the first of `before` it holds
+    let insert = |s: &str, open: [&str; 2], close: &str, before: &[&str]| {
+        let mut out = String::new();
+        let mut rest = s;
+        while let Some(a) = open.iter().filter_map(|o| rest.find(o)).min() {
+            let Some(b) = rest[a..].find(close).map(|b| a + b) else { break };
+            let at = before.iter().filter_map(|t| rest[a..b].find(t)).min().map_or(b, |i| a + i);
+            out.push_str(&rest[..at]);
+            out.push_str(&staff);
+            out.push_str(&rest[at..b + close.len()]);
+            rest = &rest[b + close.len()..];
+        }
+        out.push_str(rest);
+        out
+    };
+    let s = insert(&s, ["<note>", "<note "], "</note>", &["<notations", "<lyric"]);
+    insert(&s, ["<direction>", "<direction "], "</direction>", &["<sound"])
+}
+
 /// `<direction>` of a segno, coda, "To Coda" or fine marker.
 fn xml_nav_marker(mk: Marker) -> String {
     let (kind, sound) = match mk {
@@ -603,20 +630,26 @@ pub fn export_musicxml(score: &Score) -> String {
     }
     let chans = score.midi_channels();
     x.push_str("  <part-list>\n");
-    for (i, p) in score.parts.iter().enumerate() {
+    let instruments = score.instruments();
+    for (i, r) in instruments.iter().enumerate() {
+        let (first, p) = (r.start, &score.parts[r.start]);
         let _ = writeln!(
             x,
             "    <score-part id=\"P{n}\"><part-name>{}</part-name><score-instrument id=\"P{n}-I1\"><instrument-name>{}</instrument-name></score-instrument><midi-instrument id=\"P{n}-I1\"><midi-channel>{}</midi-channel><midi-program>{}</midi-program></midi-instrument></score-part>",
-            esc(&p.name), esc(&p.name), chans[i] as u32 + 1, p.program as u32 + 1, n = i + 1
+            esc(&p.name), esc(&p.name), chans[first] as u32 + 1, p.program as u32 + 1, n = i + 1
         );
     }
     x.push_str("  </part-list>\n");
 
     let mut melismas: std::collections::HashMap<(usize, usize), LyricCovers> = Default::default();
     let mut tab_cache: std::collections::HashMap<(usize, usize), std::collections::HashMap<(usize, u32), Vec<Option<crate::tab::Fret>>>> = Default::default();
+    // per staff and measure: what opens the measure, its notes, and what closes it
+    let mut written: Vec<Vec<(String, String, String)>> = Vec::new();
     for (pi, part) in score.parts.iter().enumerate() {
-        let _ = writeln!(x, "  <part id=\"P{}\">", pi + 1);
+        let staves = score.instrument_staves(pi);
+        let mut measures_out = Vec::new();
         for (mi, m) in part.measures.iter().enumerate() {
+            let mut x = String::new();
             let mlen = score.measure_len(mi);
             // the pick-up bar is number 0 and does not count
             let number = if score.has_pickup() { mi } else { mi + 1 };
@@ -655,10 +688,24 @@ pub fn export_musicxml(score: &Score) -> String {
                         .collect();
                     format!("<staff-details>{lines}</staff-details>")
                 });
+                // an instrument of several staves declares how many there are and the clef of each
+                let clefs = if staves.len() > 1 {
+                    let list: String = staves
+                        .clone()
+                        .enumerate()
+                        .map(|(k, i)| {
+                            let (sign, line) = score.parts[i].clef.xml();
+                            format!("<clef number=\"{}\"><sign>{sign}</sign><line>{line}</line></clef>", k + 1)
+                        })
+                        .collect();
+                    format!("<staves>{}</staves>{list}", staves.len())
+                } else {
+                    format!("<clef><sign>{sign}</sign><line>{line}</line></clef>")
+                };
                 let _ = writeln!(
                     x,
-                    "      <attributes><divisions>{}</divisions><key><fifths>{}</fifths></key><time><beats>{}</beats><beat-type>{}</beat-type></time><clef><sign>{}</sign><line>{}</line></clef>{}{}</attributes>",
-                    PPQ, fifths, score.time.num, score.time.den, sign, line, tuning_xml, transpose_xml
+                    "      <attributes><divisions>{}</divisions><key><fifths>{}</fifths></key><time><beats>{}</beats><beat-type>{}</beat-type></time>{clefs}{}{}</attributes>",
+                    PPQ, fifths, score.time.num, score.time.den, tuning_xml, transpose_xml
                 );
                 if pi == 0 {
                     let _ = writeln!(
@@ -696,6 +743,7 @@ pub fn export_musicxml(score: &Score) -> String {
                     x.push_str(&xml_nav_marker(*mk));
                 }
             }
+            let body_from = x.len();
             for v in 0..m.voice_count() {
             let Some(evs) = m.voice(v) else { continue };
             if v > 0 {
@@ -854,6 +902,7 @@ pub fn export_musicxml(score: &Score) -> String {
             }
             x.push_str(&xm_tail);
             }
+            let body_to = x.len();
             if pi == 0 {
                 for mk in m.markers.iter().filter(|k| matches!(k, Marker::ToCoda | Marker::Fine)) {
                     x.push_str(&xml_nav_marker(*mk));
@@ -886,6 +935,27 @@ pub fn export_musicxml(score: &Score) -> String {
                 x.push_str(&b);
             }
             x.push_str("    </measure>\n");
+            measures_out.push((x[..body_from].to_string(), x[body_from..body_to].to_string(), x[body_to..].to_string()));
+        }
+        written.push(measures_out);
+    }
+    for (i, staves) in instruments.iter().enumerate() {
+        let _ = writeln!(x, "  <part id=\"P{}\">", i + 1);
+        let first = staves.start;
+        for (mi, (head, _, foot)) in written[first].iter().enumerate() {
+            x.push_str(head);
+            for (k, pi) in staves.clone().enumerate() {
+                let Some((_, body, _)) = written[pi].get(mi) else { continue };
+                if k > 0 {
+                    let _ = writeln!(x, "      <backup><duration>{}</duration></backup>", score.measure_len(mi));
+                }
+                if staves.len() > 1 {
+                    x.push_str(&xml_on_staff(body, k));
+                } else {
+                    x.push_str(body);
+                }
+            }
+            x.push_str(foot);
         }
         x.push_str("  </part>\n");
     }
@@ -1176,6 +1246,8 @@ pub fn import_musicxml(text: &str) -> Result<ImportReport, String> {
     let mut staff_tr: std::collections::HashMap<usize, Transpose> = Default::default();
     let mut staff_tab: std::collections::HashMap<usize, Vec<u8>> = Default::default();
     let mut staff_clefs: std::collections::HashMap<usize, Vec<((usize, u32), Clef)>> = Default::default();
+    // staves that continue the instrument of the one before
+    let mut joined_staves: std::collections::HashSet<usize> = Default::default();
     let mut staff_tab_only: std::collections::HashSet<usize> = Default::default();
     let mut key_read = false; // the score key comes from the first part
     let mut key_map: std::collections::BTreeMap<usize, i8> = Default::default();
@@ -1231,6 +1303,8 @@ pub fn import_musicxml(text: &str) -> Result<ImportReport, String> {
         let mut tab_strings: std::collections::HashMap<(usize, i64, i32), u8> = Default::default();
         let mut tab_techs: std::collections::HashMap<(usize, i64), Tech> = Default::default();
         let first_staff_idx = staves.len();
+        // `<staves>` of the part
+        let mut declared_staves = 1u32;
         let mut staff_index: std::collections::HashMap<u32, usize> = Default::default();
         let mut mcount = 0usize;
 
@@ -1250,6 +1324,9 @@ pub fn import_musicxml(text: &str) -> Result<ImportReport, String> {
                     "attributes" => {
                         if let Some(d) = num_of(el, "divisions") {
                             divisions = d.max(1) as f64;
+                        }
+                        if let Some(n) = num_of(el, "staves") {
+                            declared_staves = n.clamp(1, 8) as u32;
                         }
                         if let Some(t) = el.children().find(|c| c.has_tag_name("transpose")) {
                             let oct = num_of(t, "octave-change").unwrap_or(0);
@@ -1529,12 +1606,21 @@ pub fn import_musicxml(text: &str) -> Result<ImportReport, String> {
                             }
                             continue;
                         }
-                        let si = *staff_index.entry(staff).or_insert_with(|| {
-                            let nm = if staff > 1 { format!("{pname} ({staff})") } else { pname.clone() };
-                            staves.push((nm, prog, Clef::Treble, perc, Vec::new()));
-                            staff_sp.push(Vec::new());
-                            staves.len() - 1
-                        });
+                        if !staff_index.contains_key(&staff) {
+                            // the staves are created in order, also the ones above that have no note yet
+                            for n in 1..=staff.max(declared_staves) {
+                                if staff_index.contains_key(&n) || (n != staff && tab_staves.contains(&n)) {
+                                    continue;
+                                }
+                                if staves.len() > first_staff_idx {
+                                    joined_staves.insert(staves.len());
+                                }
+                                staff_index.insert(n, staves.len());
+                                staves.push((pname.clone(), prog, Clef::Treble, perc, Vec::new()));
+                                staff_sp.push(Vec::new());
+                            }
+                        }
+                        let si = staff_index[&staff];
                         while staves[si].4.len() <= vi {
                             staves[si].4.push(Vec::new());
                         }
@@ -1858,12 +1944,14 @@ pub fn import_musicxml(text: &str) -> Result<ImportReport, String> {
             })
             .collect();
         part.percussion = perc;
+        part.joined = joined_staves.contains(&si);
         score.parts.push(part);
         if let Some(marks) = staff_clefs.remove(&si).filter(|_| !perc) {
             let pi = score.parts.len() - 1;
             score.set_clef_marks(pi, marks);
         }
     }
+    score.unify_instruments();
     score.unify_repeats();
     Ok(ImportReport { score, warnings })
 }
@@ -1926,6 +2014,7 @@ pub fn import_midi(bytes: &[u8]) -> Result<ImportReport, String> {
         name: String,
         program: u8,
         percussion: bool,
+        channel: u8,
         notes: Vec<(u32, u32, u8)>, // start, end (ticks @ PPQ), key
     }
     let mut streams: Vec<Stream> = Vec::new();
@@ -1970,7 +2059,7 @@ pub fn import_midi(bytes: &[u8]) -> Result<ImportReport, String> {
                             } else {
                                 track_name.clone()
                             };
-                            streams.push(Stream { name, program: 0, percussion: ch == 9, notes: Vec::new() });
+                            streams.push(Stream { name, program: 0, percussion: ch == 9, channel: ch, notes: Vec::new() });
                             streams.len() - 1
                         })
                     };
@@ -2065,7 +2154,12 @@ pub fn import_midi(bytes: &[u8]) -> Result<ImportReport, String> {
     let bar_beats = (score.time_changes.is_empty() && mlen % PPQ == 0).then_some(mlen / PPQ);
     let (mut tuplet_count, mut voice_extra, mut hand_splits, mut dropped) = ([0usize; 4], 0usize, 0usize, false);
 
+    // consecutive tracks with the same name and channel are the staves of one instrument
+    let mut previous: Option<(&str, u8)> = None;
     for s in &streams {
+        let first_of_stream = score.parts.len();
+        let same_instrument = !s.percussion && previous == Some((s.name.as_str(), s.channel));
+        previous = (!s.percussion).then_some((s.name.as_str(), s.channel));
         let mean = s.notes.iter().map(|n| n.2 as u32).sum::<u32>() / s.notes.len() as u32;
         if s.percussion {
             // Drum hits are short and need neither tuplets nor voices.
@@ -2137,7 +2231,7 @@ pub fn import_midi(bytes: &[u8]) -> Result<ImportReport, String> {
             hand_splits += 1;
             vec![
                 (s.name.clone(), Clef::Treble, notes.iter().copied().filter(|n| n.pitch >= 60).collect()),
-                (format!("{} (2)", s.name), Clef::Bass, notes.iter().copied().filter(|n| n.pitch < 60).collect()),
+                (s.name.clone(), Clef::Bass, notes.iter().copied().filter(|n| n.pitch < 60).collect()),
             ]
         } else {
             vec![(s.name.clone(), if mean < 57 { Clef::Bass } else { Clef::Treble }, notes)]
@@ -2149,6 +2243,7 @@ pub fn import_midi(bytes: &[u8]) -> Result<ImportReport, String> {
             let pi = score.parts.len() - 1;
             dropped |= crate::quantize::place_staff(&mut score, pi, staff_notes, 4, GRID, false, &tuplets);
             voice_extra += score.parts[pi].measures.iter().map(|m| m.voices.iter().filter(|v| !v.is_empty()).count()).max().unwrap_or(0);
+            score.parts[pi].joined = if pi == first_of_stream { same_instrument } else { true };
         }
     }
     let max_len = score.parts.iter().map(|p| p.measures.len()).max().unwrap_or(1);
@@ -2523,7 +2618,8 @@ mod tests {
         assert_eq!(flat(&r.score), flat(&s));
         assert_eq!(r.score.parts.len(), 2);
         assert_eq!((r.score.parts[0].clef, r.score.parts[1].clef), (Clef::Treble, Clef::Bass));
-        assert_eq!((r.score.parts[0].name.as_str(), r.score.parts[1].name.as_str()), ("Piano", "Piano (2)"));
+        assert_eq!((r.score.parts[0].name.as_str(), r.score.parts[1].name.as_str()), ("Piano", "Piano"));
+        assert_eq!(r.score.instruments(), vec![0..2]);
         assert!(r.warnings.iter().any(|w| w.contains("dos pentagramas")), "{:?}", r.warnings);
     }
 

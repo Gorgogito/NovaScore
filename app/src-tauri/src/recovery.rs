@@ -30,7 +30,7 @@ pub fn write(dir: &Path, score: &Score) -> Result<(), String> {
 
 /// The saved copy, if there is a readable one.
 pub fn read(dir: &Path) -> Option<Score> {
-    serde_json::from_str(&std::fs::read_to_string(path(dir)).ok()?).ok()
+    Score::from_nova(&std::fs::read_to_string(path(dir)).ok()?).ok()
 }
 
 pub fn info(dir: &Path) -> Option<RecoveryInfo> {

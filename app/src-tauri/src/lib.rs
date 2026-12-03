@@ -209,15 +209,29 @@ fn remove_spanners(state: State<AppState>, part: usize, voice: usize, start_meas
 }
 
 #[tauri::command]
-fn add_part(state: State<AppState>, name: String, clef: Clef, program: u8, percussion: bool, transpose: Option<nova_core::Transpose>, tuning: Option<Vec<u8>>) -> Res {
+fn add_part(state: State<AppState>, name: String, staves: Vec<Clef>, program: u8, percussion: bool, transpose: Option<nova_core::Transpose>, tuning: Option<Vec<u8>>) -> Res {
+    if staves.is_empty() || staves.len() > 4 {
+        return Err("invalid number of staves".into());
+    }
     let mut doc = lock(&state);
     doc.edit(|s| {
-        let i = s.add_part(&name, clef, program, percussion);
-        s.parts[i].transpose = transpose;
-        s.parts[i].tuning = tuning.filter(|t| !t.is_empty() && t.len() <= 8);
+        let i = s.add_instrument(&name, &staves, program, percussion);
+        for p in &mut s.parts[i..] {
+            p.transpose = transpose;
+        }
+        if staves.len() == 1 {
+            s.parts[i].tuning = tuning.filter(|t| !t.is_empty() && t.len() <= 8);
+        }
         Ok(())
     })
     .map_err(|e| e.to_string())?;
+    Ok(doc.score.clone())
+}
+
+#[tauri::command]
+fn set_joined(state: State<AppState>, part: usize, joined: bool) -> Res {
+    let mut doc = lock(&state);
+    doc.edit(|s| s.set_joined(part, joined)).map_err(|e| e.to_string())?;
     Ok(doc.score.clone())
 }
 
@@ -813,7 +827,7 @@ fn save_score(state: State<AppState>, path: String) -> Result<(), String> {
 #[tauri::command]
 fn load_score(state: State<AppState>, path: String) -> Res {
     let text = std::fs::read_to_string(path).map_err(|e| e.to_string())?;
-    let score: Score = serde_json::from_str(&text).map_err(|e| format!("invalid .nova file: {e}"))?;
+    let score = Score::from_nova(&text).map_err(|e| format!("invalid .nova file: {e}"))?;
     let mut doc = lock(&state);
     doc.replace(score);
     Ok(doc.score.clone())
@@ -872,7 +886,7 @@ fn initial_score() -> Score {
             }
         } else if let Ok(text) = std::fs::read_to_string(&path) {
             if lower.ends_with(".nova") {
-                if let Ok(s) = serde_json::from_str::<Score>(&text) {
+                if let Ok(s) = Score::from_nova(&text) {
                     return s;
                 }
             } else if let Ok(r) = io::import_musicxml(&text) {
@@ -895,7 +909,7 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             get_score, toggle_repeat, toggle_marker, set_jump, set_dynamic, set_text, set_lyric, set_lyric_extend, set_string, toggle_articulation, toggle_spanner, remove_spanners, add_part, remove_part, update_part, new_score, enter_note, add_pitch, toggle_tie, get_sounds, export_pdf, export_mscz, startup_export, startup_export_part, quit, export_midi, export_musicxml, import_musicxml, import_midi, import_mscz, import_audio, omr_startup, omr_status, set_omr_path, import_omr, cancel_omr, piano_model_status, download_piano_model, cancel_piano_download, delete_piano_model, enter_rest, make_tuplet, clear_tuplet, delete_event, transpose_event, add_measures, delete_events, transpose_events, toggle_articulation_events, set_dynamic_events, toggle_spanners, remove_spanners_spans,
-            set_tech, set_time, set_measure_len, set_barline, set_fifths, set_key, transpose_range, set_tempo_at, remove_tempo, set_clef_at, remove_clef, detect_chords, set_chord, add_accompaniment, continue_phrase, harmonize, review_score, clear_chords, undo, redo, save_score, load_score, autosave, recovery_info, recover_score, discard_recovery
+            set_tech, set_time, set_measure_len, set_barline, set_fifths, set_key, transpose_range, set_tempo_at, remove_tempo, set_joined, set_clef_at, remove_clef, detect_chords, set_chord, add_accompaniment, continue_phrase, harmonize, review_score, clear_chords, undo, redo, save_score, load_score, autosave, recovery_info, recover_score, discard_recovery
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

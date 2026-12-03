@@ -3,7 +3,7 @@ import { createMemo, createSignal } from "solid-js";
 import { api } from "../api";
 import { BASE, KEY_NAMES, LETTER_STEP, pitchFromMidi } from "../constants";
 import { drumFromPos, DRUM_KEYS } from "../drum";
-import { INSTRUMENTS } from "../instruments";
+import { INSTRUMENTS, stavesOf } from "../instruments";
 import { bottomLineIndex, keyAlter, layoutScore } from "../layout";
 import { existingRefs, eventsOf, findEvent, firstOfParts, lanesOf, mainLanes, makeSelection, Mark, rangeRefs, refKey, Selection, sortRefs, toRef, type EventRef } from "../selection";
 import { playableStrings, tabPositions } from "../tab";
@@ -39,7 +39,7 @@ export function createEditor() {
   };
   const [status, setStatus] = createSignal("Pulsa N para entrar en modo de entrada de notas.");
   const [dirty, setDirty] = createSignal(false);
-  const [newInstrument, setNewInstrument] = createSignal(6);
+  const [newInstrument, setNewInstrument] = createSignal(5);
 
   // What is drawn: notes under an octave line sit an octave away from where they sound.
   const shown = createMemo(() => (score() ? displayScore(score()!) : null));
@@ -554,7 +554,7 @@ export function createEditor() {
   };
   const addInstrument = async () => {
     const ins = INSTRUMENTS[newInstrument()];
-    if (await run(api.addPart(ins.name, ins.clef, ins.program, ins.percussion ?? false, ins.transpose, ins.tuning))) selectPart(score()!.parts.length - 1);
+    if (await run(api.addPart(ins.name, stavesOf(ins), ins.program, ins.percussion ?? false, ins.transpose, ins.tuning))) selectPart(score()!.parts.length - stavesOf(ins).length);
   };
 
   return {

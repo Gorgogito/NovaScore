@@ -7,6 +7,8 @@ const PAGE_W = 1000;
 const MARGIN_X = 30;
 const TOP = 110;
 const PART_GAP = 56;
+/** Space between two staves of one instrument. */
+export const JOINED_GAP = 40;
 const SYSTEM_GAP = 70;
 /** Extra space between systems when chord symbols are drawn above the first staff. */
 const CHORD_GAP = 30;
@@ -373,7 +375,9 @@ export function layoutScore(score: Score, pageWidth = PAGE_W, opts: LayoutOption
   // A part with a tuning also holds a tablature staff under its staff.
   const tabDy = STAFF_H + 56 + lyricGap;
   const extra = (p: { tuning?: number[]; percussion?: boolean; tab_only?: boolean }) => (p.tuning && !p.percussion && !p.tab_only ? tabDy - STAFF_H + tabHeight(p.tuning.length) : 0);
-  const systemH = score.parts.reduce((a, p) => a + STAFF_H + extra(p), 0) + (nParts - 1) * partGap;
+  /** Space under part `i`: smaller when the next staff belongs to the same instrument. */
+  const gapAfter = (i: number) => (i + 1 >= nParts ? 0 : score.parts[i + 1].joined ? JOINED_GAP + lyricGap : partGap);
+  const systemH = score.parts.reduce((a, p, i) => a + STAFF_H + extra(p) + gapAfter(i), 0);
   const systems: LSystem[] = [];
   const sysGap = SYSTEM_GAP + (score.chords?.length ? CHORD_GAP : 0) + lyricGap;
   lines.forEach((line, li) => {
@@ -428,9 +432,9 @@ export function layoutScore(score: Score, pageWidth = PAGE_W, opts: LayoutOption
     systems,
     staffTops: (s) => {
       let y = s.top;
-      return score.parts.map((p) => {
+      return score.parts.map((p, i) => {
         const top = y;
-        y += STAFF_H + extra(p) + partGap;
+        y += STAFF_H + extra(p) + gapAfter(i);
         return top;
       });
     },

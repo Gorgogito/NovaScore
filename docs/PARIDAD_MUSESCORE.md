@@ -68,8 +68,8 @@ Leyenda: ✅ está · 🟡 parcial · ❌ falta
 |---|---|---|
 | Catálogo de instrumentos | 🟡 | 31 en la lista; MuseScore tiene cientos |
 | Instrumentos transpositores | ✅ | Sin vista en altura de concierto |
-| Instrumentos de varios pentagramas (piano, órgano) | ❌ | El piano son dos partes sueltas |
-| Llaves, corchetes, barras entre pentagramas | ❌ | |
+| Instrumentos de varios pentagramas (piano, órgano) | 🟡 | Piano, órgano y arpa con dos pentagramas; sin añadir un tercero ni notación cruzada |
+| Llaves, corchetes, barras entre pentagramas | 🟡 | Llave y barras unidas por instrumento; sin corchetes de familia |
 | Reordenar instrumentos | ❌ | |
 | Cambio de instrumento a mitad de pieza | ❌ | |
 | Ocultar pentagramas vacíos, propiedades de pentagrama | ❌ | |
@@ -154,7 +154,7 @@ Audio a partitura local, detección de acordes, y asistente (acompañamiento, ar
 
 ## 2. Plan
 
-**Avance de la fase 0:** puntos 1, 2 y 3 hechos (2026-12-03: registro de órdenes, barra de menús y `App.tsx` repartido en módulos; selección general); del punto 4, hechas las partes de duración y barra por compás, de tempo y de clave; pendiente varios pentagramas, y los puntos 5 y 6.
+**Avance de la fase 0:** puntos 1, 2 y 3 hechos (2026-12-03: registro de órdenes, barra de menús y `App.tsx` repartido en módulos; selección general); del punto 4, completo (duración y barra por compás, tempo, clave e instrumentos de varios pentagramas), y los puntos 5 y 6.
 
 Tamaño relativo: **S** pequeño · **M** medio · **L** grande · **XL** muy grande. No son fechas.
 

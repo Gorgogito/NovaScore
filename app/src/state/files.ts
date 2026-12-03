@@ -5,7 +5,7 @@ import { getCurrentWindow } from "@tauri-apps/api/window";
 import { open, save } from "@tauri-apps/plugin-dialog";
 import { api, AudioOptions } from "../api";
 import { scoreToSvgPages } from "../pdfExport";
-import { extractParts } from "../types";
+import { instruments, extractParts } from "../types";
 import type { Editor } from "./editor";
 
 export function createFiles(ed: Editor) {
@@ -152,12 +152,14 @@ export function createFiles(ed: Editor) {
         const dir = await open({ directory: true, title: "Carpeta para los PDF de las partes" });
         if (!dir || Array.isArray(dir)) return;
         setStatus("Generando las partes…");
-        for (const [i, p] of s.parts.entries()) {
-          // two parts with the same name must not overwrite each other
-          const dup = s.parts.filter((q) => q.name === p.name).length > 1 ? ` (${i + 1})` : "";
+        const heads = instruments(s).map((r) => r[0]);
+        for (const [k, i] of heads.entries()) {
+          const p = s.parts[i];
+          // two instruments with the same name must not overwrite each other
+          const dup = heads.filter((h) => s.parts[h].name === p.name).length > 1 ? ` (${k + 1})` : "";
           await api.exportPdf(`${dir}/${safe(s.title)} - ${safe(p.name)}${dup}.pdf`, scoreToSvgPages(extractParts(s, [i]), { multiRests: true }));
         }
-        setStatus(`${s.parts.length} partes exportadas en ${dir}`);
+        setStatus(`${heads.length} partes exportadas en ${dir}`);
       }
     } catch (e) {
       setStatus(`No se pudo exportar las partes: ${e}`);

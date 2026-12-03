@@ -10,6 +10,7 @@ pub mod measures;
 pub mod tempo;
 pub use tempo::TempoChange;
 pub use measures::{Barline, BarlineMark, MeasureLength};
+pub mod instruments;
 pub mod io;
 pub mod mscx;
 pub mod mscx_write;
@@ -565,6 +566,9 @@ pub struct Part {
     /// Clef changes after the initial `clef`, sorted by position.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub clef_changes: Vec<ClefChange>,
+    /// This staff belongs to the same instrument as the part before it (the left hand of a piano).
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub joined: bool,
     pub measures: Vec<Measure>,
 }
 
@@ -670,7 +674,7 @@ impl Part {
     }
 
     pub fn new(name: impl Into<String>, clef: Clef, program: u8, measures: Vec<Measure>) -> Part {
-        Part { name: name.into(), clef, program, volume: default_volume(), muted: false, solo: false, percussion: false, ms: None, transpose: None, tuning: None, tab_only: false, tab_staff: false, key: None, spanners: Vec::new(), clef_changes: Vec::new(), measures }
+        Part { name: name.into(), clef, program, volume: default_volume(), muted: false, solo: false, percussion: false, ms: None, transpose: None, tuning: None, tab_only: false, tab_staff: false, key: None, spanners: Vec::new(), clef_changes: Vec::new(), joined: false, measures }
     }
 }
 
@@ -1427,16 +1431,23 @@ impl Score {
     /// take the remaining channels in order (the last one is shared when there are more than 15).
     pub fn midi_channels(&self) -> Vec<u8> {
         let mut next = 0u8;
+        let mut last = 0u8;
         self.parts
             .iter()
             .map(|p| {
+                // the staves of one instrument share its channel
+                if p.joined {
+                    return last;
+                }
                 if p.percussion {
+                    last = 9;
                     return 9;
                 }
                 if next == 9 {
                     next = 10;
                 }
                 let c = next.min(15);
+                last = c;
                 next = next.saturating_add(1);
                 c
             })
@@ -1523,6 +1534,7 @@ impl Score {
             p.percussion = src.percussion;
             p.transpose = src.transpose;
             p.tuning = src.tuning.clone();
+            p.joined = src.joined;
             self.parts.push(p);
             pad(self, n0);
         }
@@ -1877,51 +1889,68 @@ impl Score {
         self.parts.len() - 1
     }
 
+    /// Remove the instrument (all its staves) that `part` belongs to; one instrument always stays.
     pub fn remove_part(&mut self, part: usize) -> Result<(), EditError> {
-        if part >= self.parts.len() || self.parts.len() == 1 {
+        if part >= self.parts.len() {
             return Err(EditError::OutOfRange);
         }
-        self.parts.remove(part);
+        let staves = self.instrument_staves(part);
+        if staves.len() == self.parts.len() {
+            return Err(EditError::OutOfRange);
+        }
+        self.parts.drain(staves);
         Ok(())
     }
 
+    /// Name, sound, mixer, transposition and key belong to the instrument and change on all its staves; the clef and
+    /// the tablature only on the staff given.
     pub fn update_part(&mut self, part: usize, u: PartUpdate) -> Result<(), EditError> {
-        let p = self.parts.get_mut(part).ok_or(EditError::OutOfRange)?;
-        if let Some(n) = u.name {
-            p.name = n;
+        if part >= self.parts.len() {
+            return Err(EditError::OutOfRange);
         }
-        if let Some(c) = u.clef {
-            p.clef = c;
+        let staves = self.instrument_staves(part);
+        // a tablature is only for instruments of one staff
+        if staves.len() > 1 && matches!(u.tuning, Some(Some(_))) {
+            return Err(EditError::OutOfRange);
         }
-        if let Some(v) = u.program {
-            p.program = v.min(127);
-        }
-        if let Some(v) = u.volume {
-            p.volume = v.min(127);
-        }
-        if let Some(v) = u.muted {
-            p.muted = v;
-        }
-        if let Some(v) = u.percussion {
-            p.percussion = v;
-            if v {
-                p.clef_changes.clear();
+        for p in &mut self.parts[staves] {
+            if let Some(n) = &u.name {
+                p.name = n.clone();
+            }
+            if let Some(v) = u.program {
+                p.program = v.min(127);
+            }
+            if let Some(v) = u.volume {
+                p.volume = v.min(127);
+            }
+            if let Some(v) = u.muted {
+                p.muted = v;
+            }
+            if let Some(v) = u.solo {
+                p.solo = v;
+            }
+            if let Some(v) = u.percussion {
+                p.percussion = v;
+                if v {
+                    p.clef_changes.clear();
+                }
+            }
+            if let Some(t) = u.transpose {
+                p.transpose = t;
+            }
+            if let Some(k) = u.key {
+                p.key = k.map(|f| PartKey { fifths: f.clamp(-7, 7), changes: Vec::new() });
             }
         }
-        if let Some(v) = u.solo {
-            p.solo = v;
-        }
-        if let Some(t) = u.transpose {
-            p.transpose = t;
+        let p = &mut self.parts[part];
+        if let Some(c) = u.clef {
+            p.clef = c;
         }
         if let Some(t) = u.tuning {
             p.tuning = t.filter(|v| !v.is_empty() && v.len() <= 8);
         }
         if let Some(v) = u.tab_only {
             p.tab_only = v;
-        }
-        if let Some(k) = u.key {
-            p.key = k.map(|f| PartKey { fifths: f.clamp(-7, 7), changes: Vec::new() });
         }
         if p.tuning.is_none() {
             p.tab_only = false;

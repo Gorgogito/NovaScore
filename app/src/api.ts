@@ -104,8 +104,10 @@ export const api = {
 
   setClefAt: (part: number, measure: number, tick: number, clef: ClefKind) => invoke<Score>("set_clef_at", { part, measure, tick, clef }),
   removeClef: (part: number, measure: number, tick: number) => invoke<Score>("remove_clef", { part, measure, tick }),
-  addPart: (name: string, clef: ClefKind, program: number, percussion: boolean, transpose?: Transpose, tuning?: number[]) =>
-    invoke<Score>("add_part", { name, clef, program, percussion, transpose: transpose ?? null, tuning: tuning ?? null }),
+  setJoined: (part: number, joined: boolean) => invoke<Score>("set_joined", { part, joined }),
+  /** `staves`: the clef of every staff of the instrument. */
+  addPart: (name: string, staves: ClefKind[], program: number, percussion: boolean, transpose?: Transpose, tuning?: number[]) =>
+    invoke<Score>("add_part", { name, staves, program, percussion, transpose: transpose ?? null, tuning: tuning ?? null }),
   removePart: (part: number) => invoke<Score>("remove_part", { part }),
   updatePart: (part: number, update: PartUpdate) => invoke<Score>("update_part", { part, update }),
 

@@ -310,6 +310,15 @@ El punto 4 va por bloques: **4a** duración y barra por compás (hecho), 4b camb
 - Comprobado: 195 pruebas del núcleo, 13 de `src-tauri`, 11 del frontend; MuseScore lee igual `samples/claves.musicxml` (también tras volver a guardar el `.mscz`, y su MusicXML); PDF; por CDP 13 de claves y las regresiones anteriores.
 - Límites: sin claves octavadas propias, de soprano, barítono ni mezzo; sin clave de cortesía especial; copiar compases no copia las claves; importar MIDI o audio no crea cambios.
 
+### Paridad con MuseScore, fase 0 (4d): instrumentos con varios pentagramas (2026-12-03)
+
+- Modelo (`nova-core/src/instruments.rs`): cada pentagrama sigue siendo una `Part`; `joined` marca los que continúan el instrumento de la anterior. Nombre, sonido, mezclador, transposición y tonalidad propia son del instrumento (`update_part` los cambia en todos); claves, notas y líneas, de cada pentagrama. Quitar un instrumento quita sus pentagramas; comparten canal MIDI.
+- Formatos: `.mscz` escribe un `<Part>` con varios `<Staff>`, llave y barras unidas; MusicXML escribe un `<part>` con `<staves>` (antes, partes sueltas); ambos se leen igual. En MIDI, dos pistas seguidas con el mismo nombre y canal forman un instrumento. La importación de audio da un «Piano» en vez de «Mano derecha/izquierda».
+- Compatibilidad: al abrir un `.nova` antiguo, «Piano» + «Piano (2)» (o dos pentagramas del mismo `<Part>` de MuseScore) se unen (`Score::from_nova`).
+- Interfaz: llave, barras unidas, un nombre; tarjeta única en Instrumentos con «Separar» y «Unir al instrumento de arriba»; «Partes…» exporta por instrumento. Piano, órgano y arpa nacen con dos pentagramas; la partitura nueva sigue con uno.
+- Comprobado: 199 pruebas del núcleo, 13 de `src-tauri`, 11 del frontend; MuseScore lee igual `samples/piano.musicxml` (`.mscz`, vuelto a guardar y su MusicXML) y abre nuestro MusicXML con llave y todo; PDF completo y de la parte; por CDP 11 de 4d y las regresiones anteriores.
+- Límites: sin añadir o quitar pentagramas sueltos a un instrumento (salvo unir y separar), sin notación cruzada ni corchetes de familia; la tablatura no se combina con varios pentagramas; los signos de repetición no cruzan el hueco entre pentagramas; la distancia entre ellos es fija.
+
 ### Requisitos de hardware orientativos
 Basic Pitch: CPU, ~1–2 GB RAM. Demucs/MT3/piano de alta precisión: GPU NVIDIA con ≥6–8 GB VRAM recomendable. Audiveris: Java 17+, ~2 GB RAM.
 

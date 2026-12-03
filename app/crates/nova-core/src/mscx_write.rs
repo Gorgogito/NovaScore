@@ -161,29 +161,9 @@ fn origin_valid(p: &Part) -> Option<&MsOrigin> {
     p.ms.as_ref().filter(|o| o.name == p.name && o.program == p.program && o.clef == p.clef && o.percussion == p.percussion && o.transpose == p.transpose && o.tuning == p.tuning)
 }
 
-/// Groups of consecutive parts that share one MuseScore `<Part>` (a piano's two staves).
+/// Groups of consecutive parts that share one MuseScore `<Part>`: the staves of an instrument.
 fn part_groups(score: &Score) -> Vec<Vec<usize>> {
-    let mut groups: Vec<Vec<usize>> = Vec::new();
-    for (i, p) in score.parts.iter().enumerate() {
-        let joins = groups.last().map_or(false, |g| {
-            let prev = &score.parts[*g.last().unwrap()];
-            match (&prev.ms, &p.ms) {
-                (Some(a), Some(b)) => a.group == b.group,
-                (None, None) => {
-                    // staves created by NovaScore or by a MusicXML import: "Piano", "Piano (2)"
-                    let first = &score.parts[g[0]];
-                    p.name == format!("{} ({})", first.name, g.len() + 1) && p.program == first.program && !p.percussion && !first.percussion
-                }
-                _ => false,
-            }
-        });
-        if joins {
-            groups.last_mut().unwrap().push(i);
-        } else {
-            groups.push(vec![i]);
-        }
-    }
-    groups
+    score.instruments().into_iter().map(|r| r.collect()).collect()
 }
 
 /// Slur and hairpin markers attached to one event (locations are relative to that event).
@@ -634,6 +614,7 @@ fn with_tab_twins(score: &Score) -> Score {
             twin.name = format!("{} (2)", p.name);
             twin.ms = None;
             twin.tab_staff = true;
+            twin.joined = true;
             twin.spanners.clear();
             for m in &mut twin.measures {
                 m.extras.clear();
@@ -683,9 +664,21 @@ pub fn export_mscx(score: &Score) -> String {
     let groups = part_groups(score);
     for g in &groups {
         x.push_str("    <Part>\n");
-        for &pi in g {
+        for (k, &pi) in g.iter().enumerate() {
             let p = &score.parts[pi];
-            let inner = origin_valid(p).map(|o| o.staff_xml.clone()).unwrap_or_else(|| generated_staff(p));
+            let inner = origin_valid(p).map(|o| o.staff_xml.clone()).unwrap_or_else(|| {
+                let mut x = generated_staff(p);
+                // a brace over the staves of one instrument, with the barlines running through them
+                if g.len() > 1 && !g.iter().any(|&i| score.parts[i].tab_staff) {
+                    if k == 0 {
+                        let _ = write!(x, "\n        <bracket type=\"1\" span=\"{}\" col=\"0\" visible=\"1\"/>", g.len());
+                    }
+                    if k + 1 < g.len() {
+                        x.push_str("\n        <barLineSpan>1</barLineSpan>");
+                    }
+                }
+                x
+            });
             let _ = writeln!(x, "      <Staff id=\"{}\">{}</Staff>", pi + 1, inner);
         }
         let first = &score.parts[g[0]];
@@ -1042,7 +1035,8 @@ mod tests {
     #[test]
     fn mscz_archive_roundtrip_and_piano_staves_share_a_part() {
         let mut s = Score::new("Piano", TimeSig { num: 4, den: 4 }, 0, 1);
-        s.add_part("Piano (2)", Clef::Bass, 0, false);
+        s.add_part("Piano", Clef::Bass, 0, false);
+        s.set_joined(1, true).unwrap();
         s.put_note(0, 0, 0, 0, 1920, vec![p(0, 5)]).unwrap();
         let bytes = export_mscz(&s, "Piano / demo").unwrap();
         assert!(bytes.starts_with(b"PK"));
@@ -1051,7 +1045,7 @@ mod tests {
         assert_eq!(xml.matches("<Staff id=").count(), 4);
         let r = import_mscz(&bytes).unwrap();
         assert_eq!(r.score.parts.len(), 2);
-        assert_eq!(r.score.parts[1].name, "Piano (2)");
+        assert_eq!((r.score.parts[1].name.as_str(), r.score.parts[1].joined), ("Piano", true));
     }
 
     fn expressive_v4() -> String {

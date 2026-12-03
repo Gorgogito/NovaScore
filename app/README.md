@@ -53,7 +53,7 @@ Percusión: añade «Batería / percusión» en la pestaña Instrumentos; en mod
 
 Voces: botones 1–4 de la barra o Ctrl+Alt+1–4 (hasta 4 voces por pentagrama; ejemplo `../samples/voices.musicxml`).
 
-Pestaña Instrumentos (F7): añadir/quitar, cambiar sonido GM, silenciar, solo y volumen. Ejemplos en `../samples/` (`duet.musicxml` tiene tres pentagramas).
+Pestaña Instrumentos (F7): añadir/quitar, cambiar sonido GM, silenciar, solo y volumen. Piano, órgano y arpa se añaden con dos pentagramas (una tarjeta, una llave); «Separar» y «Unir al instrumento de arriba» cambian la agrupación. Ejemplo: `../samples/piano.musicxml`. Ejemplos en `../samples/` (`duet.musicxml` tiene tres pentagramas).
 
 Sonido: SpessaSynth (Apache-2.0) con el SoundFont MuseScore_General (MIT, ver `public/soundfonts/MuseScore_General_License.md`).
 Fuente Bravura © Steinberg, SIL OFL 1.1.

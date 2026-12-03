@@ -3,6 +3,8 @@ export interface Instrument {
   name: string;
   program: number;
   clef: "treble" | "bass" | "alto" | "tenor";
+  /** Clef of every staff, for instruments written on more than one. */
+  staves?: ("treble" | "bass" | "alto" | "tenor")[];
   /** Drum staff (MIDI channel 10). */
   percussion?: boolean;
   /** Transposing instrument: sounding = written + interval (MuseScore's sign). */
@@ -12,9 +14,8 @@ export interface Instrument {
 }
 
 export const INSTRUMENTS: Instrument[] = [
-  { name: "Piano", program: 0, clef: "treble" },
-  { name: "Piano (mano izquierda)", program: 0, clef: "bass" },
-  { name: "Órgano", program: 19, clef: "treble" },
+  { name: "Piano", program: 0, clef: "treble", staves: ["treble", "bass"] },
+  { name: "Órgano", program: 19, clef: "treble", staves: ["treble", "bass"] },
   { name: "Guitarra de nailon", program: 24, clef: "treble", transpose: { diatonic: -7, chromatic: -12 }, tuning: [40, 45, 50, 55, 59, 64] },
   { name: "Guitarra de acero", program: 25, clef: "treble", transpose: { diatonic: -7, chromatic: -12 }, tuning: [40, 45, 50, 55, 59, 64] },
   { name: "Bajo eléctrico", program: 33, clef: "bass", transpose: { diatonic: -7, chromatic: -12 }, tuning: [28, 33, 38, 43] },
@@ -22,7 +23,7 @@ export const INSTRUMENTS: Instrument[] = [
   { name: "Viola", program: 41, clef: "alto" },
   { name: "Violonchelo", program: 42, clef: "bass" },
   { name: "Contrabajo", program: 43, clef: "bass", transpose: { diatonic: -7, chromatic: -12 } },
-  { name: "Arpa", program: 46, clef: "treble" },
+  { name: "Arpa", program: 46, clef: "treble", staves: ["treble", "bass"] },
   { name: "Cuerdas (conjunto)", program: 48, clef: "treble" },
   { name: "Coro", program: 52, clef: "treble" },
   { name: "Trompeta en Si♭", program: 56, clef: "treble", transpose: { diatonic: -1, chromatic: -2 } },
@@ -44,3 +45,5 @@ export const INSTRUMENTS: Instrument[] = [
   { name: "Marimba", program: 12, clef: "treble" },
   { name: "Batería / percusión", program: 0, clef: "treble", percussion: true },
 ];
+
+export const stavesOf = (i: Instrument) => i.staves ?? [i.clef];

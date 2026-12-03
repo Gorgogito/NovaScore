@@ -101,6 +101,8 @@ export interface Part {
   clef: ClefKind;
   /** Clef changes after the initial `clef`, sorted by position. */
   clef_changes?: ClefChange[];
+  /** This staff belongs to the same instrument as the part before it. */
+  joined?: boolean;
   program: number;
   volume: number;
   muted: boolean;
@@ -227,11 +229,22 @@ export interface Cursor {
  * An extract of the score with only some of its parts (in the given order): the same key, time signatures, tempo and
  * chord symbols, the parts untouched. Used to print the part of each player.
  */
-export const extractParts = (s: Score, indices: number[]): Score => ({
-  ...s,
-  title: indices.length === 1 ? `${s.title} — ${s.parts[indices[0]].name}` : s.title,
-  parts: indices.map((i) => s.parts[i]),
-});
+export const extractParts = (s: Score, indices: number[]): Score => {
+  // the whole instrument of every part asked for
+  const chosen = instruments(s).filter((r) => r.some((i) => indices.includes(i)));
+  return {
+    ...s,
+    title: chosen.length === 1 ? `${s.title} — ${s.parts[chosen[0][0]].name}` : s.title,
+    parts: chosen.flat().map((i) => s.parts[i]),
+  };
+};
+
+/** The staves (part indices) of every instrument, in order. */
+export const instruments = (s: Pick<Score, "parts">): number[][] => {
+  const out: number[][] = [];
+  s.parts.forEach((p, i) => (p.joined && out.length ? out[out.length - 1].push(i) : out.push([i])));
+  return out;
+};
 
 /** Key signature (concert) in force at measure `m`. */
 export const keyAt = (s: Score, m: number): number => {

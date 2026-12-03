@@ -496,14 +496,14 @@ pub fn import_mscx_styled(text: &str, style: Option<String>) -> Result<ImportRep
             (d != 0 || c != 0).then(|| Transpose { diatonic: d.clamp(-127, 127) as i8, chromatic: c.clamp(-127, 127) as i8 })
         });
         let part_staves: Vec<Node> = part.children().filter(|c| c.has_tag_name("Staff")).collect();
-        for (k, st) in part_staves.iter().enumerate() {
+        for st in part_staves.iter() {
             let percussion = child(*st, "StaffType").and_then(|t| t.attribute("group")) == Some("percussion");
             let clef_txt = text_of(*st, "defaultClef").or_else(|| text_of(*st, "defaultConcertClef")).or_else(|| text_of(*st, "defaultTransposingClef"));
             let (clef, perc_clef) = clef_txt.as_deref().map(clef_of).unwrap_or((Clef::Treble, false));
             staves.push(StaffInfo {
                 // MuseScore 4.6 omits the id inside <Part>: staves are then numbered in order.
                 id: st.attribute("id").map(str::to_string).unwrap_or_else(|| (staves.len() + 1).to_string()),
-                name: if k > 0 { format!("{name} ({})", k + 1) } else { name.clone() },
+                name: name.clone(),
                 program,
                 volume,
                 clef,
@@ -1011,6 +1011,7 @@ pub fn import_mscx_styled(text: &str, style: Option<String>) -> Result<ImportRep
             }
         }
     }
+    let mut pushed_group = None;
     for (si, info) in staves.iter().enumerate() {
         if tab_target.contains_key(&si) {
             continue;
@@ -1101,12 +1102,15 @@ pub fn import_mscx_styled(text: &str, style: Option<String>) -> Result<ImportRep
         part.transpose = info.transpose;
         part.tab_only = tab_only && tuning.is_some();
         part.tuning = tuning;
+        part.joined = pushed_group == Some(info.group);
+        pushed_group = Some(info.group);
         score.parts.push(part);
         if !score.parts[score.parts.len() - 1].percussion {
             let pi = score.parts.len() - 1;
             score.set_clef_marks(pi, std::mem::take(&mut staff_clefs[si]));
         }
     }
+    score.unify_instruments();
     score.unify_repeats();
 
     // ---- warnings
@@ -1223,7 +1227,7 @@ mod tests {
         let s = &r.score;
         assert_eq!(s.parts.len(), 2); // grand staff -> two staves
         assert_eq!(s.parts[1].clef, Clef::Bass);
-        assert_eq!(s.parts[1].name, "Piano (2)");
+        assert_eq!((s.parts[1].name.as_str(), s.parts[1].joined), ("Piano", true));
         // pick-up: the first measure keeps its own length of one beat
         assert_eq!(s.measure_lengths, vec![MeasureLength { measure: 0, ticks: 480 }]);
         let m0 = &s.parts[0].measures[0].events;
