@@ -255,6 +255,17 @@ Muestra `samples/ligaduras_sistemas.musicxml` (34 compases, violín y guitarra s
 - Límites: los menús no se recorren con el teclado (ni Alt ni flechas; solo Esc para cerrar) y, con un menú abierto, las demás teclas siguen actuando sobre la partitura.
 - Sospecha sin probar (viene de antes): en teclado español AltGr cuenta como Ctrl+Alt, así que Ctrl+Alt+1–4 (voces) y `[` `]` en la entrada por traste podrían fallar.
 
+### Paridad con MuseScore, fase 0 (3): selección general (2026-12-03)
+
+- `src/selection.ts` (puro, con pruebas) calcula qué eventos cubren dos cursores o una lista de Ctrl+clic; `nova-core/src/selection.rs` hace las ediciones en lote (borrar, transponer, articulación, dinámica, líneas), cada una un solo paso de deshacer.
+- Dentro de una voz el rango se comporta como antes. Entre voces o pentagramas distintos toma todas las voces del tramo. Con una sola nota, todo sigue como antes.
+- Cambios de comportamiento buscados: Supr, Retroceso y ↑/↓ actúan sobre toda la selección (antes solo sobre la nota del cursor); Mayús+↑/↓ extiende a otro pentagrama (antes transponía un semitono); escribir un silencio, cambiar de voz o de instrumento quita la selección.
+- Marcas: un clic sobre ligadura, regulador, línea, casilla, dinámica o texto la selecciona (una copia invisible encima del dibujo; no en entrada de notas ni al exportar) y Supr la borra.
+- Corregido de paso: los símbolos de Bravura capturaban el ratón en una caja de varios pentagramas y se tragaban clics sobre notas cercanas; `Document::edit` no restauraba la partitura si una edición fallaba a medias.
+- Comprobado: 178 pruebas del núcleo, 13 de `src-tauri`, 8 del frontend, 26 de selección por CDP, 53 de menús, las 29 del punto 1 y la grabación de comportamiento (389 estados; difieren solo los 8 de Silencio, Semitono y Borrar con rango activo). Clics y teclas sintéticos, nada a mano.
+- Límites: no hay copiar/pegar (fase 1), «seleccionar similares», filtro ni rectángulo de selección; las ligaduras entre instrumentos van a la primera voz con notas de cada uno; los acordes cifrados y la letra no se seleccionan como marcas.
+- Visto y sin tocar: las notas con dos o más líneas adicionales pueden quedar fuera de la zona pulsable de su pentagrama (llega 34 px por encima y por debajo).
+
 ### Requisitos de hardware orientativos
 Basic Pitch: CPU, ~1–2 GB RAM. Demucs/MT3/piano de alta precisión: GPU NVIDIA con ≥6–8 GB VRAM recomendable. Audiveris: Java 17+, ~2 GB RAM.
 

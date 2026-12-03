@@ -5,12 +5,13 @@ import { BASE, KEY_NAMES, LETTER_STEP, pitchFromMidi } from "../constants";
 import { drumFromPos, DRUM_KEYS } from "../drum";
 import { INSTRUMENTS } from "../instruments";
 import { keyAlter, layoutScore } from "../layout";
+import { existingRefs, eventsOf, findEvent, firstOfParts, lanesOf, mainLanes, makeSelection, Mark, rangeRefs, refKey, Selection, sortRefs, toRef, type EventRef } from "../selection";
 import { playableStrings, tabPositions } from "../tab";
-import { ArticKind, Cursor, displayScore, Jump, Marker, measureLen, ottavaShiftAt, partKeyAt, Pitch, pitchMidi, Score, Selection, soundingPitch, SpannerKind, voiceEvents, keyAt } from "../types";
+import { ArticKind, Cursor, displayScore, Jump, Marker, measureLen, ottavaShiftAt, partKeyAt, Pitch, pitchMidi, Score, soundingPitch, SpannerKind, voiceEvents, keyAt } from "../types";
 
 export function createEditor() {
   const [score, setScore] = createSignal<Score | null>(null);
-  const [cursor, setCursor] = createSignal<Cursor>({ part: 0, voice: 0, m: 0, start: 0 });
+  const [cursor, setCursorRaw] = createSignal<Cursor>({ part: 0, voice: 0, m: 0, start: 0 });
   const [dur, setDur] = createSignal(5);
   const [dotted, setDotted] = createSignal(false);
   const [pendingAlter, setPendingAlter] = createSignal<number | null>(null);
@@ -19,6 +20,23 @@ export function createEditor() {
   const [lastEntered, setLastEntered] = createSignal<Cursor | null>(null);
   /** Other end of a range selection (Shift+arrows / Shift+click). */
   const [anchor, setAnchor] = createSignal<Cursor | null>(null);
+  /** The range covers every voice even if both ends are in the same one (a whole measure, everything). */
+  const [allVoices, setAllVoices] = createSignal(false);
+  /** Events picked one by one with Ctrl+click. */
+  const [picked, setPicked] = createSignal<EventRef[]>([]);
+  /** A slur, dynamic, text... picked with the mouse. */
+  const [mark, setMark] = createSignal<Mark | null>(null);
+  const clearSelection = () => {
+    setAnchor(null);
+    setAllVoices(false);
+    setPicked([]);
+    setMark(null);
+  };
+  /** Jumping somewhere else drops the selection. */
+  const setCursor = (c: Cursor) => {
+    clearSelection();
+    setCursorRaw(c);
+  };
   const [status, setStatus] = createSignal("Pulsa N para entrar en modo de entrada de notas.");
   const [dirty, setDirty] = createSignal(false);
   const [newInstrument, setNewInstrument] = createSignal(6);
@@ -29,6 +47,7 @@ export function createEditor() {
   const ticks = () => Math.round(BASE[dur()] * (dotted() ? 1.5 : 1));
 
   const apply = (s: Score, markDirty = true) => {
+    setMark(null);
     setScore(s);
     if (markDirty) setDirty(true);
     // Keep the cursor on a valid event.
@@ -37,7 +56,9 @@ export function createEditor() {
     const m = Math.min(c.m, s.parts[part].measures.length - 1);
     const evs = voiceEvents(s.parts[part].measures[m], c.voice);
     const ev = evs ? (evs.find((e) => e.start <= c.start && c.start < e.start + e.ticks) ?? evs[0]) : null;
-    setCursor({ part, voice: c.voice, m, start: ev ? ev.start : 0 });
+    setCursorRaw({ part, voice: c.voice, m, start: ev ? ev.start : 0 });
+    const a = anchor();
+    if (a && (a.part >= s.parts.length || a.m >= s.parts[a.part].measures.length)) clearSelection();
   };
 
   /** Apply the score a core command returns; `false` (with the error in the status bar) when it fails. */
@@ -73,29 +94,128 @@ export function createEditor() {
     const c = cursor();
     const i = list.findIndex((p) => p.m === c.m && p.start === c.start);
     const n = list[Math.max(0, Math.min(list.length - 1, i + delta))];
-    setCursor({ ...c, ...n });
+    setCursorRaw({ ...c, ...n });
   };
   /** Move the cursor; with Shift the range between the anchor and the cursor is selected. */
   const moveWithSelection = (delta: number, extend: boolean) => {
     if (extend) {
+      setPicked([]);
+      setMark(null);
       if (!anchor()) setAnchor(cursor());
     } else {
-      setAnchor(null);
+      clearSelection();
     }
     move(delta);
   };
 
   const selection = createMemo<Selection | null>(() => {
+    const s = score();
+    if (!s) return null;
+    if (picked().length) return makeSelection(existingRefs(s, picked()));
     const a = anchor();
-    const c = cursor();
-    if (!a || a.part !== c.part || a.voice !== c.voice) return null;
-    const lo = a.m * 100000 + a.start <= c.m * 100000 + c.start ? a : c;
-    const hi = lo === a ? c : a;
-    return { part: c.part, voice: c.voice, from: { m: lo.m, start: lo.start }, to: { m: hi.m, start: hi.start } };
+    return a ? makeSelection(rangeRefs(s, a, cursor(), allVoices())) : null;
   });
 
-  /** The selected range, or the cursor event alone. */
-  const currentRange = () => selection() ?? { part: cursor().part, voice: cursor().voice, from: { m: cursor().m, start: cursor().start }, to: { m: cursor().m, start: cursor().start } };
+  /** The selection when it is more than one event, or one that is not under the cursor: edits then act on all of it. */
+  const many = () => {
+    const sel = selection();
+    if (!sel || (sel.refs.length === 1 && refKey(sel.refs[0]) === refKey(toRef(cursor())))) return null;
+    return sel;
+  };
+  /** The range of one voice the selection covers, or the cursor event alone. */
+  const currentRange = () => {
+    const c = cursor();
+    const lane = selection() ? lanesOf(selection()!.refs)[0] : null;
+    const first = lane?.first ?? toRef(c);
+    const last = lane?.last ?? toRef(c);
+    return { part: first.part, voice: first.voice, from: { m: first.measure, start: first.start }, to: { m: last.measure, start: last.start } };
+  };
+
+  // ---- selecting -------------------------------------------------------------
+  const cursorAt = (r: EventRef): Cursor => ({ part: r.part, voice: r.voice, m: r.measure, start: r.start });
+  const announce = () => {
+    const sel = selection();
+    if (!sel) return;
+    const parts = new Set(sel.refs.map((r) => r.part)).size;
+    const measures = new Set(sel.refs.map((r) => r.measure)).size;
+    setStatus(`Selección: ${sel.refs.length} elemento${sel.refs.length > 1 ? "s" : ""} en ${measures} ${measures > 1 ? "compases" : "compás"} y ${parts} instrumento${parts > 1 ? "s" : ""}.`);
+  };
+  const selectRange = (from: Cursor, to: Cursor) => {
+    clearSelection();
+    setAllVoices(true);
+    setAnchor(from);
+    setCursorRaw(to);
+    announce();
+  };
+  /** Whole measures of one part (all its voices). */
+  const selectMeasure = (part = cursor().part, m = cursor().m) => {
+    const evs = eventsOf(score()!, part, 0, m);
+    if (evs.length) selectRange({ part, voice: 0, m, start: evs[0].start }, { part, voice: 0, m, start: evs[evs.length - 1].start });
+  };
+  const selectAll = () => {
+    const s = score()!;
+    const part = s.parts.length - 1;
+    const m = s.parts[part].measures.length - 1;
+    const evs = eventsOf(s, part, 0, m);
+    selectRange({ part: 0, voice: 0, m: 0, start: 0 }, { part, voice: 0, m, start: evs[evs.length - 1].start });
+  };
+  /** Grow or shrink the selection by one staff. */
+  const extendStaff = (delta: number) => {
+    const s = score()!;
+    const c = cursor();
+    const part = c.part + delta;
+    if (part < 0 || part >= s.parts.length) return;
+    const covering = (v: number) => eventsOf(s, part, v, c.m).find((e) => e.start <= c.start && c.start < e.start + e.ticks);
+    const voice = covering(c.voice) ? c.voice : 0;
+    const ev = covering(voice);
+    if (!ev) return;
+    setPicked([]);
+    setMark(null);
+    if (!anchor()) setAnchor(c);
+    setAllVoices(true);
+    setCursorRaw({ part, voice, m: c.m, start: ev.start });
+    announce();
+  };
+  /** Extend to the first or last event of the current voice. */
+  const extendToEnd = (toStart: boolean) => {
+    const list = positions();
+    const c = cursor();
+    setPicked([]);
+    setMark(null);
+    if (!anchor()) setAnchor(c);
+    setCursorRaw({ ...c, ...list[toStart ? 0 : list.length - 1] });
+    announce();
+  };
+  /** Ctrl+click: add an event to the selection, or take it out. */
+  const togglePicked = (r: EventRef) => {
+    const base = selection()?.refs ?? [toRef(cursor())];
+    const has = base.some((x) => refKey(x) === refKey(r));
+    const next = has ? base.filter((x) => refKey(x) !== refKey(r)) : sortRefs([...base, r]);
+    clearSelection();
+    setPicked(next);
+    setCursorRaw(cursorAt(has && next.length ? next[next.length - 1] : r));
+    if (next.length) announce();
+    else setStatus("Selección vacía.");
+  };
+  const selectMark = (m: Mark) => {
+    clearSelection();
+    setMark(m);
+    const names: Partial<Record<SpannerKind, string>> = { slur: "Ligadura de expresión", volta: "Casilla", crescendo: "Regulador", decrescendo: "Regulador" };
+    const kind = m.type === "spanner" ? m.spanner.kind : null;
+    const hairpin = kind === "crescendo" || kind === "decrescendo";
+    const what = kind ? (names[kind] ?? "Línea") : m.type === "dynamic" ? "Dinámica" : "Texto";
+    const ending = hairpin || what === "Texto" ? "seleccionado" : "seleccionada";
+    setStatus(`${what} ${ending}: Supr ${ending === "seleccionado" ? "lo" : "la"} borra.`);
+  };
+  /** Remove the mark picked with the mouse; `false` when there is none. */
+  const deleteMark = async () => {
+    const m = mark();
+    if (!m) return false;
+    if (m.type === "spanner") await run(api.toggleSpanner(m.part, m.spanner.kind, m.spanner.voice, m.spanner.start, m.spanner.end, m.spanner.endings));
+    else if (m.type === "dynamic") await run(api.setDynamic(m.ref.part, m.ref.voice, m.ref.measure, m.ref.start, null));
+    else await run(api.setText(m.ref.part, m.ref.voice, m.ref.measure, m.ref.start, ""));
+    return true;
+  };
 
   // ---- note entry --------------------------------------------------------
   /** Keys and clicks give written pitches; a transposing instrument stores the sounding one. */
@@ -198,14 +318,50 @@ export function createEditor() {
     if (t) await run(api.toggleTie(t.part, t.voice, t.m, t.start));
   };
 
-  const deleteAtCursor = () => run(api.deleteEvent(cursor().part, cursor().voice, cursor().m, cursor().start));
+  const deleteSelected = async () => {
+    if (await deleteMark()) return true;
+    const sel = many();
+    if (!sel) return false;
+    if (await run(api.deleteEvents(sel.refs))) setPicked([]);
+    return true;
+  };
+  const deleteAtCursor = async () => {
+    if (!(await deleteSelected())) await run(api.deleteEvent(cursor().part, cursor().voice, cursor().m, cursor().start));
+  };
   const deleteBackwards = async () => {
-    await deleteAtCursor();
+    if (await deleteSelected()) return;
+    await run(api.deleteEvent(cursor().part, cursor().voice, cursor().m, cursor().start));
     move(-1);
   };
 
   // ---- expression marks, repeats and jumps ---------------------------------
+  const spannerStatus = (kind: SpannerKind) =>
+    setStatus(
+      kind === "slur" ? "Ligadura de expresión (S de nuevo la quita)"
+      : kind === "crescendo" ? "Crescendo (< de nuevo lo quita)"
+      : kind === "decrescendo" ? "Decrescendo (> de nuevo lo quita)"
+      : kind === "pedal" ? "Pedal (púlsalo otra vez sobre lo mismo para quitarlo)"
+      : kind === "trill" ? "Trino (suena alternando con la nota superior)"
+      : "Octava (púlsala otra vez sobre lo mismo para quitarla): las notas suenan desplazadas",
+    );
+  /** Time span of a spanner from one event to another: slurs end on the last note, the rest after it. */
+  const spanTo = (kind: SpannerKind, first: EventRef, last: EventRef) => {
+    const s = score()!;
+    const e = findEvent(s, last)!;
+    const tick = kind === "slur" ? e.start : Math.min(e.start + e.ticks, measureLen(s, last.measure));
+    return { start: { measure: first.measure, tick: first.start }, end: { measure: last.measure, tick } };
+  };
   const addSpanner = async (kind: SpannerKind) => {
+    const sel = many();
+    if (sel && sel.lanes.size > 1) {
+      // one per instrument, over its selected notes
+      const list = mainLanes(score()!, sel.refs)
+        .filter((l) => kind !== "slur" || refKey(l.first) !== refKey(l.last))
+        .map((l) => ({ part: l.part, spanner: { kind, voice: l.voice, ...spanTo(kind, l.first, l.last) } }));
+      if (!list.length) setStatus("La selección no tiene notas suficientes para eso.");
+      else if (await run(api.toggleSpanners(list))) spannerStatus(kind);
+      return;
+    }
     const r = currentRange();
     const evs = (m: number) => voiceEvents(score()!.parts[r.part].measures[m], r.voice) ?? [];
     const toEv = evs(r.to.m).find((e) => e.start === r.to.start);
@@ -230,32 +386,35 @@ export function createEditor() {
       end = { measure: r.to.m, tick: toEv.start + toEv.ticks };
       if (end.tick > measureLen(score()!, end.measure)) end.tick = measureLen(score()!, end.measure);
     }
-    if (await run(api.toggleSpanner(r.part, kind, r.voice, start, end))) {
-      setStatus(
-        kind === "slur" ? "Ligadura de expresión (S de nuevo la quita)"
-        : kind === "crescendo" ? "Crescendo (< de nuevo lo quita)"
-        : kind === "decrescendo" ? "Decrescendo (> de nuevo lo quita)"
-        : kind === "pedal" ? "Pedal (púlsalo otra vez sobre lo mismo para quitarlo)"
-        : kind === "trill" ? "Trino (suena alternando con la nota superior)"
-        : "Octava (púlsala otra vez sobre lo mismo para quitarla): las notas suenan desplazadas",
-      );
-    }
+    if (await run(api.toggleSpanner(r.part, kind, r.voice, start, end))) spannerStatus(kind);
   };
   /** Dynamic marking at the cursor event; pressing the same one again removes it. */
   const setDynamic = async (name: string) => {
+    const sel = many();
+    if (sel && new Set(sel.refs.map((r) => r.part)).size > 1) {
+      // over several instruments each one gets it where its selection starts
+      await run(api.setDynamicEvents(firstOfParts(score()!, sel.refs), name));
+      return;
+    }
     const c = cursor();
     await run(api.setDynamic(c.part, c.voice, c.m, c.start, name));
   };
   /** Articulation on every note of the selection (or the cursor note). */
   const toggleArtic = async (kind: ArticKind) => {
+    const sel = many();
+    if (sel) {
+      await run(api.toggleArticulationEvents(sel.refs, kind));
+      return;
+    }
     const r = currentRange();
     await run(api.toggleArticulation(r.part, r.voice, { measure: r.from.m, tick: r.from.start }, { measure: r.to.m, tick: r.to.start }, kind));
   };
   /** First (mask 1) or second (mask 2) ending over the measures of the selection. */
   const addVolta = async (mask: number) => {
-    const r = currentRange();
-    const end = { measure: r.to.m, tick: measureLen(score()!, r.to.m) };
-    if (await run(api.toggleSpanner(0, "volta", 0, { measure: r.from.m, tick: 0 }, end, mask))) {
+    const measures = selection()?.refs.map((r) => r.measure) ?? [cursor().m];
+    const last = Math.max(...measures);
+    const end = { measure: last, tick: measureLen(score()!, last) };
+    if (await run(api.toggleSpanner(0, "volta", 0, { measure: Math.min(...measures), tick: 0 }, end, mask))) {
       setStatus("Casilla creada: añade la repetición «:|» al final de la primera casilla. Púlsala otra vez para quitarla.");
     }
   };
@@ -263,6 +422,11 @@ export function createEditor() {
   const toggleMarker = (marker: Marker) => run(api.toggleMarker(cursor().m, marker));
   const setJump = (jump: Jump) => run(api.setJump(cursor().m, jump));
   const removeSpanners = async () => {
+    const sel = many();
+    if (sel) {
+      await run(api.removeSpannersSpans(lanesOf(sel.refs).map((l) => ({ part: l.part, voice: l.voice, from: spanTo("pedal", l.first, l.last).start, to: spanTo("pedal", l.first, l.last).end }))));
+      return;
+    }
     const r = currentRange();
     const toEv = voiceEvents(score()!.parts[r.part].measures[r.to.m], r.voice)?.find((e) => e.start === r.to.start);
     const end = { measure: r.to.m, tick: (toEv?.start ?? r.to.start) + (toEv?.ticks ?? 0) };
@@ -275,7 +439,8 @@ export function createEditor() {
     const c = cursor();
     const evs = voiceEvents(score()!.parts[c.part].measures[c.m], v);
     const ev = evs?.find((e) => e.start <= c.start && c.start < e.start + e.ticks) ?? evs?.[0];
-    setCursor({ ...c, voice: v, start: ev ? ev.start : 0 });
+    // choosing the voice already active keeps the selection
+    (v === c.voice ? setCursorRaw : setCursor)({ ...c, voice: v, start: ev ? ev.start : 0 });
     setStatus(`Voz ${v + 1}`);
   };
 
@@ -301,6 +466,11 @@ export function createEditor() {
   };
 
   const transpose = async (semi: number) => {
+    const sel = many();
+    if (sel) {
+      await run(api.transposeEvents(sel.refs, semi));
+      return;
+    }
     const c = cursor();
     if (cursorEvent()?.kind !== "note") return;
     if (await run(api.transpose(c.part, c.voice, c.m, c.start, semi))) {
@@ -322,14 +492,21 @@ export function createEditor() {
   };
 
   // ---- mouse -----------------------------------------------------------------
-  const onPick = async (part: number, voice: number, m: number, start: number, pos: number | null, extend = false) => {
+  const onPick = async (part: number, voice: number, m: number, start: number, pos: number | null, extend = false, toggle = false) => {
     const c = cursor();
-    if (extend && c.part === part && c.voice === voice) {
+    if (extend) {
+      setPicked([]);
+      setMark(null);
       if (!anchor()) setAnchor(c);
-      setCursor({ part, voice, m, start });
+      setCursorRaw({ part, voice, m, start });
+      // inside one voice the status bar stays as it was
+      if (allVoices() || anchor()!.part !== part || anchor()!.voice !== voice) announce();
       return;
     }
-    setAnchor(null);
+    if (toggle) {
+      togglePicked({ part, voice, measure: m, start });
+      return;
+    }
     setCursor({ part, voice, m, start });
     if (inputMode() && pos !== null) {
       const s = score()!;
@@ -370,6 +547,7 @@ export function createEditor() {
   // ---- instruments -------------------------------------------------------------
   const selectPart = (part: number) => {
     const c = cursor();
+    clearSelection();
     const evs = voiceEvents(score()!.parts[part].measures[c.m], c.voice);
     const ev = evs ? (evs.find((e) => e.start <= c.start && c.start < e.start + e.ticks) ?? evs[0]) : null;
     setCursor({ ...c, part, start: ev ? ev.start : 0 });
@@ -382,7 +560,7 @@ export function createEditor() {
   return {
     score, cursor, setCursor, dur, setDur, dotted, setDotted, pendingAlter, setPendingAlter, inputMode, setInputMode,
     setLastMidi, status, setStatus, dirty, setDirty, newInstrument, setNewInstrument, transposeScope, setTransposeScope,
-    shown, layout, ticks, selection, apply, run, goToStart, cursorEvent, positions, move, moveWithSelection,
+    shown, layout, ticks, selection, mark, clearSelection, selectMeasure, selectAll, extendStaff, extendToEnd, selectMark, apply, run, goToStart, cursorEvent, positions, move, moveWithSelection,
     enterSounding, enterLetter, enterRest, toggleInputMode, toggleInputModeByKey, toggleAlter, targetNote, addToChord, toggleTie,
     deleteAtCursor, deleteBackwards, addSpanner, setDynamic, toggleArtic, addVolta, toggleRepeat, toggleMarker, setJump, removeSpanners,
     setVoice, makeTuplet, clearTuplet, transpose, transposeRange, onPick, cycleString, selectPart, addInstrument,

@@ -26,6 +26,19 @@ html, body, #root { margin: 0; height: 100%; }
 
 .app { display: flex; flex-direction: column; height: 100%; }
 
+/* a music glyph's box is several staves tall: it must not take the clicks meant for the notes around it */
+svg.score text[font-family="Bravura"] { pointer-events: none; }
+
+/* clickable copies of the marks: invisible until selected */
+.mark-hits.off { display: none; }
+.mark-line, .mark-box { cursor: pointer; }
+.mark-line path { fill: none !important; stroke: transparent !important; stroke-width: 9 !important; stroke-dasharray: none !important; pointer-events: stroke; }
+.mark-line text { fill: transparent !important; pointer-events: none; }
+.mark-line.on path { stroke: var(--accent) !important; stroke-width: 5 !important; opacity: .45; }
+.mark-line.on text { fill: var(--accent) !important; opacity: .6; }
+.mark-box { fill: transparent; }
+.mark-box.on { fill: var(--accent); fill-opacity: .18; stroke: var(--accent); }
+
 .menubar { display: flex; gap: 2px; padding: 2px 8px; background: var(--bg); border-bottom: 1px solid var(--line); }
 .menu { position: relative; }
 .menu-title, .menu-item { border: 1px solid transparent; background: transparent; border-radius: 4px; }

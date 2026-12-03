@@ -11,6 +11,8 @@ Desarrollo: `npm install` y `npm run tauri dev`. Pruebas del frontend: `npm test
 Atajos: N entrada de notas · A–G notas · 0 silencio · 3–7 duración · . puntillo · +/- alteración ·
 Mayús+A–G añade nota al acorde · T ligadura de prolongación · Ctrl+T texto de pentagrama · ←/→ mover · ↑/↓ semitono (Ctrl: octava) · Supr borrar · Espacio reproducir · Ctrl+Z/Y · Ctrl+S/O/N.
 
+Selección: Mayús+flechas o Mayús+clic extienden (a otro pentagrama toman todas las voces) · Mayús+↑/↓ añade el pentagrama de arriba o abajo · Mayús+Inicio/Fin llega al principio o al final · doble clic selecciona el compás · Ctrl+A todo · Ctrl+clic reúne notas sueltas · Esc la quita. Supr, ↑/↓, articulaciones, ligaduras, reguladores y dinámicas actúan sobre lo seleccionado. Un clic sobre una ligadura, regulador, línea, dinámica o texto los selecciona para borrarlos con Supr.
+
 Importar/exportar MusicXML y MIDI desde la barra superior. Ejemplo: `../samples/demo.musicxml` (también se puede pasar un .nova/.musicxml como argumento al ejecutable).
 
 Exportar PDF (A4, vectorial, varias páginas) desde la barra superior; también `NOVASCORE_EXPORT_PDF=salida.pdf novascore.exe partitura.musicxml` exporta y cierra.

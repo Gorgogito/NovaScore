@@ -51,10 +51,10 @@ export function chordsFor(e: KeyPress): string[] {
   return [...new Set(list)];
 }
 
-const DISPLAY: Record<string, string> = { Shift: "Mayús", ArrowUp: "↑", ArrowDown: "↓", ArrowLeft: "←", ArrowRight: "→", Space: "Espacio", Delete: "Supr", Backspace: "Retroceso", Escape: "Esc" };
+const DISPLAY: Record<string, string> = { Shift: "Mayús", ArrowUp: "↑", ArrowDown: "↓", ArrowLeft: "←", ArrowRight: "→", Space: "Espacio", Delete: "Supr", Backspace: "Retroceso", Escape: "Esc", Home: "Inicio", End: "Fin" };
 
 /** A shortcut as the user reads it. */
-export const displayShortcut = (s: string) => s.replace(/Shift(?=\+)|Arrow(Up|Down|Left|Right)|Space|Delete|Backspace|Escape/g, (w) => DISPLAY[w]);
+export const displayShortcut = (s: string) => s.replace(/Shift(?=\+)|Arrow(Up|Down|Left|Right)|Space|Delete|Backspace|Escape|Home|End/g, (w) => DISPLAY[w]);
 
 export function createRegistry(commands: Command[]) {
   const byId = new Map<string, Command>();

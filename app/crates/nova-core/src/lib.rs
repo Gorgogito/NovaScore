@@ -8,6 +8,7 @@ pub mod io;
 pub mod mscx;
 pub mod mscx_write;
 pub mod quantize;
+pub mod selection;
 pub mod tab;
 
 use serde::{Deserialize, Serialize};
@@ -2016,7 +2017,13 @@ impl Document {
     /// Run an edit as one undoable step. Failed edits leave the score untouched.
     pub fn edit<T>(&mut self, f: impl FnOnce(&mut Score) -> Result<T, EditError>) -> Result<T, EditError> {
         let before = self.score.clone();
-        let r = f(&mut self.score)?;
+        let r = match f(&mut self.score) {
+            Ok(r) => r,
+            Err(e) => {
+                self.score = before;
+                return Err(e);
+            }
+        };
         if self.score != before {
             self.undo.push(before);
             self.redo.clear();

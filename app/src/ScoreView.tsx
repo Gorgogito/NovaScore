@@ -2,7 +2,8 @@ import { createMemo, For, Show } from "solid-js";
 import { DRUM_X } from "./drum";
 import { baseOf, bottomLineIndex, cancelledSigns, LayoutResult, LBeam, LEvent, LLane, LMeasure, LSystem, LYRIC_CHAR_W, LYRIC_LINE, SP, TAB_LYRIC_DY, TAB_SP, tabHeight, staffIdx, STAFF_H } from "./layout";
 import { tabPositions } from "./tab";
-import { chordName, ChordMark, Cursor, EventData, JUMP_TEXT, keyAt, lyricCovers, measureLen, notatedTicks, partKeyAt, Pitch, PPQ, pitchMidi, Score, Selection, Spanner, SpPos, voiceEvents } from "./types";
+import { chordName, ChordMark, Cursor, EventData, JUMP_TEXT, keyAt, lyricCovers, measureLen, notatedTicks, partKeyAt, Pitch, PPQ, pitchMidi, Score, Spanner, SpPos, voiceEvents } from "./types";
+import { findEvent, Mark, Selection } from "./selection";
 
 const g = (cp: number) => String.fromCodePoint(cp);
 const g2 = g;
@@ -108,9 +109,14 @@ interface Props {
   cursor: Cursor;
   playing: string | null;
   inputMode: boolean;
-  /** `extend` is true when Shift was held (extend the selection). */
-  onPick: (part: number, voice: number, m: number, start: number, pos: number | null, extend: boolean) => void;
+  /** `extend` is true when Shift was held (extend the selection), `toggle` with Ctrl (add or remove one event). */
+  onPick: (part: number, voice: number, m: number, start: number, pos: number | null, extend: boolean, toggle: boolean) => void;
   selection?: Selection | null;
+  /** Double click on a measure (outside note entry). */
+  onPickMeasure?: (part: number, m: number) => void;
+  /** Click on a slur, line, dynamic or staff text, and the one that is selected. */
+  onMark?: (mark: Mark) => void;
+  mark?: Mark | null;
   /** Click on a chord symbol (screen position for the editor). */
   onChordClick?: (c: ChordMark, x: number, y: number) => void;
   /** Click on a fret number of a tablature staff: the app moves that note to another string. */
@@ -137,13 +143,18 @@ export function ScoreView(props: Props) {
       fill="transparent"
       style={{ cursor: "pointer" }}
       onMouseDown={(e) => {
+        if (e.detail === 2 && !props.inputMode && !e.shiftKey && !e.ctrlKey && !e.metaKey && props.onPickMeasure) {
+          e.preventDefault();
+          props.onPickMeasure(lane.part, m.index);
+          return;
+        }
         const svg = (e.currentTarget as SVGRectElement).ownerSVGElement!;
         const pt = svg.createSVGPoint();
         pt.x = e.clientX;
         pt.y = e.clientY;
         const p = pt.matrixTransform(svg.getScreenCTM()!.inverse());
         const tabOnly = !!props.score.parts[lane.part].tab_only;
-        props.onPick(lane.part, lane.voice, m.index, le.ev.start, tabOnly ? null : Math.round((top + STAFF_H - p.y) / (SP / 2)), e.shiftKey);
+        props.onPick(lane.part, lane.voice, m.index, le.ev.start, tabOnly ? null : Math.round((top + STAFF_H - p.y) / (SP / 2)), e.shiftKey, e.ctrlKey || e.metaKey);
       }}
     />
   );
@@ -155,12 +166,7 @@ export function ScoreView(props: Props) {
     const bottomY = top + STAFF_H;
     const bottomIdx = bottomLineIndex(part.clef);
     const { base, dotted } = baseOf(notatedTicks(ev));
-    const inSelection = () => {
-      const s = props.selection;
-      if (!s || s.part !== partIdx || s.voice !== lane.voice) return false;
-      const key = m.index * 100000 + ev.start;
-      return key >= s.from.m * 100000 + s.from.start && key <= s.to.m * 100000 + s.to.start;
-    };
+    const inSelection = () => !!props.selection?.keys.has(`${partIdx}:${lane.voice}:${m.index}:${ev.start}`);
     const selected = () => inSelection() || (props.cursor.part === partIdx && props.cursor.voice === lane.voice && props.cursor.m === m.index && props.cursor.start === ev.start);
     const isPlaying = () => props.playing === `${m.index}:${ev.start}`;
     const color = () => (isPlaying() ? "var(--play)" : selected() ? "var(--accent)" : "var(--ink)");
@@ -455,6 +461,48 @@ export function ScoreView(props: Props) {
     return { left: first.x + first.headerW + 8, right: last.x + last.width - 6 };
   };
 
+  /** Invisible copies of the marks, on top of everything, that can be clicked (not while entering notes). */
+  const markHits = () => {
+    const pick = (mark: Mark) => (e: MouseEvent) => {
+      e.stopPropagation();
+      props.onMark!(mark);
+    };
+    const selected = (mark: Mark) => !!props.mark && JSON.stringify(props.mark) === JSON.stringify(mark);
+    /** Dynamics and staff texts, placed like the ones drawn with their events. */
+    const texts = () => {
+      const out: { mark: Mark; x: number; y: number; w: number; h: number }[] = [];
+      for (const [key, g] of geometry().events) {
+        const [part, voice, measure, start] = key.split(":").map(Number);
+        const ref = { part, voice, measure, start };
+        const ev = findEvent(props.score, ref);
+        if (!ev || (!ev.dynamic && !ev.text)) continue;
+        const p = props.score.parts[part];
+        const top = props.layout.staffTops(props.layout.systems[g.sys])[part];
+        if (ev.dynamic) out.push({ mark: { type: "dynamic", ref }, x: g.x - 4, y: top + STAFF_H + 19 + (p.tab_only ? TAB_LYRIC_DY : 0), w: 12 + ev.dynamic.length * 10, h: 20 });
+        if (ev.text) {
+          const textY = p.tab_only && p.tuning ? top + (STAFF_H - tabHeight(p.tuning.length)) / 2 - 18 : top - 14;
+          out.push({ mark: { type: "text", ref }, x: g.x - 4, y: textY - 11, w: 8 + ev.text.length * 6.5, h: 15 });
+        }
+      }
+      return out;
+    };
+    return (
+      <g class="mark-hits" classList={{ off: props.inputMode }}>
+        <For each={props.score.parts}>
+          {(p, pi) => (
+            <For each={p.spanners ?? []}>
+              {(sp) => {
+                const mark: Mark = { type: "spanner", part: pi(), spanner: sp };
+                return <g class="mark-line" classList={{ on: selected(mark) }} onMouseDown={pick(mark)}>{renderSpanner(pi(), sp)}</g>;
+              }}
+            </For>
+          )}
+        </For>
+        <For each={texts()}>{(t) => <rect class="mark-box" classList={{ on: selected(t.mark) }} x={t.x} y={t.y} width={t.w} height={t.h} rx={3} onMouseDown={pick(t.mark)} />}</For>
+      </g>
+    );
+  };
+
   /** Wavy line of a trill. */
   const wavy = (x1: number, x2: number, y: number) => {
     let d = `M ${x1} ${y}`;
@@ -694,8 +742,7 @@ export function ScoreView(props: Props) {
                       const { base, dotted } = baseOf(notatedTicks(ev));
                       const sel = () => {
                         const s = props.selection;
-                        const key = m.index * 100000 + ev.start;
-                        if (s && s.part === pi && s.voice === lane.voice) return key >= s.from.m * 100000 + s.from.start && key <= s.to.m * 100000 + s.to.start;
+                        if (s?.lanes.has(`${pi}:${lane.voice}`)) return s.keys.has(`${pi}:${lane.voice}:${m.index}:${ev.start}`);
                         return props.cursor.part === pi && props.cursor.voice === lane.voice && props.cursor.m === m.index && props.cursor.start === ev.start;
                       };
                       const playing = () => props.playing === `${m.index}:${ev.start}`;
@@ -1091,6 +1138,7 @@ export function ScoreView(props: Props) {
         }}
       </For>
       <For each={props.score.parts}>{(p, pi) => <For each={p.spanners ?? []}>{(sp) => renderSpanner(pi(), sp)}</For>}</For>
+      <Show when={!props.printMode && props.onMark}>{markHits()}</Show>
     </svg>
   );
 }

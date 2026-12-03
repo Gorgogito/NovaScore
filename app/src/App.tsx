@@ -64,7 +64,7 @@ export default function App() {
         <main class="canvas">
           <Show when={ed.score() && ed.layout()} fallback={<p class="loading">Cargando…</p>}>
             <div class="page" style={{ width: `${zoom()}%` }}>
-              <ScoreView score={ed.shown()!} layout={ed.layout()!} cursor={ed.cursor()} selection={ed.selection()} playing={playback.playing()} inputMode={ed.inputMode()} onPick={ed.onPick} onChordClick={(c, x, y) => text.openChordEditor(c.measure, c.tick, x, y)} onTabClick={ed.cycleString} fretLine={fret.fretMode() && fret.tuning() ? { part: ed.cursor().part, string: fret.fretString() } : null} />
+              <ScoreView score={ed.shown()!} layout={ed.layout()!} cursor={ed.cursor()} selection={ed.selection()} playing={playback.playing()} inputMode={ed.inputMode()} onPick={ed.onPick} onPickMeasure={ed.selectMeasure} onMark={ed.selectMark} mark={ed.mark()} onChordClick={(c, x, y) => text.openChordEditor(c.measure, c.tick, x, y)} onTabClick={ed.cycleString} fretLine={fret.fretMode() && fret.tuning() ? { part: ed.cursor().part, string: fret.fretString() } : null} />
             </div>
           </Show>
         </main>

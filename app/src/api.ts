@@ -1,5 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
-import type { Jump, Marker, Pitch, Score, SpannerKind, SpPos, Tech, Transpose } from "./types";
+import type { EventRef } from "./selection";
+import type { Jump, Marker, Pitch, Score, Spanner, SpannerKind, SpPos, Tech, Transpose } from "./types";
 
 export interface Entered {
   score: Score;
@@ -89,6 +90,14 @@ export const api = {
   setJump: (measure: number, jump: Jump | null) => invoke<Score>("set_jump", { measure, jump }),
   removeSpanners: (part: number, voice: number, start: SpPos, end: SpPos) =>
     invoke<Score>("remove_spanners", { part, voice, startMeasure: start.measure, startTick: start.tick, endMeasure: end.measure, endTick: end.tick }),
+
+  /** Edits over a selection: one undo step each. */
+  deleteEvents: (events: EventRef[]) => invoke<Score>("delete_events", { events }),
+  transposeEvents: (events: EventRef[], semitones: number) => invoke<Score>("transpose_events", { events, semitones }),
+  toggleArticulationEvents: (events: EventRef[], kind: string) => invoke<Score>("toggle_articulation_events", { events, kind }),
+  setDynamicEvents: (events: EventRef[], dynamic: string) => invoke<Score>("set_dynamic_events", { events, dynamic }),
+  toggleSpanners: (spanners: { part: number; spanner: Spanner }[]) => invoke<Score>("toggle_spanners", { spanners }),
+  removeSpannersSpans: (spans: { part: number; voice: number; from: SpPos; to: SpPos }[]) => invoke<Score>("remove_spanners_spans", { spans }),
 
   addPart: (name: string, clef: "treble" | "bass", program: number, percussion: boolean, transpose?: Transpose, tuning?: number[]) =>
     invoke<Score>("add_part", { name, clef, program, percussion, transpose: transpose ?? null, tuning: tuning ?? null }),

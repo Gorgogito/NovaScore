@@ -19,7 +19,7 @@ export function buildMenus(registry: Registry): Menu[] {
     },
     {
       label: "Editar",
-      items: ["edit.undo", "edit.redo", S, "edit.delete", "edit.selectPrevious", "edit.selectNext", S, "edit.semitoneUp", "edit.semitoneDown", "edit.octaveUp", "edit.octaveDown", { label: "Transponer", items: ["edit.scope.all", "edit.scope.from", S, ...group("edit.transpose.")] }, S, "edit.addMeasures"],
+      items: ["edit.undo", "edit.redo", S, "edit.delete", { label: "Seleccionar", items: ["select.all", "select.measure", S, "edit.selectPrevious", "edit.selectNext", "select.staffUp", "select.staffDown", "select.toStart", "select.toEnd", S, "select.none"] }, S, "edit.semitoneUp", "edit.semitoneDown", "edit.octaveUp", "edit.octaveDown", { label: "Transponer", items: ["edit.scope.all", "edit.scope.from", S, ...group("edit.transpose.")] }, S, "edit.addMeasures"],
     },
     { label: "Ver", items: ["view.zoomIn", "view.zoomOut"] },
     {

@@ -5,6 +5,7 @@ mod pdf;
 mod recovery;
 
 use nova_core::io::{self, PedalEvent, Sound};
+use nova_core::selection::{EventRef, VoiceSpan};
 use nova_core::{Artic, Clef, Document, Dynamic, Jump, Marker, PartUpdate, Pitch, Score, SpPos, Spanner, SpannerKind, Syllabic, TimeSig};
 use serde::Serialize;
 use std::sync::Mutex;
@@ -507,6 +508,59 @@ fn transpose_event(state: State<AppState>, part: usize, voice: usize, measure: u
     Ok(doc.score.clone())
 }
 
+// ---- edits over a selection: each one is a single undo step ----
+
+#[tauri::command]
+fn delete_events(state: State<AppState>, events: Vec<EventRef>) -> Res {
+    let mut doc = lock(&state);
+    doc.edit(|s| s.delete_events(&events)).map_err(|e| e.to_string())?;
+    Ok(doc.score.clone())
+}
+
+#[tauri::command]
+fn transpose_events(state: State<AppState>, events: Vec<EventRef>, semitones: i32) -> Res {
+    let mut doc = lock(&state);
+    doc.edit(|s| s.transpose_events(&events, semitones)).map_err(|e| e.to_string())?;
+    Ok(doc.score.clone())
+}
+
+#[tauri::command]
+fn toggle_articulation_events(state: State<AppState>, events: Vec<EventRef>, kind: String) -> Res {
+    let a = Artic::from_name(&kind).ok_or("unknown articulation")?;
+    let mut doc = lock(&state);
+    doc.edit(|s| s.toggle_articulation_events(&events, a).map(|_| ())).map_err(|e| e.to_string())?;
+    Ok(doc.score.clone())
+}
+
+#[tauri::command]
+fn set_dynamic_events(state: State<AppState>, events: Vec<EventRef>, dynamic: String) -> Res {
+    let d = Dynamic::from_name(&dynamic).ok_or("unknown dynamic")?;
+    let mut doc = lock(&state);
+    doc.edit(|s| s.set_dynamic_events(&events, Some(d))).map_err(|e| e.to_string())?;
+    Ok(doc.score.clone())
+}
+
+#[derive(serde::Deserialize)]
+struct PartSpanner {
+    part: usize,
+    spanner: Spanner,
+}
+
+#[tauri::command]
+fn toggle_spanners(state: State<AppState>, spanners: Vec<PartSpanner>) -> Res {
+    let list: Vec<(usize, Spanner)> = spanners.into_iter().map(|s| (s.part, s.spanner)).collect();
+    let mut doc = lock(&state);
+    doc.edit(|s| s.toggle_spanners(&list).map(|_| ())).map_err(|e| e.to_string())?;
+    Ok(doc.score.clone())
+}
+
+#[tauri::command]
+fn remove_spanners_spans(state: State<AppState>, spans: Vec<VoiceSpan>) -> Res {
+    let mut doc = lock(&state);
+    doc.edit(|s| s.remove_spanners_spans(&spans).map(|_| ())).map_err(|e| e.to_string())?;
+    Ok(doc.score.clone())
+}
+
 #[tauri::command]
 fn add_measures(state: State<AppState>, count: usize) -> Res {
     let mut doc = lock(&state);
@@ -804,7 +858,7 @@ pub fn run() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
-            get_score, toggle_repeat, toggle_marker, set_jump, set_dynamic, set_text, set_lyric, set_lyric_extend, set_string, toggle_articulation, toggle_spanner, remove_spanners, add_part, remove_part, update_part, new_score, enter_note, add_pitch, toggle_tie, get_sounds, export_pdf, export_mscz, startup_export, startup_export_part, quit, export_midi, export_musicxml, import_musicxml, import_midi, import_mscz, import_audio, omr_startup, omr_status, set_omr_path, import_omr, cancel_omr, piano_model_status, download_piano_model, cancel_piano_download, delete_piano_model, enter_rest, make_tuplet, clear_tuplet, delete_event, transpose_event, add_measures,
+            get_score, toggle_repeat, toggle_marker, set_jump, set_dynamic, set_text, set_lyric, set_lyric_extend, set_string, toggle_articulation, toggle_spanner, remove_spanners, add_part, remove_part, update_part, new_score, enter_note, add_pitch, toggle_tie, get_sounds, export_pdf, export_mscz, startup_export, startup_export_part, quit, export_midi, export_musicxml, import_musicxml, import_midi, import_mscz, import_audio, omr_startup, omr_status, set_omr_path, import_omr, cancel_omr, piano_model_status, download_piano_model, cancel_piano_download, delete_piano_model, enter_rest, make_tuplet, clear_tuplet, delete_event, transpose_event, add_measures, delete_events, transpose_events, toggle_articulation_events, set_dynamic_events, toggle_spanners, remove_spanners_spans,
             set_tech, set_time, set_fifths, set_key, transpose_range, set_tempo, detect_chords, set_chord, add_accompaniment, continue_phrase, harmonize, review_score, clear_chords, undo, redo, save_score, load_score, autosave, recovery_info, recover_score, discard_recovery
         ])
         .run(tauri::generate_context!())

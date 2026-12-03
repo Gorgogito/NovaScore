@@ -96,14 +96,6 @@ export interface Spanner {
   endings?: number;
 }
 
-/** A range of events of one voice, from `from` to `to` (inclusive). */
-export interface Selection {
-  part: number;
-  voice: number;
-  from: { m: number; start: number };
-  to: { m: number; start: number };
-}
-
 export interface Part {
   name: string;
   clef: "treble" | "bass";

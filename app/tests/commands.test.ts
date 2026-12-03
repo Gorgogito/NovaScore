@@ -40,4 +40,5 @@ test("shortcut text", () => {
   assert.equal(displayShortcut("Shift+ArrowLeft"), "Mayús+←");
   assert.equal(displayShortcut("Ctrl+Shift+Z"), "Ctrl+Mayús+Z");
   assert.equal(displayShortcut("Space"), "Espacio");
+  assert.equal(displayShortcut("Shift+End"), "Mayús+Fin");
 });

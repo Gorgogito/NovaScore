@@ -25,7 +25,7 @@ Leyenda: ✅ está · 🟡 parcial · ❌ falta
 |---|---|---|
 | Entrada por teclado y ratón, acordes, 4 voces | ✅ | |
 | Deshacer / rehacer | ✅ | Por instantáneas |
-| Selección | 🟡 | Solo un rango de una parte y una voz; no varias partes, compases completos ni selección por tipo |
+| Selección | 🟡 | Rangos de varias partes y voces, compases, todo, notas sueltas (Ctrl+clic) y marcas para borrarlas; falta «seleccionar similares», el filtro por voz o tipo y marcar un rectángulo con el ratón |
 | Copiar / cortar / pegar, repetir selección (R) | ❌ | |
 | Insertar y borrar compases | ❌ | Solo «+ 4 compases» al final |
 | Duraciones | 🟡 | De redonda a semicorchea; sin fusa, semifusa ni breve en la interfaz; un solo puntillo |
@@ -154,7 +154,7 @@ Audio a partitura local, detección de acordes, y asistente (acompañamiento, ar
 
 ## 2. Plan
 
-**Avance de la fase 0:** puntos 1 y 2 hechos (el 2, el 2026-12-03: registro de órdenes, barra de menús y `App.tsx` repartido en módulos); pendientes los puntos 3 a 6.
+**Avance de la fase 0:** puntos 1, 2 y 3 hechos (2026-12-03: registro de órdenes, barra de menús y `App.tsx` repartido en módulos; selección general); pendientes los puntos 4 a 6.
 
 Tamaño relativo: **S** pequeño · **M** medio · **L** grande · **XL** muy grande. No son fechas.
 
