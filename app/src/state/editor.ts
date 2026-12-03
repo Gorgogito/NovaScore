@@ -7,7 +7,7 @@ import { INSTRUMENTS } from "../instruments";
 import { keyAlter, layoutScore } from "../layout";
 import { existingRefs, eventsOf, findEvent, firstOfParts, lanesOf, mainLanes, makeSelection, Mark, rangeRefs, refKey, Selection, sortRefs, toRef, type EventRef } from "../selection";
 import { playableStrings, tabPositions } from "../tab";
-import { ArticKind, Cursor, displayScore, Jump, Marker, measureLen, ottavaShiftAt, partKeyAt, Pitch, pitchMidi, Score, soundingPitch, SpannerKind, voiceEvents, keyAt } from "../types";
+import { ArticKind, Cursor, displayScore, Jump, Marker, measureLen, measureNumber, ottavaShiftAt, partKeyAt, Pitch, pitchMidi, Score, soundingPitch, SpannerKind, voiceEvents, keyAt } from "../types";
 
 export function createEditor() {
   const [score, setScore] = createSignal<Score | null>(null);
@@ -487,7 +487,7 @@ export function createEditor() {
     const from = transposeScope() === "all" ? 0 : cursor().m;
     if (await run(api.transposeRange(from, last, semi))) {
       const f = keyAt(score()!, last);
-      setStatus(`Transpuesto ${semi > 0 ? "+" : ""}${semi} semitono${Math.abs(semi) > 1 ? "s" : ""} ${from === 0 ? "en toda la pieza" : `desde el compás ${from + 1}`}: armadura y cifrado incluidos (tonalidad final ${KEY_NAMES[f + 7] ?? f}). Ctrl+Z lo deshace.`);
+      setStatus(`Transpuesto ${semi > 0 ? "+" : ""}${semi} semitono${Math.abs(semi) > 1 ? "s" : ""} ${from === 0 ? "en toda la pieza" : `desde el compás ${measureNumber(score()!, from) ?? 0}`}: armadura y cifrado incluidos (tonalidad final ${KEY_NAMES[f + 7] ?? f}). Ctrl+Z lo deshace.`);
     }
   };
 

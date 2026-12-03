@@ -334,8 +334,14 @@ pub fn export_midi(score: &Score) -> Vec<u8> {
     t0.extend([0xff, 0x51, 0x03, (us >> 16) as u8, (us >> 8) as u8, us as u8]);
     let n_measures = score.parts.iter().map(|p| p.measures.len()).max().unwrap_or(0);
     let measure_starts = score.measure_starts(n_measures);
-    let mut sigs: Vec<(u32, TimeSig)> = vec![(0, score.time)];
-    sigs.extend(score.time_changes.iter().filter(|c| c.measure < n_measures).map(|c| (measure_starts[c.measure], c.time)));
+    // one signature where the real length of the measures changes (pick-up and irregular bars get their own)
+    let mut sigs: Vec<(u32, TimeSig)> = vec![(0, score.actual_time_at(0))];
+    for (m, &start) in measure_starts.iter().enumerate().skip(1) {
+        let ts = score.actual_time_at(m);
+        if ts != sigs[sigs.len() - 1].1 {
+            sigs.push((start, ts));
+        }
+    }
     // time and key signatures share the conductor track, in tick order (time first when both start together)
     let mut metas: Vec<(u32, Vec<u8>)> = sigs.into_iter().map(|(tick, ts)| (tick, vec![0xff, 0x58, 0x04, ts.num as u8, ts.den.max(1).ilog2() as u8, 24, 8])).collect();
     let mut keys: Vec<(u32, i8)> = vec![(0, score.fifths)];
@@ -604,8 +610,12 @@ pub fn export_musicxml(score: &Score) -> String {
     for (pi, part) in score.parts.iter().enumerate() {
         let _ = writeln!(x, "  <part id=\"P{}\">", pi + 1);
         for (mi, m) in part.measures.iter().enumerate() {
-            let _ = writeln!(x, "    <measure number=\"{}\">", mi + 1);
             let mlen = score.measure_len(mi);
+            // the pick-up bar is number 0 and does not count
+            let number = if score.has_pickup() { mi } else { mi + 1 };
+            let nominal = score.time_at(mi).measure_ticks();
+            let implicit = if mlen < nominal { " implicit=\"yes\"" } else { "" };
+            let _ = writeln!(x, "    <measure number=\"{number}\"{implicit}>");
             if mi > 0 {
                 if score.part_key_at(pi, mi) != score.part_key_at(pi, mi - 1) {
                     let cf = score.part_key_at(pi, mi);
@@ -838,10 +848,13 @@ pub fn export_musicxml(score: &Score) -> String {
                 }
             }
             let closing = voltas.iter().find(|v| v.1 == mi);
-            if m.end_repeat > 0 || closing.is_some() {
+            let special = score.barline_at(mi);
+            if m.end_repeat > 0 || closing.is_some() || special.is_some() {
                 let mut b = String::from("      <barline location=\"right\">");
                 if m.end_repeat > 0 {
                     b.push_str("<bar-style>light-heavy</bar-style>");
+                } else if let Some(k) = special {
+                    let _ = write!(b, "<bar-style>{}</bar-style>", k.xml_style());
                 }
                 if let Some(v) = closing {
                     let _ = write!(b, "<ending number=\"{}\" type=\"{}\"/>", numbers(v.2), if m.end_repeat > 0 { "stop" } else { "discontinue" });
@@ -878,6 +891,25 @@ fn text_of(n: roxmltree::Node, tag: &str) -> Option<String> {
 
 fn num_of(n: roxmltree::Node, tag: &str) -> Option<i64> {
     text_of(n, tag).and_then(|t| t.parse::<f64>().ok()).map(|f| f.round() as i64)
+}
+
+/// Furthest tick the notes of a `<measure>` reach (`divisions` is the value in force when it starts).
+fn measure_reach(meas: roxmltree::Node, mut divisions: f64) -> i64 {
+    let (mut pos, mut max) = (0i64, 0i64);
+    for el in meas.children().filter(|n| n.is_element()) {
+        if let Some(d) = num_of(el, "divisions") {
+            divisions = d.max(1) as f64;
+        }
+        let dur = (num_of(el, "duration").unwrap_or(0) as f64 * PPQ as f64 / divisions).round() as i64;
+        match el.tag_name().name() {
+            "note" if !el.children().any(|c| c.has_tag_name("chord") || c.has_tag_name("grace")) => pos += dur,
+            "forward" => pos += dur,
+            "backup" => pos -= dur,
+            _ => {}
+        }
+        max = max.max(pos);
+    }
+    max
 }
 
 fn child_named<'a>(n: roxmltree::Node<'a, 'a>, tag: &str) -> Option<roxmltree::Node<'a, 'a>> {
@@ -1129,6 +1161,10 @@ pub fn import_musicxml(text: &str) -> Result<ImportReport, String> {
     let mut nav_marks: Vec<(usize, Marker)> = Vec::new();
     let mut nav_jumps: Vec<(usize, bool, String)> = Vec::new();
     let mut max_measures = 0usize;
+    // How far the content of each measure reaches in any part, the measures marked as incomplete and special barlines.
+    let mut reach: std::collections::HashMap<usize, i64> = Default::default();
+    let mut implicit: std::collections::HashSet<usize> = Default::default();
+    let mut barline_map: std::collections::BTreeMap<usize, Barline> = Default::default();
     // Cifrado (`<harmony>`) de la primera parte que lo trae: (compás, tick) → acorde.
     let mut harmony_chords: Vec<ChordMark> = Vec::new();
     let mut harmony_part: Option<String> = None;
@@ -1171,6 +1207,11 @@ pub fn import_musicxml(text: &str) -> Result<ImportReport, String> {
         for (mi, meas) in part.children().filter(|n| n.has_tag_name("measure")).enumerate() {
             mcount = mi + 1;
             let mut pos: i64 = 0;
+            if meas.attribute("implicit") == Some("yes") {
+                implicit.insert(mi);
+            }
+            let r = reach.entry(mi).or_insert(0);
+            *r = (*r).max(measure_reach(meas, divisions));
             // Open tuplet groups per (staff, voice): (actual, normal, start, count, explicit markup).
             let mut groups: std::collections::HashMap<(usize, usize), (u8, u8, i64, u32, bool)> = Default::default();
             let mut last_note: Option<(usize, usize, usize, i64)> = None; // (staff idx, voice idx, event idx, start) for chords
@@ -1382,6 +1423,11 @@ pub fn import_musicxml(text: &str) -> Result<ImportReport, String> {
                         }
                     }
                     "barline" => {
+                        if el.attribute("location") != Some("left") && child_named(el, "repeat").is_none() {
+                            if let Some(k) = text_of(el, "bar-style").as_deref().and_then(Barline::from_xml_style) {
+                                barline_map.entry(mi).or_insert(k);
+                            }
+                        }
                         if let Some(rep) = child_named(el, "repeat") {
                             match rep.attribute("direction") {
                                 Some("forward") => part_repeats.push((mi, true, 0)),
@@ -1704,6 +1750,18 @@ pub fn import_musicxml(text: &str) -> Result<ImportReport, String> {
     if harmony_skipped > 0 {
         warnings.push(format!("{harmony_skipped} acordes con una calidad no reconocida (suspendidos, aumentados…) no se importaron."));
     }
+    // A measure that goes past its signature keeps its length; a shorter one only when it says so, when it is the first
+    // (a pick-up bar), or when MuseScore wrote the file: it always fills its measures, but does not mark every short one.
+    let filled = root.descendants().any(|n| n.has_tag_name("software") && n.text().map_or(false, |t| t.contains("MuseScore")));
+    for m in 0..max_measures {
+        let (nominal, got) = (score.time_at(m).measure_ticks() as i64, reach.get(&m).copied().unwrap_or(0));
+        let short = got > 0 && got < nominal && (m == 0 || filled || implicit.contains(&m));
+        if (short || got > nominal) && got % MIN_TICKS as i64 == 0 && got <= crate::measures::MAX_MEASURE_TICKS as i64 {
+            score.measure_lengths.push(MeasureLength { measure: m, ticks: got as u32 });
+        }
+    }
+    // the final barline of the last measure is the usual one
+    score.barlines = barline_map.into_iter().filter(|&(m, k)| m < max_measures && !(k == Barline::Final && m + 1 == max_measures)).map(|(measure, kind)| BarlineMark { measure, kind }).collect();
     let lens: Vec<u32> = (0..max_measures).map(|i| score.measure_len(i)).collect();
     // "al Fine" or "al Coda" comes from the words of the jump, else from the markers the score has.
     nav_marks.sort_by_key(|&(m, k)| (m, k as u8));

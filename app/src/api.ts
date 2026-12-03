@@ -1,6 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
 import type { EventRef } from "./selection";
-import type { Jump, Marker, Pitch, Score, Spanner, SpannerKind, SpPos, Tech, Transpose } from "./types";
+import type { BarlineKind, Jump, Marker, Pitch, Score, Spanner, SpannerKind, SpPos, Tech, Transpose } from "./types";
 
 export interface Entered {
   score: Score;
@@ -106,6 +106,8 @@ export const api = {
 
   addMeasures: (count: number) => invoke<Score>("add_measures", { count }),
   setTime: (measure: number, num: number, den: number) => invoke<Score>("set_time", { measure, num, den }),
+  setMeasureLen: (measure: number, ticks: number | null) => invoke<Score>("set_measure_len", { measure, ticks }),
+  setBarline: (measure: number, kind: BarlineKind | null) => invoke<Score>("set_barline", { measure, kind }),
   setFifths: (fifths: number) => invoke<Score>("set_fifths", { fifths }),
   /** Tonalidad desde el compás `measure` (0-based) hasta el siguiente cambio; en el 0 es la inicial. */
   /** Transpone de `from` a `to` (compases 0-based, incluidos) con armadura y cifrado. */

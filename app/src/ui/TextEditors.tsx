@@ -2,7 +2,7 @@
 import { Show } from "solid-js";
 import type { TextEntry } from "../state/textEntry";
 
-export function TextEditors(props: { text: TextEntry }) {
+export function TextEditors(props: { text: TextEntry; numberOf: (measure: number) => number }) {
   const text = props.text;
   return (
     <>
@@ -57,7 +57,7 @@ export function TextEditors(props: { text: TextEntry }) {
       <Show when={text.chordEdit()}>
         {(ed) => (
           <div class="chord-editor" style={{ position: "fixed", left: `${Math.max(8, Math.min(ed().x - 20, window.innerWidth - 300))}px`, top: `${Math.max(8, ed().y + 14)}px`, "z-index": 50, background: "var(--panel, #fff)", border: "1px solid var(--ink-dim, #888)", "border-radius": "6px", padding: "8px", "box-shadow": "0 2px 10px rgba(0,0,0,.3)", display: "flex", gap: "6px", "align-items": "center" }}>
-            <span>Compás {ed().measure + 1}, tiempo {ed().tick / 480 + 1}:</span>
+            <span>Compás {props.numberOf(ed().measure)}, tiempo {ed().tick / 480 + 1}:</span>
             <input
               ref={(el) => setTimeout(() => { el.focus(); el.select(); })}
               value={ed().text}

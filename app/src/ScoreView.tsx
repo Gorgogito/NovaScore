@@ -1,9 +1,9 @@
-import { createMemo, For, Show } from "solid-js";
+import { createMemo, For, Show, Match, Switch } from "solid-js";
 import { DRUM_X } from "./drum";
 import { ACC_GLYPH, ARTIC_GLYPH, dynamicText, FLAT_POS, ORNAMENT_GLYPH, SHARP_POS } from "./glyphs";
 import { baseOf, bottomLineIndex, cancelledSigns, LayoutResult, LBeam, LEvent, LLane, LMeasure, LSystem, LYRIC_CHAR_W, LYRIC_LINE, SP, TAB_LYRIC_DY, TAB_SP, tabHeight, staffIdx, STAFF_H } from "./layout";
 import { tabPositions } from "./tab";
-import { chordName, ChordMark, Cursor, EventData, JUMP_TEXT, keyAt, lyricCovers, measureLen, notatedTicks, partKeyAt, Pitch, PPQ, pitchMidi, Score, Spanner, SpPos, voiceEvents } from "./types";
+import { chordName, ChordMark, Cursor, EventData, JUMP_TEXT, keyAt, lyricCovers, measureLen, measureNumber, notatedTicks, partKeyAt, Pitch, PPQ, pitchMidi, Score, Spanner, SpPos, voiceEvents } from "./types";
 import { findEvent, Mark, Selection } from "./selection";
 
 const g = (cp: number) => String.fromCodePoint(cp);
@@ -876,6 +876,22 @@ export function ScoreView(props: Props) {
     return out;
   };
 
+  /** Line (or lines) closing measure `m` at `x`; a repeat sign takes the place of a special barline. */
+  const barline = (x: number, y: number, h: number, m: number) => {
+    const line = (at: number, width = 1, dash?: string) => <line x1={at} x2={at} y1={y} y2={y + h} stroke="var(--ink)" stroke-width={width} stroke-dasharray={dash} />;
+    const kind = () => (props.score.parts[0].measures[m]?.end_repeat ? undefined : props.score.barlines?.find((b) => b.measure === m)?.kind);
+    return (
+      <g data-barline={kind() ?? "single"}>
+        <Switch fallback={line(x)}>
+          <Match when={kind() === "double"}>{line(x - 4)}{line(x)}</Match>
+          <Match when={kind() === "final"}>{line(x - 5)}{line(x - 0.5, 3.5)}</Match>
+          <Match when={kind() === "dashed"}>{line(x, 1, "5 4")}</Match>
+          <Match when={kind() === "dotted"}>{line(x, 1.6, "1.5 3.5")}</Match>
+        </Switch>
+      </g>
+    );
+  };
+
   /** Tablature staff under a part with a tuning: one line per string, fret numbers on the lines. */
   const tabStaff = (pi: number, top: number, sys: LSystem) => {
     const part = props.score.parts[pi];
@@ -893,7 +909,7 @@ export function ScoreView(props: Props) {
         </For>
         <line x1={x1} x2={x1} y1={ty} y2={ty + tabHeight(n)} stroke="var(--ink)" stroke-width={1.4} />
         <For each={sys.measures}>
-          {(m) => <line x1={m.x + m.width} x2={m.x + m.width} y1={ty} y2={ty + tabHeight(n)} stroke="var(--ink)" stroke-width={1} />}
+          {(m) => barline(m.x + m.width, ty, tabHeight(n), m.index)}
         </For>
         <text x={x1 + 8} y={ty + tabHeight(n) / 2 - 4} font-family="serif" font-weight="bold" font-size="12" fill="var(--ink)">T</text>
         <text x={x1 + 8} y={ty + tabHeight(n) / 2 + 8} font-family="serif" font-weight="bold" font-size="12" fill="var(--ink)">A</text>
@@ -1081,8 +1097,8 @@ export function ScoreView(props: Props) {
                                   </g>
                                 );
                               })()}
-                              <line x1={m.x + m.width} x2={m.x + m.width} y1={top} y2={top + STAFF_H} stroke="var(--ink)" stroke-width={1} />
-                              <Show when={m === last && m.index === props.score.parts[0].measures.length - 1}>
+                              {barline(m.x + m.width, top, STAFF_H, m.index)}
+                              <Show when={m === last && m.index === props.score.parts[0].measures.length - 1 && !props.score.barlines?.some((b) => b.measure === m.index)}>
                                 <line x1={m.x + m.width + 4} x2={m.x + m.width + 4} y1={top} y2={top + STAFF_H} stroke="var(--ink)" stroke-width={3.5} />
                               </Show>
                             </g>
@@ -1114,7 +1130,7 @@ export function ScoreView(props: Props) {
               </For>
               <For each={sys.measures}>
                 {(m) => (
-                  <text x={m.x + m.headerW + 4} y={tops[0] - 22} font-size="10" fill="var(--ink-dim)" font-family="system-ui">{m.index + 1}</text>
+                  <text x={m.x + m.headerW + 4} y={tops[0] - 22} font-size="10" fill="var(--ink-dim)" font-family="system-ui">{measureNumber(props.score, m.index)}</text>
                 )}
               </For>
             </g>

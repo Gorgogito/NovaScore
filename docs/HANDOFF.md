@@ -279,7 +279,19 @@ Pedido por el usuario antes del punto 4: menús ordenados y paletas laterales, p
 - Sin probar: a mano con ratón y teclado reales, ventanas estrechas. El guion antiguo de 53 comprobaciones de menús quedó obsoleto y no se adaptó.
 - No se copió lo que no existe aquí: pestañas Inicio/Publicar, Propiedades, Diseño, menús Formato y Complementos, bucle y metrónomo.
 
-### Requisitos de hardware orientativos
+### Paridad con MuseScore, fase 0 (4a): duración por compás y barras (2026-12-03)
+
+El punto 4 va por bloques: **4a** duración y barra por compás (hecho), 4b cambios de tempo, 4c cambios de clave, 4d instrumentos con varios pentagramas (idea: cada pentagrama sigue siendo una `Part`, marcada como continuación de la anterior).
+
+- Modelo (`nova-core/src/measures.rs`): `Score.measure_lengths` y `Score.barlines` (doble, final, discontinua, punteada), listas dispersas con `serde(default)`. `measure_len` / `measureLen` las respetan; `set_measure_len` conserva lo que cabe. El número de compás sale de `measureNumber` (la anacrusa no cuenta).
+- Formatos: `.mscz` (`len`, `<irregular>`, `<BarLine>`), MusicXML (`implicit`, `bar-style`), MIDI (indicación de compás real). La anacrusa ya no se rellena con silencios al importar.
+- MusicXML: un compás más largo que su indicación conserva su duración (antes se perdían notas). Uno más corto, solo si está marcado `implicit`, es el primero o el archivo lo escribió MuseScore.
+- Interfaz: Añadir ▸ Barras de compás / Propiedades del compás…, y sus paletas. Ejemplo: `samples/anacrusa.musicxml`.
+- Comprobado: 186 pruebas del núcleo, 13 de `src-tauri`, 6 de `nova-audio`, 9 del frontend; ida y vuelta con MuseScore del ejemplo (notas, ligadura, duraciones y barras idénticas, también tras volver a guardar el `.mscz` en MuseScore); PDF revisado; por CDP 17 de 4a, 43 de interfaz, 26 de selección, 29 de fase 0 y 159 estados de teclado y ratón.
+- Las demás muestras vuelven igual salvo `septillos` (1 tick de redondeo, ya ocurría en el commit anterior) y `cambios_tonalidad`, donde MuseScore exporta la barra doble que pone solo antes del cambio.
+- Límites: el diálogo de nueva partitura no ofrece anacrusa; un compás irregular vacío muestra varios silencios; la importación de audio y MIDI no crea anacrusas; no hay barra invisible ni barras por pentagrama.
+
+
 Basic Pitch: CPU, ~1–2 GB RAM. Demucs/MT3/piano de alta precisión: GPU NVIDIA con ≥6–8 GB VRAM recomendable. Audiveris: Java 17+, ~2 GB RAM.
 
 ## 8. Contenido del traspaso

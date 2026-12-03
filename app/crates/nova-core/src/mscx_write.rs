@@ -699,7 +699,16 @@ pub fn export_mscx(score: &Score) -> String {
         for mi in 0..n_measures {
             let Some(m) = part.measures.get(mi) else { break };
             let mlen = score.measure_len(mi);
-            x.push_str("      <Measure>\n");
+            let nominal = score.time_at(mi).measure_ticks();
+            if mlen == nominal {
+                x.push_str("      <Measure>\n");
+            } else {
+                let _ = writeln!(x, "      <Measure len=\"{}\">", frac(mlen as i64));
+                // a pick-up bar does not count in the numbering
+                if mi == 0 && mlen < nominal && !m.extras.iter().any(|e| e.contains("<irregular>")) {
+                    x.push_str("        <irregular>1</irregular>\n");
+                }
+            }
             if m.start_repeat {
                 x.push_str("        <startRepeat/>\n");
             }
@@ -790,6 +799,9 @@ pub fn export_mscx(score: &Score) -> String {
                 let next_first = part.measures.get(mi + 1).and_then(|n| n.voice(v)).and_then(|e| e.first());
                 let (marks, tail) = compute_marks(score, part, v, mi, evs);
                 write_voice(&mut x, evs, v, mlen, prev_last, next_first, "          ", &marks, &tail);
+                if let Some(k) = score.barline_at(mi).filter(|_| v == 0) {
+                    let _ = writeln!(x, "          <BarLine>\n            <subtype>{}</subtype>\n            </BarLine>", k.mscx_subtype());
+                }
                 x.push_str("          </voice>\n");
             }
             x.push_str("        </Measure>\n");

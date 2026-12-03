@@ -1,5 +1,5 @@
 import { drumPos } from "./drum";
-import { EventData, measureLen, notatedTicks, partKeyAt, PartKey, Pitch, pitchMidi, Score, timeAt, TimeSig, Transpose, voiceCount, voiceEvents } from "./types";
+import { EventData, measureLen, PPQ, notatedTicks, partKeyAt, PartKey, Pitch, pitchMidi, Score, timeAt, TimeSig, Transpose, voiceCount, voiceEvents } from "./types";
 
 export const SP = 10; // staff space in px
 export const STAFF_H = SP * 4;
@@ -202,6 +202,8 @@ export function layoutScore(score: Score, pageWidth = PAGE_W, opts: LayoutOption
 
     score.parts.forEach((p, pi) => {
       const meas = p.measures[m];
+      // in a pick-up bar the beats count from its end
+      const beatOffset = m === 0 ? Math.max(0, (score.time.num * PPQ * 4) / score.time.den - mlen) : 0;
       const bottom = bottomLineIndex(p.clef);
       const nv = meas ? voiceCount(meas) : 1;
       const multi = nv > 1;
@@ -264,7 +266,7 @@ export function layoutScore(score: Score, pageWidth = PAGE_W, opts: LayoutOption
         evs.forEach((le, k) => {
           const eligible = le.ev.kind === "note" && baseOf(notatedTicks(le.ev)).base <= 240;
           if (!eligible) return close(k - 1);
-          const same = startIdx >= 0 && Math.floor(evs[startIdx].ev.start / span) === Math.floor(le.ev.start / span);
+          const same = startIdx >= 0 && Math.floor((evs[startIdx].ev.start + beatOffset) / span) === Math.floor((le.ev.start + beatOffset) / span);
           const contiguous = startIdx >= 0 && evs[k - 1].ev.start + evs[k - 1].ev.ticks === le.ev.start;
           if (startIdx >= 0 && !(same && contiguous)) close(k - 1);
           if (startIdx < 0) startIdx = k;
@@ -306,6 +308,8 @@ export function layoutScore(score: Score, pageWidth = PAGE_W, opts: LayoutOption
       return [me.events, ...(me.voices ?? [])].every((evs) => evs.every((e) => e.kind === "rest" && !e.text && !e.dynamic && !e.lyrics?.length && !e.articulations?.length));
     }) &&
     !(score.chords ?? []).some((c) => c.measure === m) &&
+    !(score.measure_lengths ?? []).some((c) => c.measure === m) &&
+    !(score.barlines ?? []).some((c) => c.measure === m || c.measure === m - 1) &&
     !score.parts.some((p) => (p.spanners ?? []).some((sp) => sp.start.measure <= m && m <= sp.end.measure));
   const REST_BLOCK_W = 90;
   const blocks: Prepared[] = [];

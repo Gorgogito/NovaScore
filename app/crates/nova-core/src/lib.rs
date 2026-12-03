@@ -4,6 +4,8 @@
 pub mod beats;
 pub mod assist;
 pub mod chords;
+pub mod measures;
+pub use measures::{Barline, BarlineMark, MeasureLength};
 pub mod io;
 pub mod mscx;
 pub mod mscx_write;
@@ -711,6 +713,12 @@ pub struct Score {
     /// Later changes, sorted by measure and never equal to the signature in force before them.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub time_changes: Vec<TimeChange>,
+    /// Measures whose length differs from their time signature (pick-up and irregular bars), sorted by measure.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub measure_lengths: Vec<MeasureLength>,
+    /// Special barlines (double, final, dashed, dotted), sorted by measure.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub barlines: Vec<BarlineMark>,
     /// Initial key signature as number of sharps (positive) or flats (negative).
     pub fifths: i8,
     /// Later key changes (concert key), sorted by measure and never equal to the key in force before them.
@@ -870,6 +878,8 @@ impl Score {
             fifths,
             key_changes: Vec::new(),
             tempo: 100,
+            measure_lengths: Vec::new(),
+            barlines: Vec::new(),
             ms_style: None,
             chords: Vec::new(),
             parts: vec![Part::new("Piano", Clef::Treble, 0, (0..measures).map(|_| Measure::empty(len)).collect())],
@@ -1467,6 +1477,12 @@ impl Score {
             self.key_changes.push(KeyChange { measure: c.measure + n0, fifths: c.fifths });
         }
         self.key_changes.sort_by_key(|c| c.measure);
+        for c in &other.measure_lengths {
+            self.measure_lengths.push(MeasureLength { measure: c.measure + n0, ticks: c.ticks });
+        }
+        for b in &other.barlines {
+            self.barlines.push(BarlineMark { measure: b.measure + n0, kind: b.kind });
+        }
         let mut curk = self.fifths;
         self.key_changes.retain(|c| {
             let keep = c.fifths != curk;
@@ -1933,7 +1949,7 @@ impl Score {
 
     /// Length in ticks of measure `m`.
     pub fn measure_len(&self, m: usize) -> u32 {
-        self.time_at(m).measure_ticks()
+        self.measure_lengths.iter().find(|c| c.measure == m).map_or_else(|| self.time_at(m).measure_ticks(), |c| c.ticks)
     }
 
     /// Absolute start tick of each of the first `n` measures.
@@ -1984,10 +2000,16 @@ impl Score {
             keep
         });
         let end = self.time_changes.iter().find(|c| c.measure > m).map_or(usize::MAX, |c| c.measure);
-        let len = time.measure_ticks();
+        // a length of its own that now matches the signature is no longer one
+        let mut own = std::mem::take(&mut self.measure_lengths);
+        own.retain(|c| c.ticks != self.time_at(c.measure).measure_ticks());
+        self.measure_lengths = own;
+        let last = end.min(self.parts.iter().map(|p| p.measures.len()).max().unwrap_or(0));
+        let new_lens: Vec<u32> = (0..last).map(|i| self.measure_len(i)).collect();
         for p in &mut self.parts {
             let stop = end.min(p.measures.len());
             for i in m..stop {
+                let len = new_lens[i];
                 let me = &mut p.measures[i];
                 let total: u32 = me.events.iter().map(|e| e.ticks).sum();
                 let voices_ok = me.voices.iter().all(|v| v.is_empty() || v.iter().map(|e| e.ticks).sum::<u32>() == len);

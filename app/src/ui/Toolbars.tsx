@@ -3,7 +3,7 @@ import { For, Show } from "solid-js";
 import { api } from "../api";
 import type { AppContext } from "../appCommands";
 import type { Registry } from "../commands";
-import { PPQ, timeAt } from "../types";
+import { measureLen, measureNumber, PPQ, timeAt } from "../types";
 import { createCommandControls } from "./CommandControls";
 
 export function Toolbars(props: { registry: Registry; ctx: AppContext }) {
@@ -16,7 +16,10 @@ export function Toolbars(props: { registry: Registry; ctx: AppContext }) {
     const s = score();
     if (!s) return "";
     const c = ed.cursor();
-    return `${c.m + 1}.${Math.floor(c.start / ((PPQ * 4) / timeAt(s, c.m).den)) + 1}`;
+    const beat = (PPQ * 4) / timeAt(s, c.m).den;
+    // a pick-up bar is measure 0 and its beats are the last ones of a whole measure
+    const offset = measureNumber(s, c.m) === null ? Math.max(0, timeAt(s, 0).num * beat - measureLen(s, 0)) : 0;
+    return `${measureNumber(s, c.m) ?? 0}.${Math.floor((c.start + offset) / beat) + 1}`;
   };
 
   return (

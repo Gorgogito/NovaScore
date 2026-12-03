@@ -1,6 +1,7 @@
 /** Composition root: creates the state modules, the command registry and the layout. */
 import { createSignal, onCleanup, onMount, Show } from "solid-js";
 import { api } from "./api";
+import { measureNumber } from "./types";
 import { AppContext, createAppCommands, Help, Panel } from "./appCommands";
 import { buildMenus } from "./menus";
 import { createCommandControls } from "./ui/CommandControls";
@@ -14,6 +15,7 @@ import { createTextEntry } from "./state/textEntry";
 import { Dialogs } from "./ui/Dialogs";
 import { MenuBar } from "./ui/MenuBar";
 import { HelpDialog } from "./ui/HelpDialog";
+import { MeasureDialog } from "./ui/MeasureDialog";
 import { LeftPanel } from "./ui/LeftPanel";
 import { TextEditors } from "./ui/TextEditors";
 import { Toolbars } from "./ui/Toolbars";
@@ -29,13 +31,18 @@ export default function App() {
   const [zoom, setZoom] = createSignal(100);
   const [panel, setPanel] = createSignal<Panel | null>("palettes");
   const [help, setHelp] = createSignal<Help | null>(null);
-  const ctx: AppContext = { ed, files, assistant, fret, text, playback, zoom, setZoom, panel, setPanel, help, setHelp };
+  const [measureDialog, setMeasureDialog] = createSignal(false);
+  const ctx: AppContext = { ed, files, assistant, fret, text, playback, zoom, setZoom, panel, setPanel, help, setHelp, measureDialog, setMeasureDialog };
   const registry = createAppCommands(ctx);
   const menus = buildMenus(registry);
   const { Cell } = createCommandControls(registry);
 
   // ---- keyboard ----------------------------------------------------------
   const onKey = async (e: KeyboardEvent) => {
+    if (measureDialog()) {
+      if (e.key === "Escape") setMeasureDialog(false);
+      return;
+    }
     if (help()) {
       if (e.key === "Escape") setHelp(null);
       return;
@@ -89,7 +96,7 @@ export default function App() {
 
       <footer class="status">
         <span class="mode" classList={{ on: ed.inputMode() }}>{ed.inputMode() ? "ENTRADA" : "SELECCIÓN"}</span>
-        <span>Compás {ed.cursor().m + 1} · Voz {ed.cursor().voice + 1}</span>
+        <span>{ed.score() && measureNumber(ed.score()!, ed.cursor().m) === null ? "Anacrusa" : `Compás ${ed.score() ? measureNumber(ed.score()!, ed.cursor().m) : 1}`} · Voz {ed.cursor().voice + 1}</span>
         <span>Duración: {ed.ticks()} ticks</span>
         <span class="grow">{ed.status()}</span>
         <Cell id="view.zoomOut" class="flat" />
@@ -97,8 +104,19 @@ export default function App() {
         <Cell id="view.zoomIn" class="flat" />
       </footer>
 
-      <TextEditors text={text} />
+      <TextEditors text={text} numberOf={(m) => measureNumber(ed.score()!, m) ?? 0} />
       <Dialogs ed={ed} files={files} assistant={assistant} />
+      <Show when={measureDialog() && ed.score()}>
+        <MeasureDialog
+          score={ed.score()!}
+          measure={ed.cursor().m}
+          onCancel={() => setMeasureDialog(false)}
+          onApply={(ticks) => {
+            setMeasureDialog(false);
+            void ed.run(api.setMeasureLen(ed.cursor().m, ticks));
+          }}
+        />
+      </Show>
       <HelpDialog registry={registry} help={help()} onClose={() => setHelp(null)} />
     </div>
   );

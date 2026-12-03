@@ -37,6 +37,8 @@ Ligaduras de expresión y reguladores: Mayús+flechas (o Mayús+clic) selecciona
 
 Guardar como MuseScore: Archivo ▸ Exportar ▸ MuseScore escribe .mscz/.mscx (formato 4.60). De un archivo MuseScore 4 se conservan, aunque no se muestren, dinámicas, articulaciones, letra, calderones, repeticiones, instrumentos y estilo; solo se pierden los saltos y marcas (D.C., segno, coda), igual que todo el marcado de archivos 2.x/3.x. Verificación: `cargo run --release --example ms_roundtrip -- entrada salida.mscz` abre el resultado con MuseScore y compara las notas.
 
+Anacrusa y compases irregulares: selecciona el compás y usa Añadir ▸ Propiedades del compás… para darle su duración real; un primer compás más corto no se numera. Las barras doble, final, discontinua y punteada están en la paleta «Barras de compás». Ejemplo: `../samples/anacrusa.musicxml`.
+
 Cambios de compás: selecciona un compás y elige en la paleta «Indicaciones de compás» (las armaduras funcionan igual); vale desde ahí hasta el siguiente cambio.
 
 MuseScore: «Importar MuseScore» (o pasar el archivo como argumento) lee .mscz y .mscx de las versiones 2, 3 y 4. Herramienta de diagnóstico: `cargo run --release --example mscx_info -- archivo.mscz` (en `crates/nova-core`).

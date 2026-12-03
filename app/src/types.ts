@@ -174,6 +174,10 @@ export interface Score {
   time: TimeSig;
   /** Later changes (measure is 0-based); each applies until the next one. */
   time_changes?: { measure: number; time: TimeSig }[];
+  /** Measures with a length of their own (pick-up and irregular bars). */
+  measure_lengths?: { measure: number; ticks: number }[];
+  /** Special barlines at the end of a measure. */
+  barlines?: { measure: number; kind: BarlineKind }[];
   /** Initial key (sharps positive, flats negative). */
   fifths: number;
   /** Later key changes (concert key, measure 0-based); each applies until the next one. */
@@ -284,7 +288,17 @@ export const displayScore = (s: Score): Score => {
   };
 };
 
+export type BarlineKind = "double" | "final" | "dashed" | "dotted";
+
+/** True when the first measure is a pick-up bar: shorter than its time signature. */
+export const hasPickup = (s: Score): boolean => measureLen(s, 0) < (s.time.num * PPQ * 4) / s.time.den;
+
+/** Number shown for measure `m` (0-based): the pick-up bar has none and does not count. */
+export const measureNumber = (s: Score, m: number): number | null => (hasPickup(s) ? (m === 0 ? null : m) : m + 1);
+
 export const measureLen = (s: Score, m: number): number => {
+  const own = s.measure_lengths?.find((c) => c.measure === m);
+  if (own) return own.ticks;
   const t = timeAt(s, m);
   return (t.num * PPQ * 4) / t.den;
 };

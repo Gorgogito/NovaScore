@@ -85,6 +85,9 @@ only MuseScore: {:?}", pa.iter().filter(|x| !pb.contains(x)).take(6).collect::<V
     println!("repeat signs: ours {} / MuseScore {} {}", ra.len(), rb.len(), if ra == rb { "(identical)" } else { "(DIFFERENT)" });
     if ra != rb { println!("ours {ra:?}
 MuseScore {rb:?}"); }
+    let layout = |s: &nova_core::Score| format!("lengths {:?} barlines {:?}", s.measure_lengths, s.barlines);
+    let (la, lb) = (layout(&a), layout(&b));
+    println!("measure lengths and barlines: {}", if la == lb { "(identical)".to_string() } else { format!("(DIFFERENT)\nours {la}\nMuseScore {lb}") });
     let (ma, mb) = (marks(&a), marks(&b));
     println!("dynamics/articulations: ours {} / MuseScore {}", ma.len(), mb.len());
     if ma != mb {

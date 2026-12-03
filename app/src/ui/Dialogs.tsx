@@ -5,6 +5,7 @@ import type { Assistant } from "../state/assistant";
 import type { Editor } from "../state/editor";
 import type { Files } from "../state/files";
 import { AudioDialog } from "./AudioDialog";
+import { measureNumber } from "../types";
 import { NewDialog } from "./NewDialog";
 
 export function Dialogs(props: { ed: Editor; files: Files; assistant: Assistant }) {
@@ -25,7 +26,7 @@ export function Dialogs(props: { ed: Editor; files: Files; assistant: Assistant 
                 <For each={list()}>
                   {(it) => (
                     <li style={{ cursor: "pointer", margin: "4px 0" }} onClick={() => { ed.setCursor({ part: it.part, voice: it.voice, m: it.measure, start: it.tick }); assistant.setIssues(null); ed.setStatus(it.message); }}>
-                      <b>Compás {it.measure + 1}</b>, {ed.score()!.parts[it.part].name}: {it.message}
+                      <b>Compás {measureNumber(ed.score()!, it.measure) ?? 0}</b>, {ed.score()!.parts[it.part].name}: {it.message}
                     </li>
                   )}
                 </For>

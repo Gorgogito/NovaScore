@@ -38,7 +38,8 @@ export function Palettes(props: { registry: Registry; ctx: AppContext }) {
   const palettes: Palette[] = [
     { name: "Claves", ids: ids("clef.set."), hint: "Para todo el instrumento seleccionado" },
     { name: "Armaduras", ids: ids("key.set."), layout: "wide", hint: "Desde el compás seleccionado" },
-    { name: "Indicaciones de compás", ids: ids("time.set."), hint: "Desde el compás seleccionado" },
+    { name: "Indicaciones de compás", ids: [...ids("time.set."), "measure.properties"], hint: "Desde el compás seleccionado" },
+    { name: "Barras de compás", ids: [...ids("barline."), "mark.repeatStart", "mark.repeatEnd"], hint: "Al final del compás seleccionado" },
     { name: "Tempo", ids: ids("tempo.set."), layout: "list", hint: "Para toda la pieza" },
     { name: "Altura", ids: ids("mark.line.ottava") },
     { name: "Alteraciones", ids: ["note.flat", "note.natural", "note.sharp"] },
@@ -76,7 +77,7 @@ export function Palettes(props: { registry: Registry; ctx: AppContext }) {
               </button>
               <Show when={isOpen(p.name)}>
                 <div class={`palette-cells ${p.layout ?? "grid"}`}>
-                  <For each={p.ids}>{(id) => <Cell id={id} text={p.layout === "list"} />}</For>
+                  <For each={p.ids}>{(id) => <Cell id={id} text={p.layout === "list" || id === "measure.properties"} class={id === "measure.properties" ? "wide-cell" : undefined} />}</For>
                 </div>
                 <Show when={p.name === "Tempo"}>
                   <label class="field palette-extra">♩ =

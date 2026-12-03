@@ -419,6 +419,14 @@ fn is_native_harmony(n: Node, first_staff: &str) -> bool {
     first_voice && measure.parent_element().and_then(|s| s.attribute("id")) == Some(first_staff)
 }
 
+/// A `<BarLine>` this program draws itself (double, final, dashed or dotted).
+fn barline_of(n: Node) -> Option<Barline> {
+    if !n.has_tag_name("BarLine") {
+        return None;
+    }
+    Barline::from_mscx_subtype(text_of(n, "subtype")?.trim())
+}
+
 const VOICE_SKIP: [&str; 10] = ["Chord", "Rest", "Tuplet", "endTuplet", "location", "TimeSig", "KeySig", "Clef", "Tempo", "Spanner"];
 const CHORD_SKIP: [&str; 6] = ["durationType", "dots", "Note", "Tuplet", "Spanner", "duration"];
 const NOTE_SKIP: [&str; 6] = ["pitch", "tpc", "tpc2", "Tie", "Spanner", "play"];
@@ -531,6 +539,8 @@ pub fn import_mscx_styled(text: &str, style: Option<String>) -> Result<ImportRep
     let mut staff_keys: Vec<std::collections::BTreeMap<usize, i8>> = vec![Default::default(); staves.len()];
     let (mut clef_changes, mut irregular, mut dropped_voices) = (0usize, 0usize, 0usize);
     let mut max_measures = 0usize;
+    let mut length_map: std::collections::BTreeMap<usize, u32> = Default::default();
+    let mut barline_map: std::collections::BTreeMap<usize, Barline> = Default::default();
     let mut harmony_chords: Vec<crate::chords::ChordMark> = Vec::new();
     let mut raw_staves: Vec<Vec<Vec<Vec<Raw>>>> = (0..staves.len()).map(|_| Vec::new()).collect(); // staff -> voice -> measure -> events
     let mut measure_extras: Vec<Vec<Vec<String>>> = (0..staves.len()).map(|_| Vec::new()).collect(); // staff -> measure -> fragments
@@ -551,7 +561,6 @@ pub fn import_mscx_styled(text: &str, style: Option<String>) -> Result<ImportRep
         let mut sp_open: HashMap<String, (SpannerKind, usize, (usize, i64), u8)> = HashMap::new();
         let mut sp_abs: Vec<(SpannerKind, usize, (usize, i64), (usize, i64), u8)> = Vec::new();
         let mut sp_rel: Vec<(SpannerKind, usize, (usize, i64), i32, i64, u8)> = Vec::new();
-        let mut pickup_shift: i64 = 0;
         let voices = &mut raw_staves[si];
 
         for (mi, me) in st.children().filter(|c| c.has_tag_name("Measure")).enumerate() {
@@ -639,7 +648,11 @@ pub fn import_mscx_styled(text: &str, style: Option<String>) -> Result<ImportRep
             let measure_len = me.attribute("len").and_then(frac_ticks).unwrap_or(cur_len);
             meas_lens.push(measure_len);
             if measure_len != cur_len {
-                irregular += 1;
+                if measure_len > 0 && measure_len % MIN_TICKS as i64 == 0 && measure_len <= crate::measures::MAX_MEASURE_TICKS as i64 {
+                    length_map.entry(mi).or_insert(measure_len as u32);
+                } else {
+                    irregular += 1;
+                }
             }
 
             // Voice streams: elements directly in the measure form the first voice (MuseScore 2),
@@ -677,8 +690,7 @@ pub fn import_mscx_styled(text: &str, style: Option<String>) -> Result<ImportRep
                     let native_harmony = si == 0 && vi == 0 && el.has_tag_name("Harmony") && harmony_of(el).is_some();
                     if native_harmony {
                         if let Some((root, quality, bass)) = harmony_of(el) {
-                            let shift = if mi == 0 && measure_len < cur_len { cur_len - measure_len } else { 0 };
-                            harmony_chords.push(crate::chords::ChordMark { measure: mi, tick: (pos + shift).max(0) as u32, root, quality, bass, manual: true });
+                            harmony_chords.push(crate::chords::ChordMark { measure: mi, tick: pos.max(0) as u32, root, quality, bass, manual: true });
                         }
                     }
                     let native_text = staff_text_of(el);
@@ -692,7 +704,11 @@ pub fn import_mscx_styled(text: &str, style: Option<String>) -> Result<ImportRep
                             None => pending_text = Some(t.clone()),
                         }
                     }
-                    if preserve && !native_dyn && native_text.is_none() && !native_harmony && !VOICE_SKIP.contains(&el.tag_name().name()) && !el.has_tag_name("voice") {
+                    let native_barline = barline_of(el);
+                    if let Some(k) = native_barline {
+                        barline_map.entry(mi).or_insert(k);
+                    }
+                    if preserve && !native_dyn && native_text.is_none() && !native_harmony && native_barline.is_none() && !VOICE_SKIP.contains(&el.tag_name().name()) && !el.has_tag_name("voice") {
                         pending.push(Extra { place: ExtraPlace::Before, xml: src(el) });
                     }
                     match el.tag_name().name() {
@@ -884,21 +900,10 @@ pub fn import_mscx_styled(text: &str, style: Option<String>) -> Result<ImportRep
                     last.extras.extend(pending.drain(..).map(|e| Extra { place: ExtraPlace::After, xml: e.xml }));
                 }
 
-                // A short first measure is a pick-up bar: align its end with the barline.
-                if mi == 0 && measure_len < cur_len {
-                    let shift = (cur_len - measure_len) as u32;
-                    pickup_shift = shift as i64;
-                    for r in &mut raws {
-                        r.start += shift;
-                        if let Some(t) = r.tup.as_mut() {
-                            t.2 += shift;
-                        }
-                    }
-                }
                 voices[vi][mi] = raws;
             }
         }
-        // Resolve relative ends (MuseScore 4) into absolute positions, then shift the pick-up bar.
+        // Resolve relative ends (MuseScore 4) into absolute positions.
         let len_at = |m: i64| -> i64 { meas_lens.get(m.max(0) as usize).copied().or(meas_lens.last().copied()).unwrap_or(1920) };
         for (kind, vi, start, measures, ticks, endings) in sp_rel {
             let (mut m, mut t) = (start.0 as i64 + measures as i64, start.1 + ticks);
@@ -913,13 +918,7 @@ pub fn import_mscx_styled(text: &str, style: Option<String>) -> Result<ImportRep
             sp_abs.push((kind, vi, start, (m.max(0) as usize, t.max(0)), endings));
         }
         for (kind, vi, a, b, endings) in sp_abs {
-            let fix = |p: (usize, i64)| -> SpPos {
-                let mut tick = p.1;
-                if p.0 == 0 {
-                    tick += pickup_shift;
-                }
-                SpPos { measure: p.0, tick: tick.max(0) as u32 }
-            };
+            let fix = |p: (usize, i64)| -> SpPos { SpPos { measure: p.0, tick: p.1.max(0) as u32 } };
             staff_spanners[si].push((kind, vi, fix(a), fix(b), endings));
         }
         // MuseScore stores the written pitch of notes under an octave line; the sounding pitch
@@ -970,6 +969,9 @@ pub fn import_mscx_styled(text: &str, style: Option<String>) -> Result<ImportRep
             prev = ts;
         }
     }
+    score.measure_lengths = length_map.into_iter().filter(|&(m, t)| t != score.time_at(m).measure_ticks()).map(|(measure, ticks)| MeasureLength { measure, ticks }).collect();
+    // the final barline of the last measure is the usual one
+    score.barlines = barline_map.into_iter().filter(|&(m, k)| !(k == Barline::Final && m + 1 >= max_measures)).map(|(measure, kind)| BarlineMark { measure, kind }).collect();
     let lens: Vec<u32> = (0..max_measures.max(1)).map(|i| score.measure_len(i)).collect();
     // A tablature staff repeats the notes of the staff above it in its part: it is not a part of its own, but the
     // strings of its notes go to that staff.
@@ -1098,7 +1100,7 @@ pub fn import_mscx_styled(text: &str, style: Option<String>) -> Result<ImportRep
         warnings.push(format!("Hay {clef_changes} cambio(s) de clave que no se importaron."));
     }
     if irregular > 0 {
-        warnings.push(format!("{irregular} compás(es) de duración irregular (anacrusis o compases cortados) se ajustaron al compás completo."));
+        warnings.push(format!("{irregular} compás(es) con una duración no admitida se ajustaron al compás completo."));
     }
     if dropped_voices > 0 {
         warnings.push("Se descartaron voces adicionales (máximo 4 por pentagrama).".into());
@@ -1211,14 +1213,14 @@ mod tests {
         assert_eq!(s.parts.len(), 2); // grand staff -> two staves
         assert_eq!(s.parts[1].clef, Clef::Bass);
         assert_eq!(s.parts[1].name, "Piano (2)");
-        // pick-up: the note sits on the last beat of the first measure
+        // pick-up: the first measure keeps its own length of one beat
+        assert_eq!(s.measure_lengths, vec![MeasureLength { measure: 0, ticks: 480 }]);
         let m0 = &s.parts[0].measures[0].events;
-        assert_eq!(m0.last().unwrap().start, 1440);
-        assert!(matches!(m0.last().unwrap().content, Content::Note { .. }));
+        assert_eq!((m0.len(), m0[0].start, m0[0].ticks), (1, 0, 480));
+        assert!(matches!(m0[0].content, Content::Note { .. }));
         let m1 = &s.parts[0].measures[1].events;
         assert!(m1[..3].iter().all(|e| e.tuplet.map(|t| t.start) == Some(0) && e.ticks == 160));
         assert!(matches!(m1[0].content, Content::Note { tie: true, .. }));
-        assert!(r.warnings.iter().any(|w| w.contains("irregular")));
     }
 
     #[test]

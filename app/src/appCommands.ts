@@ -2,7 +2,7 @@
 import { api } from "./api";
 import { Command, createRegistry } from "./commands";
 import { BASE, DUR_LABEL, KEY_NAMES, LETTER_STEP, TIME_SIGS } from "./constants";
-import { ArticKind, DYNAMICS, Jump, JUMP_TEXT, keyAt, SpannerKind, timeAt } from "./types";
+import { ArticKind, BarlineKind, DYNAMICS, Jump, JUMP_TEXT, keyAt, SpannerKind, timeAt } from "./types";
 import type { Assistant } from "./state/assistant";
 import type { Editor } from "./state/editor";
 import type { Files } from "./state/files";
@@ -19,6 +19,9 @@ export interface AppContext {
   setPanel: (p: Panel | null) => void;
   help: () => Help | null;
   setHelp: (h: Help | null) => void;
+  /** «Propiedades del compás» open. */
+  measureDialog: () => boolean;
+  setMeasureDialog: (open: boolean) => void;
   ed: Editor;
   files: Files;
   assistant: Assistant;
@@ -60,9 +63,10 @@ const LINES: [SpannerKind, button: string, label: string, title: string][] = [
   ["ottava15ma", "15ma", "Dos octavas altas (15ma)", "15ma: dos octavas más alto"], ["ottava15mb", "15mb", "Dos octavas bajas (15mb)", "15mb: dos octavas más bajo"],
   ["pedal", "Ped.", "Pedal", "Pedal de sostenuto del piano"], ["trill", "tr", "Trino", "Trino sobre la selección"],
 ];
+const BARLINES: [BarlineKind, string][] = [["double", "Barra doble"], ["final", "Barra final"], ["dashed", "Barra discontinua"], ["dotted", "Barra punteada"]];
 const BENDS = ["", "medio tono", "un tono", "tono y medio", "dos tonos"];
 
-export function createAppCommands({ ed, files, assistant, fret, text, playback, zoom, setZoom, panel, setPanel, setHelp }: AppContext) {
+export function createAppCommands({ ed, files, assistant, fret, text, playback, zoom, setZoom, panel, setPanel, setHelp, setMeasureDialog }: AppContext) {
   const hasScore = () => !!ed.score();
   const guarded = (action: () => unknown) => () => files.guard(action);
   const curBend = () => {
@@ -177,6 +181,11 @@ export function createAppCommands({ ed, files, assistant, fret, text, playback, 
   /** What the palettes apply from the cursor on, or to the instrument under it. */
   const part = () => ed.score()?.parts[ed.cursor().part];
   const scoreCommands: Command[] = [
+    { id: "measure.properties", label: "Propiedades del compás…", title: "Duración del compás seleccionado: anacrusa o compás irregular", run: () => setMeasureDialog(true) },
+    ...BARLINES.map(([kind, name]): Command => {
+      const on = () => hasScore() && !!ed.score()!.barlines?.some((b) => b.measure === ed.cursor().m && b.kind === kind);
+      return { id: `barline.${kind}`, label: name, title: `${name} al final del compás seleccionado (otra vez la quita)`, checked: on, run: () => ed.run(api.setBarline(ed.cursor().m, on() ? null : kind)) };
+    }),
     ...KEY_NAMES.map((name, i): Command => ({ id: `key.set.${i - 7}`, label: name, title: `Armadura de ${name} desde el compás seleccionado hasta el siguiente cambio (las notas no se mueven)`, checked: () => hasScore() && keyAt(ed.score()!, ed.cursor().m) === i - 7, run: () => ed.run(api.setKey(ed.cursor().m, i - 7)) })),
     ...TIME_SIGS.map((t): Command => {
       const [num, den] = t.split("/").map(Number);
