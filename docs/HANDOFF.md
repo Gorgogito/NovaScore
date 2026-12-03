@@ -325,7 +325,7 @@ El punto 4 va por bloques: **4a** duración y barra por compás (hecho), 4b camb
 - Causa: se dibujaban todos los sistemas y se rehacían en cada edición. Ahora `ScoreView` solo dibuja los cercanos a la pantalla (`src/viewport.ts`); el PDF los dibuja todos.
 - Antes → después (escribir una nota): 2×200 compases 344 → 36 ms; 12×200 2,3 s → 96 ms; 24×300 16 s → 0,25 s. Abrir 24×300: 7,3 s → 0,33 s. Memoria de JavaScript en 24×300: 3,3 GB → 69 MB.
 - Deshacer guarda copias completas: ahora se limita a unos 500 MB (500 pasos; 130 con 20 000 eventos; nunca menos de 50).
-- Pendiente: cada edición sigue devolviendo la partitura entera (unos 100 ms en 24×300); el PDF tarda 21 s en 12×200 y 61 s en 24×300 con la ventana ocupada; **fallo anterior**: en el PDF, los pentagramas que no caben en la página se cortan (con 24, se pierden del 14 en adelante).
+- Pendiente: cada edición sigue devolviendo la partitura entera (unos 100 ms en 24×300); el PDF tarda 21 s en 12×200 y 61 s en 24×300 con la ventana ocupada; Corregido después: en el PDF, los pentagramas que no caben en la página se cortaban (con 24, se perdían del 14 en adelante); ahora, si un sistema no cabe, la partitura se maqueta en una página mayor que se reduce a A4 (`src/paginate.ts`). Con muchas decenas de pentagramas quedan muy pequeños.
 
 ### Requisitos de hardware orientativos
 Basic Pitch: CPU, ~1–2 GB RAM. Demucs/MT3/piano de alta precisión: GPU NVIDIA con ≥6–8 GB VRAM recomendable. Audiveris: Java 17+, ~2 GB RAM.
