@@ -1,4 +1,5 @@
 /** Every command of NovaScore. To add one: define it here and name its id in `menus.ts` (menu, toolbar). */
+import { RECENT_MAX, recentLabel } from "./fileTypes";
 import { api } from "./api";
 import { Command, createRegistry } from "./commands";
 import { BASE, DUR_LABEL, KEY_NAMES, LETTER_STEP, TIME_SIGS } from "./constants";
@@ -79,6 +80,14 @@ export function createAppCommands({ ed, files, assistant, fret, text, playback, 
   const fileCommands: Command[] = [
     { id: "file.new", label: "Nuevo", title: "Nuevo (Ctrl+N)", keys: ["Ctrl+N"], run: guarded(() => files.setShowNew(true)) },
     { id: "file.open", label: "Abrir", title: "Abrir (Ctrl+O)", keys: ["Ctrl+O"], run: guarded(files.open) },
+    ...Array.from({ length: RECENT_MAX }, (_, i): Command => ({
+      id: `file.recent.${i}`,
+      label: () => recentLabel(files.recent(), i),
+      visible: () => i < files.recent().length,
+      run: guarded(() => files.openPath(files.recent()[i])),
+    })),
+    { id: "file.recent.none", label: "Sin archivos recientes", visible: () => files.recent().length === 0, enabled: () => false, run: () => {} },
+    { id: "file.recent.clear", label: "Vaciar la lista", visible: () => files.recent().length > 0, run: files.clearRecent },
     { id: "file.save", label: "Guardar", button: () => `Guardar${ed.dirty() ? " •" : ""}`, title: "Guardar (Ctrl+S)", keys: ["Ctrl+S"], run: files.save },
     { id: "file.import.xml", label: "Importar XML", title: "Importar MusicXML", run: guarded(() => files.importFile("xml")) },
     { id: "file.import.mscz", label: "Importar MuseScore", title: "Importar MuseScore (.mscz / .mscx)", run: guarded(() => files.importFile("mscz")) },

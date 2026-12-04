@@ -2,6 +2,7 @@ mod audio;
 mod deskew;
 mod omr;
 mod pdf;
+mod recent;
 mod recovery;
 
 use nova_core::pitches::PitchEdit;
@@ -934,15 +935,6 @@ fn save_score(state: State<AppState>, path: String) -> Result<(), String> {
     std::fs::write(path, json).map_err(|e| e.to_string())
 }
 
-#[tauri::command]
-fn load_score(state: State<AppState>, path: String) -> Res {
-    let text = std::fs::read_to_string(path).map_err(|e| e.to_string())?;
-    let score = Score::from_nova(&text).map_err(|e| format!("invalid .nova file: {e}"))?;
-    let mut doc = lock(&state);
-    doc.replace(score);
-    Ok(doc.score.clone())
-}
-
 /// Folder of the autosaved copy. `NOVASCORE_DATA_DIR` moves it, so that the interface tests (`tests/ui`) never touch
 /// the user's own copy.
 fn data_dir(app: &tauri::AppHandle) -> Result<std::path::PathBuf, String> {
@@ -976,36 +968,62 @@ fn discard_recovery(app: tauri::AppHandle) -> Result<(), String> {
     recovery::discard(&data_dir(&app)?)
 }
 
-/// Score to show on start: the file given as first CLI argument (.nova / .musicxml / .xml / .mid / .mscz / audio), or a blank one.
+/// Read a score file of any format that needs no questions (audio and printed scores have their own paths).
+fn read_score(path: &str) -> Result<(Score, Vec<String>), String> {
+    let ext = std::path::Path::new(path).extension().map(|e| e.to_string_lossy().to_lowercase()).unwrap_or_default();
+    let bytes = std::fs::read(path).map_err(|e| format!("No se pudo leer {path}: {e}"))?;
+    let r = match ext.as_str() {
+        "nova" => {
+            let text = String::from_utf8(bytes).map_err(|_| "El archivo .nova no es válido.".to_string())?;
+            return Ok((Score::from_nova(&text).map_err(|e| format!("El archivo .nova no es válido: {e}"))?, Vec::new()));
+        }
+        "mscz" | "mscx" => nova_core::mscx::import_mscz(&bytes)?,
+        "mid" | "midi" => io::import_midi(&bytes)?,
+        // plain MusicXML or compressed (.mxl)
+        "musicxml" | "xml" | "mxl" => io::import_musicxml_bytes(&bytes)?,
+        _ => return Err(format!("NovaScore no abre archivos «.{ext}».")),
+    };
+    Ok((r.score, r.warnings))
+}
+
+/// Open any score file.
+#[tauri::command]
+fn open_score(state: State<AppState>, path: String) -> Result<Imported, String> {
+    let (score, warnings) = read_score(&path)?;
+    let mut doc = lock(&state);
+    doc.replace(score);
+    Ok(Imported { score: doc.score.clone(), warnings })
+}
+
+#[tauri::command]
+fn recent_files(app: tauri::AppHandle) -> Vec<String> {
+    data_dir(&app).map(|d| recent::list(&d)).unwrap_or_default()
+}
+
+/// Remember a file and return the new list.
+#[tauri::command]
+fn add_recent(app: tauri::AppHandle, path: String) -> Result<Vec<String>, String> {
+    let dir = data_dir(&app)?;
+    recent::add(&dir, &path)?;
+    Ok(recent::list(&dir))
+}
+
+#[tauri::command]
+fn clear_recent(app: tauri::AppHandle) -> Result<(), String> {
+    recent::clear(&data_dir(&app)?)
+}
+
+/// Score to show on start: the file given as first CLI argument (any score format or audio), or a blank one.
 fn initial_score() -> Score {
     if let Some(path) = std::env::args().nth(1) {
-        let lower = path.to_lowercase();
-        if audio::is_audio_path(&path) {
-            match audio::audio_to_score(&path, &Default::default(), std::path::Path::new(".")) {
-                Ok(r) => return r.score,
-                Err(e) => eprintln!("No se pudo transcribir {path}: {e}"),
-            }
-        } else if lower.ends_with(".mid") || lower.ends_with(".midi") {
-            if let Ok(bytes) = std::fs::read(&path) {
-                match io::import_midi(&bytes) {
-                    Ok(r) => return r.score,
-                    Err(e) => eprintln!("No se pudo importar {path}: {e}"),
-                }
-            }
-        } else if lower.ends_with(".mscz") || lower.ends_with(".mscx") {
-            if let Ok(bytes) = std::fs::read(&path) {
-                if let Ok(r) = nova_core::mscx::import_mscz(&bytes) {
-                    return r.score;
-                }
-            }
-        } else if let Ok(text) = std::fs::read_to_string(&path) {
-            if lower.ends_with(".nova") {
-                if let Ok(s) = Score::from_nova(&text) {
-                    return s;
-                }
-            } else if let Ok(r) = io::import_musicxml(&text) {
-                return r.score;
-            }
+        let read = if audio::is_audio_path(&path) {
+            audio::audio_to_score(&path, &Default::default(), std::path::Path::new(".")).map(|r| r.score)
+        } else {
+            read_score(&path).map(|r| r.0)
+        };
+        match read {
+            Ok(score) => return score,
+            Err(e) => eprintln!("No se pudo abrir {path}: {e}"),
         }
     }
     Score::new_piano("Sin título", TimeSig { num: 4, den: 4 }, 0, 16)
@@ -1024,8 +1042,34 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             get_score, toggle_repeat, toggle_marker, set_jump, set_dynamic, set_text, set_lyric, set_lyric_extend, set_string, toggle_articulation, toggle_spanner, remove_spanners, add_part, remove_part, update_part, new_score, enter_note, add_pitch, toggle_tie, get_sounds, export_pdf, export_mscz, startup_export, startup_export_part, quit, export_midi, export_musicxml, import_musicxml, import_midi, import_mscz, import_audio, omr_startup, omr_status, set_omr_path, import_omr, cancel_omr, piano_model_status, download_piano_model, cancel_piano_download, delete_piano_model, enter_rest, make_tuplet, clear_tuplet, delete_event, transpose_event, add_measures, insert_measures, delete_measures, copy_events, cut_events, paste_events, repeat_events, set_duration, set_header, edit_pitch, remove_pitch, delete_events, transpose_events, toggle_articulation_events, set_dynamic_events, toggle_spanners, remove_spanners_spans,
-            set_tech, set_time, set_measure_len, set_barline, set_fifths, set_key, transpose_range, set_tempo_at, remove_tempo, set_joined, set_clef_at, remove_clef, detect_chords, set_chord, add_accompaniment, continue_phrase, harmonize, review_score, clear_chords, undo, redo, save_score, load_score, autosave, recovery_info, recover_score, discard_recovery
+            set_tech, set_time, set_measure_len, set_barline, set_fifths, set_key, transpose_range, set_tempo_at, remove_tempo, set_joined, set_clef_at, remove_clef, detect_chords, set_chord, add_accompaniment, continue_phrase, harmonize, review_score, clear_chords, undo, redo, save_score, open_score, recent_files, add_recent, clear_recent, autosave, recovery_info, recover_score, discard_recovery
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
+}
+
+#[cfg(test)]
+mod open_tests {
+    use super::*;
+
+    #[test]
+    fn reads_every_score_format_and_says_what_it_cannot() {
+        let samples = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../samples");
+        let xml = samples.join("duraciones.musicxml");
+        let (score, _) = read_score(&xml.to_string_lossy()).unwrap();
+        assert_eq!(score.title, "Duraciones");
+        let dir = std::env::temp_dir().join(format!("novascore-open-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = |name: &str| dir.join(name).to_string_lossy().into_owned();
+        std::fs::write(path("a.NOVA"), serde_json::to_string(&score).unwrap()).unwrap();
+        std::fs::write(path("a.mid"), io::export_midi(&score)).unwrap();
+        std::fs::write(path("a.mscz"), nova_core::mscx_write::export_mscz(&score, "a").unwrap()).unwrap();
+        for name in ["a.NOVA", "a.mid", "a.mscz"] {
+            assert_eq!(read_score(&path(name)).unwrap().0.parts.len(), score.parts.len(), "{name}");
+        }
+        std::fs::write(path("a.txt"), "hola").unwrap();
+        assert!(read_score(&path("a.txt")).unwrap_err().contains(".txt"));
+        assert!(read_score(&path("no-esta.nova")).unwrap_err().contains("No se pudo leer"));
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
 }

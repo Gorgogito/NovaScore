@@ -379,6 +379,14 @@ El punto 4 va por bloques: **4a** duración y barra por compás (hecho), 4b camb
 - Comprobado: 17 pruebas del frontend, 16 de la interfaz (10 comprobaciones en `header.test.js`) y MuseScore: título con comillas, `&`, `<>` y compositor llegan intactos desde el `.mscz`. El núcleo no cambió.
 - Límites: sin subtítulo, letrista ni derechos (al reescribir un `.mscz` ajeno se pierden, como antes); un título vacío vuelve como «Sin título» al reabrir `.mscz` o MusicXML; los diálogos de guardar no se probaron.
 
+### Paridad con MuseScore, fase 1 (f): «Abrir» para todos los formatos y recientes (2026-12-04)
+
+- Ctrl+O abre `.nova`, MuseScore, MusicXML (también `.mxl`), MIDI, audio (va al diálogo de transcripción) y partituras impresas (OMR). Los formatos de cada tipo están en `src/fileTypes.ts`; las partituras las lee `read_score` en `src-tauri/src/lib.rs`, que también usa la línea de órdenes (antes `.mxl` fallaba ahí).
+- Archivo ▸ «Abrir reciente» (10, sin repetidos; los que no existen no se muestran). Se guarda en `recientes.json` de la carpeta de datos (`src-tauri/src/recent.rs`). Entran los abiertos, importados y guardados como `.nova`.
+- Un `.nova`, MuseScore o MusicXML abierto con «Abrir» queda **sin cambios pendientes**; un MIDI, con ellos. El menú «Importar» sigue igual. Se quitó `load_score`.
+- Comprobado: 19 pruebas del frontend, 16 de `src-tauri` (1 omitida), 17 de la interfaz (13 comprobaciones en `open.test.js`) y un `.mxl` por línea de órdenes exportado a PDF.
+- Límites: Ctrl+S sigue preguntando siempre el nombre y guarda `.nova`; sin arrastrar archivos a la ventana; no se probaron el diálogo de Windows de «Abrir», el guardado con diálogo ni OMR desde «Abrir».
+
 ### Requisitos de hardware orientativos
 Basic Pitch: CPU, ~1–2 GB RAM. Demucs/MT3/piano de alta precisión: GPU NVIDIA con ≥6–8 GB VRAM recomendable. Audiveris: Java 17+, ~2 GB RAM.
 

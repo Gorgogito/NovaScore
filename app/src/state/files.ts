@@ -6,6 +6,7 @@ import { open, save } from "@tauri-apps/plugin-dialog";
 import { api, AudioOptions } from "../api";
 import { scoreToSvgPages } from "../pdfExport";
 import { instruments, extractParts } from "../types";
+import { AUDIO_EXTENSIONS, fileKind, openFilters, PRINT_EXTENSIONS } from "../fileTypes";
 import type { Editor } from "./editor";
 
 export function createFiles(ed: Editor) {
@@ -75,6 +76,14 @@ export function createFiles(ed: Editor) {
   /** The title as a file name: without the characters Windows refuses, and never empty. */
   const safe = (t: string) => t.replace(/[\\/:*?"<>|]/g, "_").trim() || "Sin título";
   const fileName = (ext: string) => `${safe(score()!.title)}.${ext}`;
+  // ---- recent files ------------------------------------------------------------
+  const [recent, setRecent] = createSignal<string[]>([]);
+  const remember = (path: string) =>
+    api.addRecent(path).then(setRecent).catch((e) => setStatus(`No se pudo anotar el archivo reciente: ${e}`));
+  const clearRecent = async () => {
+    await api.clearRecent().catch((e) => setStatus(String(e)));
+    setRecent([]);
+  };
   /** `false` si el usuario canceló o no se pudo escribir. */
   const doSave = async () => {
     const path = await save({ filters: [{ name: "NovaScore", extensions: ["nova"] }], defaultPath: fileName("nova") });
@@ -82,6 +91,7 @@ export function createFiles(ed: Editor) {
     try {
       await api.save(path);
       markClean();
+      void remember(path);
       setStatus(`Guardado: ${path}`);
       return true;
     } catch (e) {
@@ -89,14 +99,34 @@ export function createFiles(ed: Editor) {
       return false;
     }
   };
-  const doOpen = async () => {
-    const path = await open({ filters: [{ name: "NovaScore", extensions: ["nova"] }], multiple: false });
-    if (typeof path !== "string") return;
-    goToStart();
-    if (await run(api.load(path), false)) {
-      markClean();
-      setStatus(`Abierto: ${path}`);
+  /** Open whatever the file is: a score, audio to transcribe or a printed score to recognise. */
+  const openPath = async (path: string) => {
+    const kind = fileKind(path);
+    if (kind === "audio") {
+      setAudioFile(path);
+      return;
     }
+    if (kind === "print") {
+      if ((await api.omrStatus()).found) await recognize(path);
+      else setOmrSetup(true);
+      return;
+    }
+    try {
+      const r = await api.open(path);
+      goToStart();
+      apply(r.score, false);
+      // a MIDI file is a performance turned into a score: it only exists here until it is saved
+      if (kind === "midi") setDirty(true);
+      else markClean();
+      setStatus(r.warnings.length ? `Abierto. ${r.warnings.join(" ")}` : `Abierto: ${path}`);
+      await remember(path);
+    } catch (e) {
+      setStatus(String(e));
+    }
+  };
+  const doOpen = async () => {
+    const path = await open({ filters: openFilters(), multiple: false });
+    if (typeof path === "string") await openPath(path);
   };
   const resolveUnsaved = async (choice: "save" | "discard" | "cancel") => {
     const pending = unsaved();
@@ -188,6 +218,7 @@ export function createFiles(ed: Editor) {
       setStatus("Importando…");
       const r = await (kind === "xml" ? api.importMusicxml(path) : kind === "midi" ? api.importMidi(path) : api.importMscz(path));
       showImported(r.score, r.warnings.length ? `Importado. ${r.warnings.join(" ")}` : `Importado: ${path}`);
+      void remember(path);
     } catch (e) {
       setStatus(String(e));
     }
@@ -198,8 +229,10 @@ export function createFiles(ed: Editor) {
       setOmrSetup(true);
       return;
     }
-    const path = await open({ filters: [{ name: "Partitura impresa (PDF o imagen)", extensions: ["pdf", "png", "jpg", "jpeg", "tif", "tiff", "bmp", "gif"] }], multiple: false });
-    if (typeof path !== "string") return;
+    const path = await open({ filters: [{ name: "Partitura impresa (PDF o imagen)", extensions: PRINT_EXTENSIONS }], multiple: false });
+    if (typeof path === "string") await recognize(path);
+  };
+  const recognize = async (path: string) => {
     const name = path.split(/[\/]/).pop() ?? path;
     setOmrBusy(name);
     setStatus("Reconociendo la partitura con Audiveris… (puede tardar varios minutos)");
@@ -228,7 +261,7 @@ export function createFiles(ed: Editor) {
     }
   };
   const pickAudio = async () => {
-    const path = await open({ filters: [{ name: "Audio", extensions: ["wav", "mp3", "flac", "ogg", "oga", "m4a", "aac"] }], multiple: false });
+    const path = await open({ filters: [{ name: "Audio", extensions: AUDIO_EXTENSIONS }], multiple: false });
     if (typeof path === "string") setAudioFile(path);
   };
   const importAudio = async (path: string, options: AudioOptions) => {
@@ -258,6 +291,7 @@ export function createFiles(ed: Editor) {
 
   /** What the app was launched to do: recognise a printed score, export a PDF and quit, or offer the recovery copy. */
   const startup = async () => {
+    setRecent(await api.recentFiles().catch(() => []));
     // `novascore.exe partitura.pdf`: the recognition runs while the window opens; wait for it before anything else
     let omr = await api.omrStartup();
     if (omr.state === "running") {
@@ -306,7 +340,7 @@ export function createFiles(ed: Editor) {
 
   return {
     showNew, setShowNew, audioFile, setAudioFile, omrSetup, setOmrSetup, omrBusy, unsaved, recovery, modalOpen,
-    guard, resolveUnsaved, recover, dropRecovery, create, save: doSave, open: doOpen,
+    guard, resolveUnsaved, recover, dropRecovery, create, save: doSave, open: doOpen, openPath, recent, clearRecent,
     exportMuseScore, exportAs, exportPdf, exportParts, importFile, startOmr, chooseAudiveris, pickAudio, importAudio,
     watchClose, startup,
   };

@@ -15,7 +15,7 @@ export function buildMenus(registry: Registry): Menu[] {
   return [
     {
       label: "Archivo",
-      items: ["file.new", "file.open", "file.save", "file.properties", S, { label: "Importar", items: group("file.import.") }, { label: "Exportar", items: group("file.export.") }, { label: "Partes en PDF", items: group("file.parts.") }],
+      items: ["file.new", "file.open", { label: "Abrir reciente", items: group("file.recent.") }, "file.save", "file.properties", S, { label: "Importar", items: group("file.import.") }, { label: "Exportar", items: group("file.export.") }, { label: "Partes en PDF", items: group("file.parts.") }],
     },
     {
       label: "Editar",

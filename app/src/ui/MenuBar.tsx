@@ -35,6 +35,7 @@ export function MenuBar(props: { menus: Menu[]; registry: Registry }) {
   const item = (id: string) => {
     const c = props.registry.get(id);
     return (
+      <Show when={c.visible ? c.visible() : true}>
       <button
         class="menu-item"
         data-command={c.id}
@@ -47,6 +48,7 @@ export function MenuBar(props: { menus: Menu[]; registry: Registry }) {
         <span class="menu-label">{labelOf(c)}</span>
         <span class="shortcut">{c.keys ? displayShortcut(c.keys[0]) : ""}</span>
       </button>
+      </Show>
     );
   };
 

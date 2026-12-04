@@ -15,6 +15,8 @@ export interface Command {
   /** Pressed button / ticked menu item. */
   checked?: () => boolean;
   enabled?: () => boolean;
+  /** Menu entries that only exist sometimes (the recent files). */
+  visible?: () => boolean;
 }
 
 export interface KeyPress {

@@ -65,6 +65,10 @@ export const api = {
   getScore: () => invoke<Score>("get_score"),
   newScore: (title: string, composer: string, num: number, den: number, fifths: number, measures: number) =>
     invoke<Score>("new_score", { title, composer, num, den, fifths, measures }),
+  open: (path: string) => invoke<Imported>("open_score", { path }),
+  recentFiles: () => invoke<string[]>("recent_files"),
+  addRecent: (path: string) => invoke<string[]>("add_recent", { path }),
+  clearRecent: () => invoke<void>("clear_recent"),
   setHeader: (title: string, composer: string) => invoke<Score>("set_header", { title, composer }),
 
   enterNote: (part: number, voice: number, measure: number, start: number, ticks: number, p: Pitch) =>
@@ -154,7 +158,6 @@ export const api = {
   recoveryInfo: () => invoke<{ title: string; age_secs: number } | null>("recovery_info"),
   recoverScore: () => invoke<Score>("recover_score"),
   discardRecovery: () => invoke<void>("discard_recovery"),
-  load: (path: string) => invoke<Score>("load_score", { path }),
   exportPdf: (path: string, svgs: string[]) => invoke<void>("export_pdf", { path, svgs }),
   startupExportPart: () => invoke<number | null>("startup_export_part"),
   startupExport: () => invoke<string | null>("startup_export"),
