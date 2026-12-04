@@ -64,17 +64,20 @@ export function createFiles(ed: Editor) {
   };
 
   // ---- new / open / save -----------------------------------------------------
-  const create = async (title: string, num: number, den: number, fifths: number, measures: number) => {
+  const create = async (title: string, composer: string, num: number, den: number, fifths: number, measures: number) => {
     setShowNew(false);
     goToStart();
-    if (await run(api.newScore(title, num, den, fifths, measures), false)) {
+    if (await run(api.newScore(title, composer, num, den, fifths, measures), false)) {
       markClean();
       ed.setLastMidi(67);
     }
   };
+  /** The title as a file name: without the characters Windows refuses, and never empty. */
+  const safe = (t: string) => t.replace(/[\\/:*?"<>|]/g, "_").trim() || "Sin título";
+  const fileName = (ext: string) => `${safe(score()!.title)}.${ext}`;
   /** `false` si el usuario canceló o no se pudo escribir. */
   const doSave = async () => {
-    const path = await save({ filters: [{ name: "NovaScore", extensions: ["nova"] }], defaultPath: `${score()!.title}.nova` });
+    const path = await save({ filters: [{ name: "NovaScore", extensions: ["nova"] }], defaultPath: fileName("nova") });
     if (!path) return false;
     try {
       await api.save(path);
@@ -105,7 +108,7 @@ export function createFiles(ed: Editor) {
 
   // ---- export ------------------------------------------------------------------
   const exportMuseScore = async () => {
-    const path = await save({ filters: [{ name: "MuseScore", extensions: ["mscz", "mscx"] }], defaultPath: `${score()!.title}.mscz` });
+    const path = await save({ filters: [{ name: "MuseScore", extensions: ["mscz", "mscx"] }], defaultPath: fileName("mscz") });
     if (!path) return;
     try {
       await api.exportMscz(path);
@@ -116,7 +119,7 @@ export function createFiles(ed: Editor) {
   };
   const exportAs = async (kind: "midi" | "xml") => {
     const ext = kind === "midi" ? "mid" : "musicxml";
-    const path = await save({ filters: [{ name: kind === "midi" ? "MIDI" : "MusicXML", extensions: [ext] }], defaultPath: `${score()!.title}.${ext}` });
+    const path = await save({ filters: [{ name: kind === "midi" ? "MIDI" : "MusicXML", extensions: [ext] }], defaultPath: fileName(ext) });
     if (!path) return;
     try {
       await (kind === "midi" ? api.exportMidi(path) : api.exportMusicxml(path));
@@ -126,7 +129,7 @@ export function createFiles(ed: Editor) {
     }
   };
   const exportPdf = async () => {
-    const path = await save({ filters: [{ name: "PDF", extensions: ["pdf"] }], defaultPath: `${score()!.title}.pdf` });
+    const path = await save({ filters: [{ name: "PDF", extensions: ["pdf"] }], defaultPath: fileName("pdf") });
     if (!path) return;
     try {
       setStatus("Generando PDF…");
@@ -139,11 +142,10 @@ export function createFiles(ed: Editor) {
   /** Parts for the players: one PDF with the part under the cursor, or one PDF per part in a folder. Runs of rests are grouped. */
   const exportParts = async (kind: "one" | "all") => {
     const s = score()!;
-    const safe = (t: string) => t.replace(/[\\/:*?"<>|]/g, "_");
     try {
       if (kind === "one") {
         const i = cursor().part;
-        const path = await save({ filters: [{ name: "PDF", extensions: ["pdf"] }], defaultPath: `${s.title} - ${s.parts[i].name}.pdf` });
+        const path = await save({ filters: [{ name: "PDF", extensions: ["pdf"] }], defaultPath: `${safe(`${s.title} - ${s.parts[i].name}`)}.pdf` });
         if (!path) return;
         setStatus("Generando la parte…");
         await api.exportPdf(path, scoreToSvgPages(extractParts(s, [i]), { multiRests: true }));

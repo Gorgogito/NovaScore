@@ -63,8 +63,9 @@ export type AudioOptions = { minAmplitude?: number; minRelative?: number; tempo?
 
 export const api = {
   getScore: () => invoke<Score>("get_score"),
-  newScore: (title: string, num: number, den: number, fifths: number, measures: number) =>
-    invoke<Score>("new_score", { title, num, den, fifths, measures }),
+  newScore: (title: string, composer: string, num: number, den: number, fifths: number, measures: number) =>
+    invoke<Score>("new_score", { title, composer, num, den, fifths, measures }),
+  setHeader: (title: string, composer: string) => invoke<Score>("set_header", { title, composer }),
 
   enterNote: (part: number, voice: number, measure: number, start: number, ticks: number, p: Pitch) =>
     invoke<Entered>("enter_note", { part, voice, measure, start, ticks, step: p.step, alter: p.alter, octave: p.octave }),

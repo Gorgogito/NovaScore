@@ -16,6 +16,7 @@ import { Dialogs } from "./ui/Dialogs";
 import { MenuBar } from "./ui/MenuBar";
 import { HelpDialog } from "./ui/HelpDialog";
 import { MeasureDialog } from "./ui/MeasureDialog";
+import { ScoreDialog } from "./ui/ScoreDialog";
 import { LeftPanel } from "./ui/LeftPanel";
 import { TextEditors } from "./ui/TextEditors";
 import { Toolbars } from "./ui/Toolbars";
@@ -32,15 +33,19 @@ export default function App() {
   const [panel, setPanel] = createSignal<Panel | null>("palettes");
   const [help, setHelp] = createSignal<Help | null>(null);
   const [measureDialog, setMeasureDialog] = createSignal(false);
-  const ctx: AppContext = { ed, files, assistant, fret, text, playback, zoom, setZoom, panel, setPanel, help, setHelp, measureDialog, setMeasureDialog };
+  const [scoreDialog, setScoreDialog] = createSignal(false);
+  const ctx: AppContext = { ed, files, assistant, fret, text, playback, zoom, setZoom, panel, setPanel, help, setHelp, measureDialog, setMeasureDialog, scoreDialog, setScoreDialog };
   const registry = createAppCommands(ctx);
   const menus = buildMenus(registry);
   const { Cell } = createCommandControls(registry);
 
   // ---- keyboard ----------------------------------------------------------
   const onKey = async (e: KeyboardEvent) => {
-    if (measureDialog()) {
-      if (e.key === "Escape") setMeasureDialog(false);
+    if (measureDialog() || scoreDialog()) {
+      if (e.key === "Escape") {
+        setMeasureDialog(false);
+        setScoreDialog(false);
+      }
       return;
     }
     if (help()) {
@@ -88,7 +93,7 @@ export default function App() {
           <main class="canvas">
             <Show when={ed.score() && ed.layout()} fallback={<p class="loading">Cargando…</p>}>
               <div class="page" style={{ width: `${zoom()}%` }}>
-                <ScoreView score={ed.shown()!} layout={ed.layout()!} cursor={ed.cursor()} chosen={ed.chosenIndex()} selection={ed.selection()} playing={playback.playing()} inputMode={ed.inputMode()} onPick={ed.onPick} onPickMeasure={ed.selectMeasure} onMark={ed.selectMark} mark={ed.mark()} onChordClick={(c, x, y) => text.openChordEditor(c.measure, c.tick, x, y)} onTabClick={ed.cycleString} fretLine={fret.fretMode() && fret.tuning() ? { part: ed.cursor().part, string: fret.fretString() } : null} />
+                <ScoreView score={ed.shown()!} layout={ed.layout()!} cursor={ed.cursor()} chosen={ed.chosenIndex()} selection={ed.selection()} playing={playback.playing()} inputMode={ed.inputMode()} onPick={ed.onPick} onPickMeasure={ed.selectMeasure} onEditHeader={() => setScoreDialog(true)} onMark={ed.selectMark} mark={ed.mark()} onChordClick={(c, x, y) => text.openChordEditor(c.measure, c.tick, x, y)} onTabClick={ed.cycleString} fretLine={fret.fretMode() && fret.tuning() ? { part: ed.cursor().part, string: fret.fretString() } : null} />
               </div>
             </Show>
           </main>
@@ -115,6 +120,18 @@ export default function App() {
           onApply={(ticks) => {
             setMeasureDialog(false);
             void ed.run(api.setMeasureLen(ed.cursor().m, ticks));
+          }}
+        />
+      </Show>
+      <Show when={scoreDialog() && ed.score()}>
+        <ScoreDialog
+          title={ed.score()!.title}
+          composer={ed.score()!.composer}
+          onCancel={() => setScoreDialog(false)}
+          onApply={(title, composer) => {
+            setScoreDialog(false);
+            // nothing changed: no undo step and no unsaved mark
+            if (title.trim() !== ed.score()!.title || composer.trim() !== ed.score()!.composer) void ed.run(api.setHeader(title, composer));
           }}
         />
       </Show>

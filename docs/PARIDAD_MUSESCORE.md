@@ -35,7 +35,7 @@ Leyenda: ✅ está · 🟡 parcial · ❌ falta
 | Modos de entrada (inserción, por duración, repitch, tiempo real) | ❌ | |
 | Entrada con teclado MIDI | ❌ | |
 | Arrastrar notas y elementos con el ratón | ❌ | |
-| Editar título, compositor y datos del proyecto | ❌ | El título se fija al crear; el compositor no se edita |
+| Editar título, compositor y datos del proyecto | 🟡 | Título y compositor; sin subtítulo, letrista ni derechos |
 | Buscar / ir a compás, línea de tiempo, navegador | ❌ | |
 | Implode / explode, reagrupar ritmos | ❌ | |
 

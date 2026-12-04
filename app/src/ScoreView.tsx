@@ -101,6 +101,8 @@ interface Props {
   selection?: Selection | null;
   /** Double click on a measure (outside note entry). */
   onPickMeasure?: (part: number, m: number) => void;
+  /** Double click on the title or the composer. */
+  onEditHeader?: () => void;
   /** Click on a slur, line, dynamic or staff text, and the one that is selected. */
   onMark?: (mark: Mark) => void;
   mark?: Mark | null;
@@ -1066,11 +1068,11 @@ export function ScoreView(props: Props) {
   return (
     <svg ref={svg} class="score" viewBox={`0 0 ${props.layout.width} ${props.layout.height}`} width={props.printMode ? String(props.layout.width) : "100%"} height={props.printMode ? String(props.layout.height) : undefined} role="img" aria-label="Partitura">
       <Show when={props.showTitle !== false}>
-        <text x={props.layout.width / 2} y={50} text-anchor="middle" font-size="26" font-weight="600" fill="var(--ink)" font-family="Georgia, serif">
+        <text class="score-title" onDblClick={() => props.onEditHeader?.()} x={props.layout.width / 2} y={50} text-anchor="middle" font-size="26" font-weight="600" fill="var(--ink)" font-family="Georgia, serif">
           {props.score.title}
         </text>
         <Show when={props.score.composer}>
-          <text x={props.layout.width - 40} y={78} text-anchor="end" font-size="13" fill="var(--ink-dim)" font-family="Georgia, serif">{props.score.composer}</text>
+          <text class="score-composer" onDblClick={() => props.onEditHeader?.()} x={props.layout.width - 40} y={78} text-anchor="end" font-size="13" fill="var(--ink-dim)" font-family="Georgia, serif">{props.score.composer}</text>
         </Show>
       </Show>
       <Show when={props.footer}>

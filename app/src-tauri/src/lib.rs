@@ -30,12 +30,14 @@ fn get_score(state: State<AppState>) -> Score {
 }
 
 #[tauri::command]
-fn new_score(state: State<AppState>, title: String, num: u32, den: u32, fifths: i8, measures: usize) -> Result<Score, String> {
+fn new_score(state: State<AppState>, title: String, composer: Option<String>, num: u32, den: u32, fifths: i8, measures: usize) -> Result<Score, String> {
     if num == 0 || num > 32 || !matches!(den, 1 | 2 | 4 | 8 | 16) {
         return Err("invalid time signature".into());
     }
     let mut doc = lock(&state);
-    doc.replace(Score::new_piano(&title, TimeSig { num, den }, fifths.clamp(-7, 7), measures.clamp(1, 500)));
+    let mut score = Score::new_piano(title.trim(), TimeSig { num, den }, fifths.clamp(-7, 7), measures.clamp(1, 500));
+    score.composer = composer.unwrap_or_default().trim().to_string();
+    doc.replace(score);
     Ok(doc.score.clone())
 }
 
@@ -669,6 +671,19 @@ fn remove_pitch(state: State<AppState>, part: usize, voice: usize, measure: usiz
     Ok(doc.score.clone())
 }
 
+/// Title and composer, as one undo step.
+#[tauri::command]
+fn set_header(state: State<AppState>, title: String, composer: String) -> Res {
+    let mut doc = lock(&state);
+    doc.edit(|s| {
+        s.title = title.trim().to_string();
+        s.composer = composer.trim().to_string();
+        Ok(())
+    })
+    .map_err(|e| e.to_string())?;
+    Ok(doc.score.clone())
+}
+
 #[tauri::command]
 fn insert_measures(state: State<AppState>, at: usize, count: usize) -> Res {
     let mut doc = lock(&state);
@@ -1008,7 +1023,7 @@ pub fn run() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
-            get_score, toggle_repeat, toggle_marker, set_jump, set_dynamic, set_text, set_lyric, set_lyric_extend, set_string, toggle_articulation, toggle_spanner, remove_spanners, add_part, remove_part, update_part, new_score, enter_note, add_pitch, toggle_tie, get_sounds, export_pdf, export_mscz, startup_export, startup_export_part, quit, export_midi, export_musicxml, import_musicxml, import_midi, import_mscz, import_audio, omr_startup, omr_status, set_omr_path, import_omr, cancel_omr, piano_model_status, download_piano_model, cancel_piano_download, delete_piano_model, enter_rest, make_tuplet, clear_tuplet, delete_event, transpose_event, add_measures, insert_measures, delete_measures, copy_events, cut_events, paste_events, repeat_events, set_duration, edit_pitch, remove_pitch, delete_events, transpose_events, toggle_articulation_events, set_dynamic_events, toggle_spanners, remove_spanners_spans,
+            get_score, toggle_repeat, toggle_marker, set_jump, set_dynamic, set_text, set_lyric, set_lyric_extend, set_string, toggle_articulation, toggle_spanner, remove_spanners, add_part, remove_part, update_part, new_score, enter_note, add_pitch, toggle_tie, get_sounds, export_pdf, export_mscz, startup_export, startup_export_part, quit, export_midi, export_musicxml, import_musicxml, import_midi, import_mscz, import_audio, omr_startup, omr_status, set_omr_path, import_omr, cancel_omr, piano_model_status, download_piano_model, cancel_piano_download, delete_piano_model, enter_rest, make_tuplet, clear_tuplet, delete_event, transpose_event, add_measures, insert_measures, delete_measures, copy_events, cut_events, paste_events, repeat_events, set_duration, set_header, edit_pitch, remove_pitch, delete_events, transpose_events, toggle_articulation_events, set_dynamic_events, toggle_spanners, remove_spanners_spans,
             set_tech, set_time, set_measure_len, set_barline, set_fifths, set_key, transpose_range, set_tempo_at, remove_tempo, set_joined, set_clef_at, remove_clef, detect_chords, set_chord, add_accompaniment, continue_phrase, harmonize, review_score, clear_chords, undo, redo, save_score, load_score, autosave, recovery_info, recover_score, discard_recovery
         ])
         .run(tauri::generate_context!())

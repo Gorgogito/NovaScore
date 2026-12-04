@@ -372,6 +372,13 @@ El punto 4 va por bloques: **4a** duración y barra por compás (hecho), 4b camb
 - Comprobado: 223 pruebas del núcleo, 17 del frontend, 15 de la interfaz (14 comprobaciones en `pitches.test.js`), captura revisada y MuseScore sobre `samples/alteraciones.musicxml`: sonidos idénticos y, tras convertir con MuseScore a MusicXML, la grafía de las 15 notas idéntica.
 - Límites: con varias notas seleccionadas las alteraciones solo quedan pendientes; en percusión no se elige con clic; la selección de una nota no se distingue en tablatura; nada probado a mano.
 
+### Paridad con MuseScore, fase 1 (e): título y compositor (2026-12-04)
+
+- Archivo ▸ «Propiedades de la partitura…» o doble clic sobre el título o el compositor (`ui/ScoreDialog.tsx`, comando `set_header`, un paso de deshacer). La partitura nueva admite compositor.
+- Los nombres de archivo propuestos al guardar y exportar sustituyen los caracteres que Windows rechaza.
+- Comprobado: 17 pruebas del frontend, 16 de la interfaz (10 comprobaciones en `header.test.js`) y MuseScore: título con comillas, `&`, `<>` y compositor llegan intactos desde el `.mscz`. El núcleo no cambió.
+- Límites: sin subtítulo, letrista ni derechos (al reescribir un `.mscz` ajeno se pierden, como antes); un título vacío vuelve como «Sin título» al reabrir `.mscz` o MusicXML; los diálogos de guardar no se probaron.
+
 ### Requisitos de hardware orientativos
 Basic Pitch: CPU, ~1–2 GB RAM. Demucs/MT3/piano de alta precisión: GPU NVIDIA con ≥6–8 GB VRAM recomendable. Audiveris: Java 17+, ~2 GB RAM.
 
