@@ -47,7 +47,7 @@ export const systemTexts = (score: Score, m: LMeasure) => {
   return m.lanes.flatMap((l) => l.events).filter((le) => le.ev.system_text).map((le) => {
     const tempo = printedTempos(score).some((c) => c.measure === m.index && c.tick === le.ev.start);
     const after = letter && le.ev.start === 0 ? m.x + rehearsalWidth(letter) + 8 : le.x - 2;
-    return { x: Math.max(le.x - 2, after) + (tempo ? 62 : 0), text: le.ev.system_text! };
+    return { x: Math.max(le.x - 2, after) + (tempo ? 62 : 0), text: le.ev.system_text!, adjust: le.ev.adjust?.find((a) => a.of === "system") };
   });
 };
 

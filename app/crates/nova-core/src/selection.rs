@@ -199,7 +199,7 @@ mod tests {
 
     #[test]
     fn spanners_of_several_parts_toggle_together_and_failures_change_nothing() {
-        let sp = Spanner { kind: SpannerKind::Slur, voice: 0, start: SpPos { measure: 0, tick: 0 }, end: SpPos { measure: 0, tick: 480 }, endings: 0 };
+        let sp = Spanner { kind: SpannerKind::Slur, voice: 0, start: SpPos { measure: 0, tick: 0 }, end: SpPos { measure: 0, tick: 480 }, endings: 0, adjust: Default::default() };
         let mut doc = Document::new(score());
         doc.edit(|s| s.toggle_spanner(0, sp).map(|_| ())).unwrap();
         assert!(doc.edit(|s| s.toggle_spanners(&[(0, sp), (1, sp)])).unwrap());

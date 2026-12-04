@@ -11,6 +11,7 @@ use crate::holds::{Breath, Fermata};
 use crate::grace::{Grace, MAX_GRACES};
 use crate::effects::{Arpeggio, Gliss, Tremolo};
 use crate::io::{build_measures, ImportReport, Raw};
+use crate::adjust::{slur_below, Adjusted, Target};
 use crate::*;
 use roxmltree::{Document, Node};
 use std::collections::{BTreeSet, HashMap};
@@ -224,7 +225,7 @@ fn staff_text_of(n: Node) -> Option<String> {
     }
     let mut text = None;
     for c in n.children().filter(|c| c.is_element()) {
-        if c.has_tag_name("eid") {
+        if c.has_tag_name("eid") || ADJUSTABLE.contains(&c.tag_name().name()) {
             continue; // MuseScore 4.4+ gives every element an id: it says nothing about the text
         }
         if c.has_tag_name("text") && c.children().all(|k| k.is_text()) {
@@ -235,6 +236,52 @@ fn staff_text_of(n: Node) -> Option<String> {
     }
     text
 }
+
+/// `<visible>`, `<color>` and `<offset>` written on an element (offsets in staff spaces).
+fn adjust_of(n: Node) -> Adjust {
+    let attr = |c: Node, name: &str| c.attribute(name).and_then(|v| v.parse::<f64>().ok());
+    let tenths = |v: Option<f64>| v.map_or(0, |v| (v * 10.0).round().clamp(-1000.0, 1000.0) as i32);
+    let mut a = Adjust { hidden: text_of(n, "visible").is_some_and(|v| v.trim() == "0"), ..Adjust::default() };
+    if let Some(c) = child(n, "color") {
+        let byte = |name: &str| attr(c, name).map(|v| v.clamp(0.0, 255.0) as u8);
+        // black is what everything is anyway
+        a.color = byte("r").zip(byte("g")).zip(byte("b")).map(|((r, g), b)| [r, g, b]).filter(|&c| c != [0, 0, 0]);
+    }
+    if let Some(o) = child(n, "offset") {
+        (a.x, a.y) = (tenths(attr(o, "x")), tenths(attr(o, "y")));
+    }
+    a
+}
+
+/// The same for a line or slur element (`<HairPin>`, `<Slur>`...), with how its ends and curve were moved.
+fn spanner_adjust_of(n: Node, below: bool) -> Adjust {
+    let attr = |c: Node, name: &str| c.attribute(name).and_then(|v| v.parse::<f64>().ok()).map_or(0, |v| (v * 10.0).round().clamp(-1000.0, 1000.0) as i32);
+    let mut a = adjust_of(n);
+    if let Some(s) = child(n, "SlurSegment") {
+        let point = |name: &str| child(s, name).map(|c| (attr(c, "x"), attr(c, "y")));
+        if let Some((x, y)) = point("o1") {
+            (a.x, a.y) = (x, y);
+        }
+        if let Some((x, y)) = point("o4") {
+            (a.x2, a.y2) = (x - a.x, y - a.y);
+        }
+        if let Some((_, y)) = point("o2") {
+            a.bulge = if below { y } else { -y };
+        }
+    }
+    if let Some(s) = child(n, "Segment") {
+        if let Some(o) = child(s, "offset") {
+            (a.x, a.y) = (attr(o, "x"), attr(o, "y"));
+        }
+        if let Some(o) = child(s, "off2") {
+            (a.x2, a.y2) = (attr(o, "x"), attr(o, "y"));
+        }
+    }
+    a
+}
+
+/// The settings of an element that `adjust_of` reads.
+const ADJUSTABLE: [&str; 3] = ["visible", "color", "offset"];
 
 /// A line or page break of a measure.
 fn break_of(n: Node) -> Option<LayoutBreak> {
@@ -261,7 +308,7 @@ fn plain_text_of(n: Node) -> Option<String> {
     let mut text = None;
     for c in n.children().filter(|c| c.is_element()) {
         match c.tag_name().name() {
-            "eid" | "direction" | "placement" => {}
+            "eid" | "direction" | "placement" | "visible" | "color" | "offset" => {}
             "text" if c.descendants().filter(|k| k.is_element() && *k != c).all(|k| matches!(k.tag_name().name(), "b" | "i" | "u")) => {
                 let all: String = c.descendants().filter(|k| k.is_text()).filter_map(|k| k.text()).collect();
                 text = Some(all.trim().to_string()).filter(|t| !t.is_empty());
@@ -506,8 +553,8 @@ fn barline_of(n: Node) -> Option<Barline> {
 }
 
 const VOICE_SKIP: [&str; 10] = ["Chord", "Rest", "Tuplet", "endTuplet", "location", "TimeSig", "KeySig", "Clef", "Tempo", "Spanner"];
-const CHORD_SKIP: [&str; 8] = ["durationType", "dots", "Note", "Tuplet", "Spanner", "duration", "BeamMode", "StemDirection"];
-const NOTE_SKIP: [&str; 6] = ["pitch", "tpc", "tpc2", "Tie", "Spanner", "play"];
+const CHORD_SKIP: [&str; 10] = ["durationType", "dots", "Note", "Tuplet", "Spanner", "duration", "BeamMode", "StemDirection", "visible", "color"];
+const NOTE_SKIP: [&str; 8] = ["pitch", "tpc", "tpc2", "Tie", "Spanner", "play", "visible", "color"];
 
 pub fn import_mscx_styled(text: &str, style: Option<String>) -> Result<ImportReport, String> {
     let doc = Document::parse(text).map_err(|e| format!("XML de MuseScore inválido: {e}"))?;
@@ -628,6 +675,9 @@ pub fn import_mscx_styled(text: &str, style: Option<String>) -> Result<ImportRep
     let mut barline_map: std::collections::BTreeMap<usize, Barline> = Default::default();
     let mut rehearsals: std::collections::BTreeMap<usize, String> = Default::default();
     let mut breaks: std::collections::BTreeMap<usize, LayoutBreak> = Default::default();
+    let mut rehearsal_adjusts: std::collections::BTreeMap<usize, Adjust> = Default::default();
+    // keyed by staff, kind, voice and start
+    let mut line_adjusts: HashMap<(usize, SpannerKind, usize, usize, u32), Adjust> = Default::default();
     let mut harmony_chords: Vec<crate::chords::ChordMark> = Vec::new();
     let mut raw_staves: Vec<Vec<Vec<Vec<Raw>>>> = (0..staves.len()).map(|_| Vec::new()).collect(); // staff -> voice -> measure -> events
     let mut measure_extras: Vec<Vec<Vec<String>>> = (0..staves.len()).map(|_| Vec::new()).collect(); // staff -> measure -> fragments
@@ -768,6 +818,7 @@ pub fn import_mscx_styled(text: &str, style: Option<String>) -> Result<ImportRep
                 let mut pending_expression: Option<String> = None;
                 let mut pending_stem: Option<StemDir> = None;
                 let mut pending_grace: Vec<Grace> = Vec::new();
+                let mut pending_adjust: Vec<(Target, Adjust)> = Vec::new();
                 let mut pending_dyn: Option<Dynamic> = None;
                 let mut pending_text: Option<String> = None;
                 let mut pending_bend: Option<u8> = None;
@@ -783,6 +834,10 @@ pub fn import_mscx_styled(text: &str, style: Option<String>) -> Result<ImportRep
                     let native_text = staff_text_of(el);
                     if native_dyn {
                         pending_dyn = dynamic_of(el);
+                        pending_adjust.push((Target::Dynamic, adjust_of(el)));
+                    }
+                    if native_text.is_some() {
+                        pending_adjust.push((Target::Text, adjust_of(el)));
                     }
                     if let Some(t) = &native_text {
                         // on a tablature staff a text like "full" is a bend, not a text of the note
@@ -831,9 +886,16 @@ pub fn import_mscx_styled(text: &str, style: Option<String>) -> Result<ImportRep
                         match el.tag_name().name() {
                             "RehearsalMark" => {
                                 rehearsals.entry(mi).or_insert_with(|| t.clone());
+                                rehearsal_adjusts.entry(mi).or_insert_with(|| adjust_of(el));
                             }
-                            "SystemText" => pending_system = Some(t.clone()),
-                            _ => pending_expression = Some(t.clone()),
+                            "SystemText" => {
+                                pending_system = Some(t.clone());
+                                pending_adjust.push((Target::System, adjust_of(el)));
+                            }
+                            _ => {
+                                pending_expression = Some(t.clone());
+                                pending_adjust.push((Target::Expression, adjust_of(el)));
+                            }
                         }
                     }
                     // the direction of a whole beam goes to its first chord
@@ -869,6 +931,9 @@ pub fn import_mscx_styled(text: &str, style: Option<String>) -> Result<ImportRep
                                     _ => (hairpin_kind(child(el, "HairPin").and_then(|h| int_of(h, "subtype"))), 0),
                                 };
                                 let (m, t) = location_of(child(el, "next").unwrap());
+                                if let Some(how) = el.attribute("type").and_then(|tag| child(el, tag)).map(|n| spanner_adjust_of(n, false)).filter(|a| !a.is_default()) {
+                                    line_adjusts.insert((si, kind, vi, mi, pos.max(0) as u32), how);
+                                }
                                 sp_rel.push((kind, vi, (mi, pos), m, t, endings));
                             }
                         }
@@ -1006,6 +1071,16 @@ pub fn import_mscx_styled(text: &str, style: Option<String>) -> Result<ImportRep
                                         "Spanner" if c.attribute("type") == Some("Slur") => {
                                             if let Some(nx) = child(c, "next") {
                                                 let (m, t) = location_of(nx);
+                                                if let Some(n) = child(c, "Slur") {
+                                                    // which side it is on, as the writer works it out
+                                                    let mut at = crate::Event::new(0, 0, Content::note(pitches.clone(), false));
+                                                    at.stem = child(el, "StemDirection").and_then(|s| s.text()).and_then(StemDir::from_name);
+                                                    let voices = me.children().filter(|c| c.has_tag_name("voice")).count() > 1;
+                                                    let how = spanner_adjust_of(n, slur_below(Some(&at), staves[si].clef, voices, vi));
+                                                    if !how.is_default() {
+                                                        line_adjusts.insert((si, SpannerKind::Slur, vi, mi, pos.max(0) as u32), how);
+                                                    }
+                                                }
                                                 sp_rel.push((SpannerKind::Slur, vi, (mi, pos), m, t, 0));
                                             }
                                         }
@@ -1037,7 +1112,18 @@ pub fn import_mscx_styled(text: &str, style: Option<String>) -> Result<ImportRep
                                         }
                                     }
                                 }
-                                raws.push(Raw { start: pos.max(0) as u32, ticks: real.max(0) as u32, pitches, rest, tie, tup, extras, dynamic: pending_dyn.take(), articulations, strings: if staves[si].tab { note_strings } else { Vec::new() }, text: pending_text.take(), tech: tech_read, system_text: pending_system.take(), expression: pending_expression.take(), stem: text_of(el, "StemDirection").and_then(|t| StemDir::from_name(&t)).or(pending_stem.take()), beam: text_of(el, "BeamMode").and_then(|t| BeamMode::from_mscx(&t)), file_beam: None, fermata: pending_fermata.take().map(|f| f.0), breath: None, grace: Some(std::mem::take(&mut pending_grace)).filter(|_| !rest).unwrap_or_default(), arpeggio: el.children().find_map(|c| match native_effect(c) { Some(Native::Arpeggio(a)) => Some(a), _ => None }), tremolo: el.children().find_map(|c| match native_effect(c) { Some(Native::Tremolo(t)) => Some(t), _ => None }), gliss: el.children().filter(|c| c.has_tag_name("Note") && !staves[si].tab).flat_map(|note| note.children()).find(|c| c.has_tag_name("Spanner") && c.attribute("type") == Some("Glissando") && child(*c, "next").is_some()).map(|c| if child(c, "Glissando").and_then(|g| text_of(g, "subtype")).as_deref() == Some("1") { Gliss::Wavy } else { Gliss::Straight }), lyrics: if rest { Vec::new() } else { el.children().filter_map(|c| lyric_of(c)).map(|(mut l, ext)| { if ext > 0 { l.extend_to = Some(SpPos { measure: mi, tick: (pos + real + ext as i64).max(0) as u32 }); } l }).collect() } });
+                                let mut own = adjust_of(el);
+                                if let Some(note) = el.children().find(|c| c.has_tag_name("Note")) {
+                                    let n = adjust_of(note);
+                                    own.hidden |= n.hidden;
+                                    own.color = own.color.or(n.color);
+                                }
+                                (own.x, own.y) = (0, 0);
+                                let mut adjust: Vec<Adjusted> = pending_adjust.drain(..).filter(|(_, a)| !a.is_default()).map(|(of, how)| Adjusted { of, how }).collect();
+                                if !own.is_default() {
+                                    adjust.push(Adjusted { of: Target::Note, how: own });
+                                }
+                                raws.push(Raw { adjust, start: pos.max(0) as u32, ticks: real.max(0) as u32, pitches, rest, tie, tup, extras, dynamic: pending_dyn.take(), articulations, strings: if staves[si].tab { note_strings } else { Vec::new() }, text: pending_text.take(), tech: tech_read, system_text: pending_system.take(), expression: pending_expression.take(), stem: text_of(el, "StemDirection").and_then(|t| StemDir::from_name(&t)).or(pending_stem.take()), beam: text_of(el, "BeamMode").and_then(|t| BeamMode::from_mscx(&t)), file_beam: None, fermata: pending_fermata.take().map(|f| f.0), breath: None, grace: Some(std::mem::take(&mut pending_grace)).filter(|_| !rest).unwrap_or_default(), arpeggio: el.children().find_map(|c| match native_effect(c) { Some(Native::Arpeggio(a)) => Some(a), _ => None }), tremolo: el.children().find_map(|c| match native_effect(c) { Some(Native::Tremolo(t)) => Some(t), _ => None }), gliss: el.children().filter(|c| c.has_tag_name("Note") && !staves[si].tab).flat_map(|note| note.children()).find(|c| c.has_tag_name("Spanner") && c.attribute("type") == Some("Glissando") && child(*c, "next").is_some()).map(|c| if child(c, "Glissando").and_then(|g| text_of(g, "subtype")).as_deref() == Some("1") { Gliss::Wavy } else { Gliss::Straight }), lyrics: if rest { Vec::new() } else { el.children().filter_map(|c| lyric_of(c)).map(|(mut l, ext)| { if ext > 0 { l.extend_to = Some(SpPos { measure: mi, tick: (pos + real + ext as i64).max(0) as u32 }); } l }).collect() } });
                             }
                             pos += real;
                         }
@@ -1216,6 +1302,7 @@ pub fn import_mscx_styled(text: &str, style: Option<String>) -> Result<ImportRep
         for (&mi, text) in &rehearsals {
             if let Some(me) = measures.get_mut(mi) {
                 me.rehearsal = Some(text.clone());
+                me.rehearsal_adjust = rehearsal_adjusts.get(&mi).copied().unwrap_or_default();
             }
         }
         let mut part = Part::new(info.name.clone(), info.clef, info.program, measures);
@@ -1238,7 +1325,8 @@ pub fn import_mscx_styled(text: &str, style: Option<String>) -> Result<ImportRep
                     end = SpPos { measure: end.measure - 1, tick: lens[end.measure - 1] };
                 }
                 let ok = vi < MAX_VOICES && start < end && end.measure < part.measures.len() && end.tick <= lens.get(end.measure).copied().unwrap_or(0);
-                ok.then_some(Spanner { kind, voice: vi as u8, start, end, endings })
+                let adjust = line_adjusts.get(&(si, kind, vi, start.measure, start.tick)).copied().unwrap_or_default();
+                ok.then_some(Spanner { kind, voice: vi as u8, start, end, endings, adjust })
             })
             .collect();
         part.volume = info.volume;

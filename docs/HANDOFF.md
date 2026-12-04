@@ -460,6 +460,16 @@ La fase 3 (grabado y página) va en cuatro bloques: **a** página y saltos (hech
 - Verificado: `tests/skyline.test.ts`, `tests/ui/collisions.test.js` (mide el dibujo real de `samples/colisiones.musicxml`), revisión visual del PDF de varias muestras; con 12 partes × 300 compases la pasada tarda unos 50 ms. No probado a mano ni con una partitura real larga.
 - La prueba UI «cambios sin guardar y recuperación» es intermitente en la batería completa (falló dos veces; sola pasa).
 
+### Paridad con MuseScore, fase 3 (c): ajuste manual y propiedades (2026-12-04)
+- Modelo (`nova-core/src/adjust.rs`): `Adjust{x,y,x2,y2,bulge,hidden,color}` en décimas de espacio (y hacia abajo), en `Event.adjust` (nota, dinámica, textos), `Spanner.adjust` y `Measure.rehearsal_adjust`. `Score::set_adjust(items, patch)` es un paso de deshacer; `Document::edit` borra los ajustes de lo que ya no existe. Las notas solo admiten visible y color.
+- El desplazamiento se suma a la posición automática (`engrave.ts` no cuenta con él: un ajuste grande puede volver a chocar).
+- MusicXML: `relative-x/y`, `color`, `bezier-y`, `print-object="no"` (solo notas). Se pierden al exportar: marcas y líneas ocultas, y los ajustes de casillas y trinos.
+- `.mscz`: `visible`, `color`, `offset`, `Segment` (offset/off2, `diagonal`), `SlurSegment` (o1–o4). MuseScore 4.6 conserva y dibuja lo probado (`samples/ajustes.musicxml`).
+- Interfaz: pestaña Propiedades (F6), arrastrar el elemento elegido, flechas (0,1 espacios; con Ctrl 1), Supr también en marcas de ensayo. Frontend: `src/adjust.ts`, `ui/Properties.tsx`.
+- Límites: las barras de viga no toman el color ni se ocultan con sus notas; letra, tempo, acordes y articulaciones no se ajustan; la curvatura de una ligadura que cruza de sistema no se ve.
+- Verificado: pruebas del núcleo (ida y vuelta en ambos formatos), `tests/ui/properties.test.js`, PDF de la muestra y MuseScore. El arrastre se probó con eventos de ratón simulados, no a mano.
+- Intermitentes en la batería UI completa (solas pasan): «cambios sin guardar y recuperación» y «notas de adorno» (una vez agotó el tiempo).
+
 ### Requisitos de hardware orientativos
 Basic Pitch: CPU, ~1–2 GB RAM. Demucs/MT3/piano de alta precisión: GPU NVIDIA con ≥6–8 GB VRAM recomendable. Audiveris: Java 17+, ~2 GB RAM.
 

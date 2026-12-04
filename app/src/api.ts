@@ -1,3 +1,5 @@
+import type { Item } from "./adjust";
+import type { AdjustPatch } from "./types";
 import type { TempoMap } from "./tempo";
 import { invoke } from "@tauri-apps/api/core";
 import type { EventRef } from "./selection";
@@ -129,6 +131,7 @@ export const api = {
   toggleGraceSlur: (part: number, voice: number, measure: number, start: number) => invoke<Score>("toggle_grace_slur", { part, voice, measure, start }),
   setTextOf: (part: number, voice: number, measure: number, start: number, kind: TextKind, text: string) => invoke<Score>("set_text_of", { part, voice, measure, start, kind, text }),
   setRehearsal: (measure: number, text: string) => invoke<Score>("set_rehearsal", { measure, text }),
+  setAdjust: (items: Item[], patch: AdjustPatch) => invoke<Score>("set_adjust", { items, patch }),
   setPage: (page: PageSetup | null) => invoke<Score>("set_page", { page }),
   toggleBreak: (measure: number, kind: LayoutBreak) => invoke<Score>("toggle_break", { measure, kind }),
   setNumbering: (kind: Numbering) => invoke<Score>("set_numbering", { kind }),

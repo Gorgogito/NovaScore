@@ -107,8 +107,8 @@ Es la distancia más grande: la maquetación actual (`layout.ts`) son unas 400 l
 | Tamaño de página, márgenes, tamaño de pentagrama | ✅ | Papel, orientación, cuatro márgenes y tamaño; MusicXML, `.mscz` y PDF. Sin márgenes distintos en páginas pares |
 | Saltos de sistema y de página, espaciado manual | 🟡 | Saltos de sistema y de página. Sin saltos de sección, espaciadores ni ajuste del ancho de los compases |
 | Evitar colisiones automáticamente | 🟡 | Marcas, textos, letra, dinámicas, líneas y ligaduras se apartan de las notas y entre sí; pentagramas y sistemas se separan si hace falta. No ajusta el espaciado horizontal ni las partes solo en tablatura |
-| Panel de propiedades | ❌ | |
-| Ajustar a mano la posición y forma de elementos | ❌ | |
+| Panel de propiedades | 🟡 | Visible, color, posición, extremos y curvatura; plica y viga de las notas. Sin el resto de opciones de MuseScore (tamaño, fuente, autocolocación…) |
+| Ajustar a mano la posición y forma de elementos | 🟡 | Arrastrar, flechas y panel: dinámicas, textos, marcas de ensayo, líneas y ligaduras. No tempo, acordes, letra ni articulaciones |
 | Estilo de la partitura y archivos de estilo | ❌ | Solo se conserva el de un `.mscz` importado |
 | Fuentes musicales alternativas | ❌ | |
 | Marcos, imágenes, secciones/movimientos | ❌ | |

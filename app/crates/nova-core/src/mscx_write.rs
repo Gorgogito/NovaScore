@@ -5,6 +5,7 @@
 //! dynamics, articulations, lyrics, repeats, instruments and style survive a round trip.
 
 use crate::page::PageSetup;
+use crate::adjust::{slur_below, Target};
 use crate::engraving::Numbering;
 use crate::effects::{Gliss, Tremolo};
 use crate::*;
@@ -175,10 +176,10 @@ fn part_groups(score: &Score) -> Vec<Vec<usize>> {
 /// Slur and hairpin markers attached to one event (locations are relative to that event).
 #[derive(Default, Clone)]
 struct Marks {
-    slur_start: Vec<(i32, i64)>,
+    slur_start: Vec<(i32, i64, String)>,
     slur_end: Vec<(i32, i64)>,
     /// (kind, volta endings, volta closed by a repeat, location of the end)
-    hp_start: Vec<(SpannerKind, u8, bool, i32, i64)>,
+    hp_start: Vec<(SpannerKind, u8, bool, i32, i64, String)>,
     hp_end: Vec<(SpannerKind, i32, i64)>,
     /// Octaves between sounding and written pitch of this event (octave lines).
     oct: i32,
@@ -271,8 +272,12 @@ fn compute_marks(score: &Score, part: &Part, voice: usize, mi: usize, evs: &[Eve
         if a.measure == mi {
             if let Some(i) = evs.iter().position(|e| e.start == a.tick) {
                 match sp.kind {
-                    SpannerKind::Slur => marks[i].slur_start.push((dm, dt)),
-                    k => marks[i].hp_start.push((k, sp.endings, part.measures.get(b.measure).map_or(false, |m| m.end_repeat > 0), dm, dt)),
+                    SpannerKind::Slur => {
+                        let voices = part.measures.get(mi).is_some_and(|m| !m.voices.iter().all(Vec::is_empty));
+                        let below = slur_below(evs.get(i), part.clef, voices, voice);
+                        marks[i].slur_start.push((dm, dt, spanner_adjust_xml(sp.adjust, true, below, "                ")));
+                    }
+                    k => marks[i].hp_start.push((k, sp.endings, part.measures.get(b.measure).map_or(false, |m| m.end_repeat > 0), dm, dt, spanner_adjust_xml(sp.adjust, false, false, "              "))),
                 }
             }
         }
@@ -295,10 +300,52 @@ fn compute_marks(score: &Score, part: &Part, voice: usize, mi: usize, evs: &[Eve
     (marks, tail)
 }
 
-fn write_slur_marker(out: &mut String, indent: &str, start: bool, loc: (i32, i64)) {
+/// `<visible>`, `<color>` and `<offset>` of an element, in staff spaces.
+fn adjust_xml(a: Adjust, indent: &str, offset: bool) -> String {
+    let mut s = String::new();
+    if a.hidden {
+        let _ = writeln!(s, "{indent}<visible>0</visible>");
+    }
+    if let Some([r, g, b]) = a.color {
+        let _ = writeln!(s, "{indent}<color r=\"{r}\" g=\"{g}\" b=\"{b}\" a=\"255\"/>");
+    }
+    if offset && (a.x != 0 || a.y != 0) {
+        let _ = writeln!(s, "{indent}<offset x=\"{}\" y=\"{}\"/>", f64::from(a.x) / 10.0, f64::from(a.y) / 10.0);
+    }
+    s
+}
+
+/// The settings inside a line or slur element. `below`: which side a slur is on, for its curvature.
+fn spanner_adjust_xml(a: Adjust, slur: bool, below: bool, indent: &str) -> String {
+    let mut s = adjust_xml(a, indent, false);
+    let sp = |v: i32| f64::from(v) / 10.0;
+    if slur {
+        if a.x != 0 || a.y != 0 || a.x2 != 0 || a.y2 != 0 || a.bulge != 0 {
+            let bend = if below { a.bulge } else { -a.bulge };
+            let _ = write!(
+                s,
+                "{indent}<SlurSegment>\n{indent}  <no>0</no>\n{indent}  <o1 x=\"{}\" y=\"{}\"/>\n{indent}  <o2 x=\"0\" y=\"{}\"/>\n{indent}  <o3 x=\"0\" y=\"{}\"/>\n{indent}  <o4 x=\"{}\" y=\"{}\"/>\n{indent}  </SlurSegment>\n",
+                sp(a.x), sp(a.y), sp(bend), sp(bend), sp(a.x + a.x2), sp(a.y + a.y2)
+            );
+        }
+    } else if a.x != 0 || a.y != 0 || a.x2 != 0 || a.y2 != 0 {
+        // without it MuseScore keeps a line level
+        if a.y2 != 0 {
+            let _ = writeln!(s, "{indent}<diagonal>1</diagonal>");
+        }
+        let _ = write!(
+            s,
+            "{indent}<Segment>\n{indent}  <subtype>0</subtype>\n{indent}  <offset x=\"{}\" y=\"{}\"/>\n{indent}  <off2 x=\"{}\" y=\"{}\"/>\n{indent}  </Segment>\n",
+            sp(a.x), sp(a.y), sp(a.x2), sp(a.y2)
+        );
+    }
+    s
+}
+
+fn write_slur_marker(out: &mut String, indent: &str, start: bool, loc: (i32, i64), how: &str) {
     let _ = writeln!(out, "{indent}<Spanner type=\"Slur\">");
     if start {
-        let _ = write!(out, "{indent}  <Slur>\n{indent}    </Slur>\n{indent}  <next>\n{indent}    ");
+        let _ = write!(out, "{indent}  <Slur>\n{how}{indent}    </Slur>\n{indent}  <next>\n{indent}    ");
         write_location(out, loc.0, loc.1);
         let _ = writeln!(out, "\n{indent}    </next>");
     } else {
@@ -329,11 +376,11 @@ fn line_markup(k: SpannerKind, endings: u8, closed: bool) -> (&'static str, Stri
     }
 }
 
-fn write_hairpin_marker(out: &mut String, indent: &str, k: SpannerKind, ex: (u8, bool), start: bool, loc: (i32, i64)) {
+fn write_hairpin_marker(out: &mut String, indent: &str, k: SpannerKind, ex: (u8, bool), start: bool, loc: (i32, i64), how: &str) {
     let (name, body) = line_markup(k, ex.0, ex.1);
     let _ = writeln!(out, "{indent}<Spanner type=\"{name}\">");
     if start {
-        let _ = write!(out, "{indent}  <{name}>\n{indent}    {body}\n{indent}    </{name}>\n{indent}  <next>\n{indent}    ");
+        let _ = write!(out, "{indent}  <{name}>\n{indent}    {body}\n{how}{indent}    </{name}>\n{indent}  <next>\n{indent}    ");
         write_location(out, loc.0, loc.1);
         let _ = writeln!(out, "\n{indent}    </next>");
     } else {
@@ -425,7 +472,7 @@ fn write_voice(out: &mut String, evs: &[Event], voice: usize, mlen: u32, prev_la
         let _ = group_end;
     }
     for &(k, m, t) in tail {
-        write_hairpin_marker(out, indent, k, (0, false), false, (m, t));
+        write_hairpin_marker(out, indent, k, (0, false), false, (m, t), "");
     }
     // Markup after the last chord
     if let Some(last) = evs.last() {
@@ -439,22 +486,25 @@ fn write_voice(out: &mut String, evs: &[Event], voice: usize, mlen: u32, prev_la
 fn write_event(out: &mut String, evs: &[Event], i: usize, voice: usize, mlen: u32, prev_last: Option<&Event>, next_first: Option<&Event>, indent: &str, mk: &Marks) {
     let e = &evs[i];
     for &(k, m, t) in &mk.hp_end {
-        write_hairpin_marker(out, indent, k, (0, false), false, (m, t));
+        write_hairpin_marker(out, indent, k, (0, false), false, (m, t), "");
     }
-    for &(k, endings, closed, m, t) in &mk.hp_start {
-        write_hairpin_marker(out, indent, k, (endings, closed), true, (m, t));
+    for (k, endings, closed, m, t, how) in &mk.hp_start {
+        write_hairpin_marker(out, indent, *k, (*endings, *closed), true, (*m, *t), how);
     }
     if let Some(d) = e.dynamic {
-        let _ = writeln!(out, "{indent}<Dynamic>\n{indent}  <subtype>{}</subtype>\n{indent}  </Dynamic>", d.name());
+        let how = adjust_xml(e.adjust_of(Target::Dynamic), &format!("{indent}  "), true);
+        let _ = writeln!(out, "{indent}<Dynamic>\n{how}{indent}  <subtype>{}</subtype>\n{indent}  </Dynamic>", d.name());
     }
-    for (tag, text) in [("SystemText", &e.system_text), ("Expression", &e.expression)] {
+    for (tag, text, of) in [("SystemText", &e.system_text, Target::System), ("Expression", &e.expression, Target::Expression)] {
         if let Some(t) = text {
-            let _ = writeln!(out, "{indent}<{tag}>\n{indent}  <text>{}</text>\n{indent}  </{tag}>", t.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;"));
+            let how = adjust_xml(e.adjust_of(of), &format!("{indent}  "), true);
+            let _ = writeln!(out, "{indent}<{tag}>\n{how}{indent}  <text>{}</text>\n{indent}  </{tag}>", t.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;"));
         }
     }
     if let Some(t) = &e.text {
+        let how = adjust_xml(e.adjust_of(Target::Text), &format!("{indent}  "), true);
         let _ = writeln!(out, "{indent}<StaffText>
-{indent}  <text>{}</text>
+{how}{indent}  <text>{}</text>
 {indent}  </StaffText>", t.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;"));
     }
     // A bend has no counterpart in MuseScore without an arrival note, so on the tablature staff it is written the way
@@ -473,12 +523,15 @@ fn write_event(out: &mut String, evs: &[Event], i: usize, voice: usize, mlen: u3
     let in_pair = starts_pair.is_some() || (i > 0 && crate::effects::pair(&evs[i - 1], e).is_some());
     let (dtype, dots) = duration_type(if in_pair { 2 * e.ticks } else { e.notated_ticks() }).unwrap_or(("quarter", 0));
     let dots_xml = if dots > 0 { format!("{indent}  <dots>{dots}</dots>\n") } else { String::new() };
+    let own = e.adjust_of(Target::Note);
     match &e.content {
         Content::Rest => {
             if voice == 0 && e.start == 0 && e.ticks == mlen && e.tuplet.is_none() {
-                let _ = writeln!(out, "{indent}<Rest>\n{indent}  <durationType>measure</durationType>\n{indent}  <duration>{}</duration>\n{indent}  </Rest>", frac(mlen as i64));
+                let how = adjust_xml(own, &format!("{indent}  "), false);
+                let _ = writeln!(out, "{indent}<Rest>\n{how}{indent}  <durationType>measure</durationType>\n{indent}  <duration>{}</duration>\n{indent}  </Rest>", frac(mlen as i64));
             } else {
                 let _ = writeln!(out, "{indent}<Rest>");
+                out.push_str(&adjust_xml(own, &format!("{indent}  "), false));
                 for x in e.extras.iter().filter(|x| x.place == ExtraPlace::Inside) {
                     let _ = writeln!(out, "{indent}  {}", x.xml.trim());
                 }
@@ -569,19 +622,24 @@ fn write_event(out: &mut String, evs: &[Event], i: usize, voice: usize, mlen: u3
                 let _ = writeln!(out, "{indent}  <Spanner type=\"Slur\">\n{indent}    <prev>\n{indent}      <location>\n{indent}        <grace>{at}</grace>\n{indent}        </location>\n{indent}      </prev>\n{indent}    </Spanner>");
             }
             for &loc in &mk.slur_end {
-                write_slur_marker(out, &format!("{indent}  "), false, loc);
+                write_slur_marker(out, &format!("{indent}  "), false, loc, "");
             }
-            for &loc in &mk.slur_start {
-                write_slur_marker(out, &format!("{indent}  "), true, loc);
+            for (m, t, how) in &mk.slur_start {
+                write_slur_marker(out, &format!("{indent}  "), true, (*m, *t), how);
             }
             for x in e.extras.iter().filter(|x| x.place == ExtraPlace::Inside) {
                 let _ = writeln!(out, "{indent}  {}", x.xml.trim());
+            }
+            if (own.hidden || own.color.is_some()) && !e.extras.iter().any(|x| x.xml.starts_with("<Stem>")) {
+                let how = adjust_xml(own, &format!("{indent}    "), false);
+                let _ = writeln!(out, "{indent}  <Stem>\n{how}{indent}    </Stem>");
             }
             for (pk, p) in pitches.iter().enumerate() {
                 let midi = p.midi();
                 // Under an octave line MuseScore stores the written pitch.
                 let written = midi - 12 * mk.oct;
                 let _ = writeln!(out, "{indent}  <Note>");
+                out.push_str(&adjust_xml(own, &format!("{indent}    "), false));
                 for x in e.extras.iter().filter(|x| x.place == ExtraPlace::Note(written)) {
                     let _ = writeln!(out, "{indent}    {}", x.xml.trim());
                 }
@@ -933,8 +991,8 @@ pub fn export_mscx(score: &Score) -> String {
                 let next_first = part.measures.get(mi + 1).and_then(|n| n.voice(v)).and_then(|e| e.first());
                 if let Some(r) = part.measures[mi].rehearsal.as_ref().filter(|_| pi == 0 && v == 0) {
                     let _ = writeln!(x, "          <RehearsalMark>
-            <text>{}</text>
-            </RehearsalMark>", esc(r));
+{}            <text>{}</text>
+            </RehearsalMark>", adjust_xml(part.measures[mi].rehearsal_adjust, "            ", true), esc(r));
                 }
                 let (marks, tail) = compute_marks(score, part, v, mi, evs);
                 write_voice(&mut x, evs, v, mlen, prev_last, next_first, "          ", &marks, &tail);
@@ -1179,7 +1237,7 @@ mod tests {
         assert_eq!(ev[0].lyrics, vec![Lyric { verse: 0, text: "la".into(), syllabic: Syllabic::Single, extend_to: None }]);
         assert!(ev[0].extras.iter().any(|x| x.place == ExtraPlace::Note(72) && x.xml.contains("Fingering")));
         assert!(ev[1].extras.iter().all(|x| !x.xml.contains("Slur")), "slurs become real spanners, not copied markup");
-        assert_eq!(s.parts[0].spanners, vec![Spanner { kind: SpannerKind::Slur, voice: 0, start: SpPos { measure: 0, tick: 0 }, end: SpPos { measure: 0, tick: 960 }, endings: 0 }]);
+        assert_eq!(s.parts[0].spanners, vec![Spanner { kind: SpannerKind::Slur, voice: 0, start: SpPos { measure: 0, tick: 0 }, end: SpPos { measure: 0, tick: 960 }, endings: 0, adjust: Default::default() }]);
         assert!(ev[1].extras.iter().any(|x| x.place == ExtraPlace::After && x.xml.contains("Fermata")));
         assert!(s.parts[0].measures[0].start_repeat && s.parts[0].measures[0].extras.is_empty()); // <startRepeat/> is native now
         assert!(r.warnings.iter().any(|w| w.contains("Se conservan") && w.contains("calderones")), "{:?}", r.warnings);
@@ -1245,7 +1303,7 @@ mod tests {
         s.put_note(0, 0, 0, 0, 960, vec![p(0, 6)]).unwrap(); // C6 sounding
         s.put_note(0, 0, 0, 960, 960, vec![p(1, 6)]).unwrap();
         s.put_note(0, 0, 1, 0, 1920, vec![p(0, 2)]).unwrap();
-        let sp = |kind, a: (usize, u32), b: (usize, u32)| Spanner { kind, voice: 0, start: SpPos { measure: a.0, tick: a.1 }, end: SpPos { measure: b.0, tick: b.1 }, endings: 0 };
+        let sp = |kind, a: (usize, u32), b: (usize, u32)| Spanner { kind, voice: 0, start: SpPos { measure: a.0, tick: a.1 }, end: SpPos { measure: b.0, tick: b.1 }, endings: 0, adjust: Default::default() };
         s.add_spanner(0, sp(SpannerKind::Ottava8va, (0, 0), (0, 1920))).unwrap();
         s.add_spanner(0, sp(SpannerKind::Ottava15mb, (1, 0), (1, 1920))).unwrap();
         s.add_spanner(0, sp(SpannerKind::Pedal, (0, 0), (1, 1920))).unwrap();
@@ -1277,7 +1335,7 @@ mod tests {
         }
         s.toggle_repeat(0, true).unwrap();
         s.toggle_repeat(2, false).unwrap();
-        let sp = |kind, a: (usize, u32), b: (usize, u32), endings| Spanner { kind, voice: 0, start: SpPos { measure: a.0, tick: a.1 }, end: SpPos { measure: b.0, tick: b.1 }, endings };
+        let sp = |kind, a: (usize, u32), b: (usize, u32), endings| Spanner { kind, voice: 0, start: SpPos { measure: a.0, tick: a.1 }, end: SpPos { measure: b.0, tick: b.1 }, endings, adjust: Default::default() };
         for x in [
             sp(SpannerKind::Volta, (2, 0), (2, 1920), 0b01),
             sp(SpannerKind::Volta, (3, 0), (3, 1920), 0b11), // "1, 2"

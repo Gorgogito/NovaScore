@@ -1,6 +1,8 @@
 //! NovaScore core: score model, editing operations and undo/redo.
 //! Licensed under GPL-3.0-or-later.
 
+pub mod adjust;
+pub use adjust::Adjust;
 pub mod beats;
 pub mod assist;
 pub mod bars;
@@ -193,6 +195,9 @@ pub struct Event {
     /// Expression text, in italics below the staff.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub expression: Option<String>,
+    /// Elements of this event drawn differently from usual (moved, hidden, coloured).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub adjust: Vec<adjust::Adjusted>,
 }
 
 /// Guitar technique written on a tablature note.
@@ -453,7 +458,7 @@ pub fn tuplet_notated(ticks: u32, actual: u8, normal: u8) -> Option<u32> {
 
 impl Event {
     pub fn new(start: u32, ticks: u32, content: Content) -> Event {
-        Event { start, ticks, content, tuplet: None, extras: Vec::new(), dynamic: None, articulations: Vec::new(), lyrics: Vec::new(), text: None, strings: Vec::new(), tech: None, fermata: None, breath: None, grace: Vec::new(), arpeggio: None, tremolo: None, gliss: None, stem: None, beam: None, system_text: None, expression: None }
+        Event { start, ticks, content, tuplet: None, extras: Vec::new(), dynamic: None, articulations: Vec::new(), lyrics: Vec::new(), text: None, strings: Vec::new(), tech: None, fermata: None, breath: None, grace: Vec::new(), arpeggio: None, tremolo: None, gliss: None, stem: None, beam: None, system_text: None, expression: None, adjust: Vec::new() }
     }
 
     /// Written (notated) duration: the sounding duration scaled back by the tuplet ratio.
@@ -493,6 +498,9 @@ pub struct Measure {
     /// Forced end of the system or page after the measure (the same in every part).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub layout_break: Option<page::LayoutBreak>,
+    /// How the rehearsal mark is drawn differently from usual (the same in every part).
+    #[serde(default, skip_serializing_if = "Adjust::is_default")]
+    pub rehearsal_adjust: Adjust,
 }
 
 /// Navigation markers. `Segno` and `Coda` are jump targets; `ToCoda` and `Fine` act at the end of their measure.
@@ -625,7 +633,7 @@ pub struct PartKey {
     pub changes: Vec<KeyChange>,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Hash, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum SpannerKind {
     Slur,
@@ -694,6 +702,9 @@ pub struct Spanner {
     /// For a volta: bit n-1 set means the bracket is played on pass n (1 = first ending).
     #[serde(default, skip_serializing_if = "is_zero")]
     pub endings: u8,
+    /// Moved, reshaped, hidden or coloured by hand.
+    #[serde(default, skip_serializing_if = "Adjust::is_default")]
+    pub adjust: Adjust,
 }
 
 fn is_zero(v: &u8) -> bool {
@@ -877,7 +888,7 @@ fn tuplet_rests(from: u32, to: u32, t: Tuplet) -> Result<Vec<Event>, EditError> 
     let mut off = o0;
     for piece in split_standard(o1 - o0) {
         let (a, b) = (t.tick_at(off), t.tick_at(off + piece));
-        out.push(Event { start: a, ticks: b - a, content: Content::Rest, tuplet: Some(t), extras: Vec::new(), dynamic: None, articulations: Vec::new(), lyrics: Vec::new(), text: None, strings: Vec::new(), tech: None, fermata: None, breath: None, grace: Vec::new(), arpeggio: None, tremolo: None, gliss: None, stem: None, beam: None, system_text: None, expression: None });
+        out.push(Event { start: a, ticks: b - a, content: Content::Rest, tuplet: Some(t), extras: Vec::new(), dynamic: None, articulations: Vec::new(), lyrics: Vec::new(), text: None, strings: Vec::new(), tech: None, fermata: None, breath: None, grace: Vec::new(), arpeggio: None, tremolo: None, gliss: None, stem: None, beam: None, system_text: None, expression: None, adjust: Vec::new() });
         off += piece;
     }
     Ok(out)
@@ -885,7 +896,7 @@ fn tuplet_rests(from: u32, to: u32, t: Tuplet) -> Result<Vec<Event>, EditError> 
 
 impl Measure {
     pub fn empty(len: u32) -> Measure {
-        Measure { events: fill_rests(Vec::new(), len), voices: Vec::new(), extras: Vec::new(), start_repeat: false, end_repeat: 0, markers: Vec::new(), jump: None, rehearsal: None, layout_break: None }
+        Measure { events: fill_rests(Vec::new(), len), voices: Vec::new(), extras: Vec::new(), start_repeat: false, end_repeat: 0, markers: Vec::new(), jump: None, rehearsal: None, layout_break: None, rehearsal_adjust: Default::default() }
     }
 
     /// Events of a voice (0-based), or `None` if the voice has no content in this measure.
@@ -1099,7 +1110,7 @@ impl Score {
         }
         let mut next: Vec<Event> = events.iter().filter(|e| e.tuplet != Some(t) || e.start + e.ticks <= lo || e.start >= hi).cloned().collect();
         next.extend(tuplet_rests(lo, start, t)?);
-        next.push(Event { start, ticks: real, content, tuplet: Some(t), extras: Vec::new(), dynamic: None, articulations: Vec::new(), lyrics: Vec::new(), text: None, strings: Vec::new(), tech: None, fermata: None, breath: None, grace: Vec::new(), arpeggio: None, tremolo: None, gliss: None, stem: None, beam: None, system_text: None, expression: None });
+        next.push(Event { start, ticks: real, content, tuplet: Some(t), extras: Vec::new(), dynamic: None, articulations: Vec::new(), lyrics: Vec::new(), text: None, strings: Vec::new(), tech: None, fermata: None, breath: None, grace: Vec::new(), arpeggio: None, tremolo: None, gliss: None, stem: None, beam: None, system_text: None, expression: None, adjust: Vec::new() });
         next.extend(tuplet_rests(end, hi, t)?);
         next.sort_by_key(|e| e.start);
         *events = next;
@@ -1146,7 +1157,7 @@ impl Score {
         let each = span / normal as u32; // written value of one slot
         let t = Tuplet { actual, normal, start };
         let slots: Vec<Event> = (0..actual as u32)
-            .map(|i| Event { start: t.tick_at(i * each), ticks: t.tick_at((i + 1) * each) - t.tick_at(i * each), content: if i == 0 { e.content.clone() } else { Content::Rest }, tuplet: Some(t), extras: if i == 0 { e.extras.clone() } else { Vec::new() }, dynamic: if i == 0 { e.dynamic } else { None }, articulations: if i == 0 { e.articulations.clone() } else { Vec::new() }, lyrics: if i == 0 { e.lyrics.clone() } else { Vec::new() }, text: if i == 0 { e.text.clone() } else { None }, strings: Vec::new(), tech: None, fermata: if i == 0 { e.fermata } else { None }, breath: if i + 1 == actual as u32 { e.breath } else { None }, grace: if i == 0 { e.grace.clone() } else { Vec::new() }, arpeggio: e.arpeggio.filter(|_| i == 0), tremolo: None, gliss: e.gliss.filter(|_| i == 0), stem: e.stem.filter(|_| i == 0), beam: e.beam.filter(|_| i == 0), system_text: e.system_text.clone().filter(|_| i == 0), expression: e.expression.clone().filter(|_| i == 0) })
+            .map(|i| Event { start: t.tick_at(i * each), ticks: t.tick_at((i + 1) * each) - t.tick_at(i * each), content: if i == 0 { e.content.clone() } else { Content::Rest }, tuplet: Some(t), extras: if i == 0 { e.extras.clone() } else { Vec::new() }, dynamic: if i == 0 { e.dynamic } else { None }, articulations: if i == 0 { e.articulations.clone() } else { Vec::new() }, lyrics: if i == 0 { e.lyrics.clone() } else { Vec::new() }, text: if i == 0 { e.text.clone() } else { None }, strings: Vec::new(), tech: None, fermata: if i == 0 { e.fermata } else { None }, breath: if i + 1 == actual as u32 { e.breath } else { None }, grace: if i == 0 { e.grace.clone() } else { Vec::new() }, arpeggio: e.arpeggio.filter(|_| i == 0), tremolo: None, gliss: e.gliss.filter(|_| i == 0), stem: e.stem.filter(|_| i == 0), beam: e.beam.filter(|_| i == 0), system_text: e.system_text.clone().filter(|_| i == 0), expression: e.expression.clone().filter(|_| i == 0), adjust: Vec::new() })
             .collect();
         events.splice(idx..=idx, slots);
         Ok(())
@@ -1471,6 +1482,7 @@ impl Score {
             system_text: None,
 
             expression: None,
+            adjust: Vec::new(),
         };
         let mut new_events: Vec<Event> = Vec::new();
         // pieces of at most `max_n` slots; a note keeps its tie on the last piece only
@@ -2198,6 +2210,7 @@ impl Document {
                 return Err(e);
             }
         };
+        self.score.prune_adjustments();
         if self.score != before {
             self.undo.push(before);
             self.redo.clear();
@@ -2699,7 +2712,7 @@ mod tests {
     #[test]
     fn spanners_are_validated_toggled_and_removed() {
         let mut s = score();
-        let slur = Spanner { kind: SpannerKind::Slur, voice: 0, start: pos(0, 0), end: pos(0, 480), endings: 0 };
+        let slur = Spanner { kind: SpannerKind::Slur, voice: 0, start: pos(0, 0), end: pos(0, 480), endings: 0, adjust: Default::default() };
         assert!(s.toggle_spanner(0, slur).unwrap()); // added
         assert_eq!(s.parts[0].spanners, vec![slur]);
         assert!(!s.toggle_spanner(0, slur).unwrap()); // same one again removes it
@@ -2712,7 +2725,7 @@ mod tests {
         assert!(bad(&mut s, Spanner { voice: 7, ..slur }));
         assert!(s.add_spanner(3, slur).is_err());
         // hairpin may end on the closing barline
-        let hp = Spanner { kind: SpannerKind::Crescendo, voice: 0, start: pos(0, 0), end: pos(0, 1920), endings: 0 };
+        let hp = Spanner { kind: SpannerKind::Crescendo, voice: 0, start: pos(0, 0), end: pos(0, 1920), endings: 0, adjust: Default::default() };
         s.add_spanner(0, hp).unwrap();
         s.add_spanner(0, Spanner { start: pos(1, 0), end: pos(1, 960), ..slur }).unwrap();
         // removing a range only touches overlapping spanners of that voice
@@ -2817,7 +2830,7 @@ mod tests {
         b.put_note(1, 0, 1, 0, 1440, vec![p(2, 3)]).unwrap();
         b.set_lyric(0, 0, 0, 0, 0, "la", Syllabic::Single).unwrap();
         b.set_lyric_extend(0, 0, 0, 0, 0, Some(SpPos { measure: 1, tick: 0 })).unwrap();
-        b.parts[0].spanners.push(Spanner { kind: SpannerKind::Slur, voice: 0, start: SpPos { measure: 0, tick: 0 }, end: SpPos { measure: 1, tick: 0 }, endings: 0 });
+        b.parts[0].spanners.push(Spanner { kind: SpannerKind::Slur, voice: 0, start: SpPos { measure: 0, tick: 0 }, end: SpPos { measure: 1, tick: 0 }, endings: 0, adjust: Default::default() });
         b.chords.push(chords::ChordMark { measure: 1, tick: 0, root: 0, quality: chords::Quality::Major, bass: 0, manual: true });
         assert!(a.append(&b), "different key is reported");
         assert_eq!((a.fifths, a.key_changes.clone()), (0, vec![KeyChange { measure: 3, fifths: 2 }]), "and written as a change at the join");
@@ -2909,7 +2922,7 @@ mod tests {
         let mut s = Score::new("v", TimeSig { num: 4, den: 4 }, 0, 5);
         s.toggle_repeat(0, true).unwrap();
         s.toggle_repeat(2, false).unwrap();
-        let v = |m: usize, mask: u8| Spanner { kind: SpannerKind::Volta, voice: 0, start: pos(m, 0), end: pos(m, 1920), endings: mask };
+        let v = |m: usize, mask: u8| Spanner { kind: SpannerKind::Volta, voice: 0, start: pos(m, 0), end: pos(m, 1920), endings: mask, adjust: Default::default() };
         s.add_spanner(0, v(2, 0b01)).unwrap();
         s.add_spanner(0, v(3, 0b10)).unwrap();
         assert_eq!(s.playback_order(), vec![0, 1, 2, 0, 1, 3, 4]);
@@ -2954,7 +2967,7 @@ mod tests {
         let mut s = new(5);
         s.toggle_repeat(0, true).unwrap();
         s.toggle_repeat(2, false).unwrap();
-        let v = |m: usize, mask: u8| Spanner { kind: SpannerKind::Volta, voice: 0, start: pos(m, 0), end: pos(m, 1920), endings: mask };
+        let v = |m: usize, mask: u8| Spanner { kind: SpannerKind::Volta, voice: 0, start: pos(m, 0), end: pos(m, 1920), endings: mask, adjust: Default::default() };
         s.toggle_repeat(1, false).unwrap(); // measure 1 closes the repeat after the first ending
         s.parts[0].measures[2].end_repeat = 0;
         s.add_spanner(0, v(1, 0b01)).unwrap();

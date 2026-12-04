@@ -156,9 +156,9 @@ mod tests {
             s.put_note(2, 0, m, PPQ * 2, PPQ * 2, p(4, 2)).unwrap();
         }
         for part in [1, 2] {
-            s.add_spanner(part, Spanner { kind: SpannerKind::Slur, voice: 0, start: SpPos { measure: 0, tick: 0 }, end: SpPos { measure: 0, tick: PPQ * 2 }, endings: 0 }).unwrap();
+            s.add_spanner(part, Spanner { kind: SpannerKind::Slur, voice: 0, start: SpPos { measure: 0, tick: 0 }, end: SpPos { measure: 0, tick: PPQ * 2 }, endings: 0, adjust: Default::default() }).unwrap();
         }
-        s.add_spanner(2, Spanner { kind: SpannerKind::Crescendo, voice: 0, start: SpPos { measure: 1, tick: 0 }, end: SpPos { measure: 1, tick: PPQ * 4 }, endings: 0 }).unwrap();
+        s.add_spanner(2, Spanner { kind: SpannerKind::Crescendo, voice: 0, start: SpPos { measure: 1, tick: 0 }, end: SpPos { measure: 1, tick: PPQ * 4 }, endings: 0, adjust: Default::default() }).unwrap();
         s.set_dynamic(2, 0, 0, 0, Some(Dynamic::from_name("p").unwrap())).unwrap();
         s.set_dynamic(1, 0, 2, 0, Some(Dynamic::from_name("f").unwrap())).unwrap();
         s.set_clef_at(2, 2, 0, Clef::Treble).unwrap();

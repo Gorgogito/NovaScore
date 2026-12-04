@@ -70,6 +70,15 @@ export default function App() {
       e.preventDefault();
       if (e.key.toLowerCase() !== "f2" && (await fret.handleKey(e.key))) return;
     }
+    // with a mark picked the arrows move it instead of the notes
+    const arrow = ({ ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] } as Record<string, [number, number]>)[e.key];
+    const picked = ed.mark();
+    if (arrow && picked && !e.altKey && !e.shiftKey) {
+      e.preventDefault();
+      const step = e.ctrlKey || e.metaKey ? 10 : 1;
+      await ed.adjustMark(picked, { x: arrow[0] * step, y: arrow[1] * step, relative: true });
+      return;
+    }
     const command = registry.match(e);
     if (!command) return;
     e.preventDefault();
@@ -102,7 +111,7 @@ export default function App() {
           <main class="canvas">
             <Show when={ed.score() && ed.layout()} fallback={<p class="loading">Cargando…</p>}>
               <div class="page" classList={{ paged: ed.pageView() }} style={{ width: `${zoom()}%` }}>
-                <ScoreView score={ed.shown()!} layout={ed.layout()!} cursor={ed.cursor()} chosen={ed.chosenIndex()} chosenGrace={ed.chosenGrace()} onGrace={ed.chooseGrace} selection={ed.selection()} playing={playback.playing()} inputMode={ed.inputMode()} onPick={ed.onPick} onPickMeasure={ed.selectMeasure} onEditHeader={() => setScoreDialog(true)} onDragPitch={ed.dragPitch} onMark={ed.selectMark} mark={ed.mark()} onChordClick={(c, x, y) => text.openChordEditor(c.measure, c.tick, x, y)} onTabClick={ed.cycleString} fretLine={fret.fretMode() && fret.tuning() ? { part: ed.cursor().part, string: fret.fretString() } : null} />
+                <ScoreView score={ed.shown()!} layout={ed.layout()!} cursor={ed.cursor()} chosen={ed.chosenIndex()} chosenGrace={ed.chosenGrace()} onGrace={ed.chooseGrace} selection={ed.selection()} playing={playback.playing()} inputMode={ed.inputMode()} onPick={ed.onPick} onPickMeasure={ed.selectMeasure} onEditHeader={() => setScoreDialog(true)} onDragPitch={ed.dragPitch} onMark={ed.selectMark} mark={ed.mark()} onMoveMark={(m, x, y) => ed.adjustMark(m, { x, y, relative: true })} onChordClick={(c, x, y) => text.openChordEditor(c.measure, c.tick, x, y)} onTabClick={ed.cycleString} fretLine={fret.fretMode() && fret.tuning() ? { part: ed.cursor().part, string: fret.fretString() } : null} />
               </div>
             </Show>
           </main>

@@ -45,7 +45,9 @@ export type BreathKind = "comma" | "caesura";
 export type HoldKind = "normal" | "angled" | "square" | "comma" | "caesura";
 /** Guitar technique on a tablature note: hammer-on or pull-off, slide towards the next note, or a bend of this many semitones. */
 export type Tech = "hammer" | "slide" | { bend: number };
-export type EventData = { start: number; ticks: number; tuplet?: Tuplet; dynamic?: string; articulations?: ArticKind[]; lyrics?: Lyric[]; text?: string; strings?: number[]; tech?: Tech; fermata?: FermataKind; breath?: BreathKind; grace?: Grace[]; arpeggio?: "normal" | "up" | "down"; tremolo?: { single: number } | { pair: number }; gliss?: "straight" | "wavy"; stem?: StemDir; beam?: BeamMode; system_text?: string; expression?: string; /** Set by `displayScore` on tablature parts: the sounding MIDI pitches (the drawn ones are shifted). */ snd?: number[] } & (
+export type EventData = { start: number; ticks: number; tuplet?: Tuplet; dynamic?: string; articulations?: ArticKind[]; lyrics?: Lyric[]; text?: string; strings?: number[]; tech?: Tech; fermata?: FermataKind; breath?: BreathKind; grace?: Grace[]; arpeggio?: "normal" | "up" | "down"; tremolo?: { single: number } | { pair: number }; gliss?: "straight" | "wavy"; stem?: StemDir; beam?: BeamMode; system_text?: string; expression?: string;
+  /** Elements of the event drawn differently from usual. */
+  adjust?: (Adjust & { of: AdjustTarget })[]; /** Set by `displayScore` on tablature parts: the sounding MIDI pitches (the drawn ones are shifted). */ snd?: number[] } & (
   | { kind: "note"; pitches: Pitch[]; tie: boolean }
   | { kind: "rest" }
 );
@@ -63,6 +65,7 @@ export interface Measure {
   /** Jump taken at the end of the measure. */
   jump?: Jump;
   rehearsal?: string;
+  rehearsal_adjust?: Adjust;
   layout_break?: LayoutBreak;
 }
 
@@ -121,8 +124,30 @@ export interface SpPos {
   tick: number;
 }
 
+/** Moved, reshaped, hidden or coloured by hand; distances in tenths of a staff space, `y` downwards. */
+export interface Adjust {
+  x?: number;
+  y?: number;
+  /** Lines and slurs: the right end, on top of `x`, `y`. */
+  x2?: number;
+  y2?: number;
+  /** Slurs: how much higher the curve is. */
+  bulge?: number;
+  hidden?: boolean;
+  color?: [number, number, number];
+}
+export type AdjustTarget = "note" | "dynamic" | "text" | "expression" | "system";
+/** What to change; `color: []` goes back to the usual one. */
+export interface AdjustPatch extends Omit<Adjust, "color"> {
+  color?: [number, number, number] | [];
+  /** Add the distances to the ones already there. */
+  relative?: boolean;
+  reset?: boolean;
+}
+
 /** A slur between two notes of a voice, or a hairpin over a stretch of time. */
 export interface Spanner {
+  adjust?: Adjust;
   kind: SpannerKind;
   voice: number;
   start: SpPos;

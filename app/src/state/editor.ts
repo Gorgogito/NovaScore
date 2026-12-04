@@ -1,4 +1,5 @@
 /** Core state of the open score (cursor, selection, input settings) and the editing operations on it. */
+import type { AdjustPatch } from "../types";
 import { batch, createMemo, createSignal } from "solid-js";
 import { api, type Pasted, type PitchEdit } from "../api";
 import { BASE, dotsFit, dottedTicks, KEY_NAMES, LETTER_STEP, pitchFromMidi } from "../constants";
@@ -8,6 +9,7 @@ import { INSTRUMENTS, stavesOf } from "../instruments";
 import { baseOf, bottomLineIndex, diatonic, keyAlter } from "../layout";
 import { layoutEngraved, layoutOnPage } from "../pages";
 import { stackPages } from "../paginate";
+import { itemOf, refreshMark, type Item } from "../adjust";
 import { existingRefs, eventsOf, findEvent, firstOfParts, lanesOf, mainLanes, makeSelection, Mark, rangeRefs, refKey, Selection, sortRefs, toRef, type EventRef } from "../selection";
 import { playableStrings, tabPositions } from "../tab";
 import { ArticKind, BeamMode, StemDir, EffectKind, GraceKind, HoldKind, clefAt, Cursor, displayScore, Jump, Marker, measureLen, measureNumber, notatedTicks, ottavaShiftAt, partKeyAt, Pitch, pitchMidi, Score, soundingPitch, SpannerKind, voiceEvents, keyAt, writtenPitch } from "../types";
@@ -304,21 +306,33 @@ export function createEditor() {
     if (next.length) announce();
     else setStatus("Selección vacía.");
   };
+  /** Change how elements are drawn by hand; the mark picked stays picked. */
+  const adjust = async (items: Item[], patch: AdjustPatch) => {
+    const m = mark();
+    if (!(await run(api.setAdjust(items, patch)))) return;
+    if (m) setMark(refreshMark(score()!, m));
+  };
+  const adjustMark = (m: Mark, patch: AdjustPatch) => {
+    setMark(m);
+    return adjust([itemOf(m)], patch);
+  };
   const selectMark = (m: Mark) => {
     clearSelection();
     setMark(m);
     const names: Partial<Record<SpannerKind, string>> = { slur: "Ligadura de expresión", volta: "Casilla", crescendo: "Regulador", decrescendo: "Regulador" };
     const kind = m.type === "spanner" ? m.spanner.kind : null;
     const hairpin = kind === "crescendo" || kind === "decrescendo";
-    const what = kind ? (names[kind] ?? "Línea") : m.type === "dynamic" ? "Dinámica" : "Texto";
+    const what = kind ? (names[kind] ?? "Línea") : m.type === "dynamic" ? "Dinámica" : m.type === "rehearsal" ? "Marca de ensayo" : "Texto";
     const ending = hairpin || what === "Texto" ? "seleccionado" : "seleccionada";
-    setStatus(`${what} ${ending}: Supr ${ending === "seleccionado" ? "lo" : "la"} borra.`);
+    // it is also what the properties panel shows
+    setStatus(`${what} ${ending}: arrastra o usa las flechas para mover; Supr ${ending === "seleccionado" ? "lo" : "la"} borra.`);
   };
   /** Remove the mark picked with the mouse; `false` when there is none. */
   const deleteMark = async () => {
     const m = mark();
     if (!m) return false;
-    if (m.type === "spanner") await run(api.toggleSpanner(m.part, m.spanner.kind, m.spanner.voice, m.spanner.start, m.spanner.end, m.spanner.endings));
+    if (m.type === "rehearsal") await run(api.setRehearsal(m.measure, ""));
+    else if (m.type === "spanner") await run(api.toggleSpanner(m.part, m.spanner.kind, m.spanner.voice, m.spanner.start, m.spanner.end, m.spanner.endings));
     else if (m.type === "dynamic") await run(api.setDynamic(m.ref.part, m.ref.voice, m.ref.measure, m.ref.start, null));
     else if (m.type === "system" || m.type === "expression") await run(api.setTextOf(m.ref.part, m.ref.voice, m.ref.measure, m.ref.start, m.type, ""));
     else await run(api.setText(m.ref.part, m.ref.voice, m.ref.measure, m.ref.start, ""));
@@ -918,7 +932,7 @@ export function createEditor() {
   return {
     score, cursor, setCursor, dur, setDur, dots, chooseDuration, chooseDots, pendingAlter, setPendingAlter, inputMode, setInputMode,
     setLastMidi, status, setStatus, dirty, setDirty, newInstrument, setNewInstrument, transposeScope, setTransposeScope,
-    shown, layout, ticks, selection, mark, clearSelection, selectMeasure, selectAll, extendStaff, extendToEnd, selectMark, apply, run, goToStart, cursorEvent, positions, move, moveWithSelection,
+    shown, layout, ticks, selection, mark, clearSelection, selectMeasure, selectAll, extendStaff, extendToEnd, selectMark, adjust, adjustMark, apply, run, goToStart, cursorEvent, positions, move, moveWithSelection,
     enterSounding, enterLetter, enterMidi, dragPitch, enterRest, toggleInputMode, toggleInputModeByKey, toggleAlter, enharmonic, chosenPitch, chosenIndex, stepInChord, targetNote, addToChord, toggleTie,
     deleteAtCursor, deleteBackwards, addSpanner, setDynamic, toggleArtic, pageView, setPageView, toggleHold, toggleEffect, setStem, setBeam, addGrace, toggleGraceSlur, chooseGrace, chosenGrace, stepGrace, addVolta, toggleRepeat, toggleMarker, setJump, removeSpanners,
     copy, cut, paste, repeatSelection, insertMeasure, deleteMeasures, setVoice, makeTuplet, clearTuplet, transpose, transposeRange, onPick, cycleString, selectPart, addInstrument,

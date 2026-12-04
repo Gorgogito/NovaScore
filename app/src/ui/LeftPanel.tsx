@@ -4,9 +4,10 @@ import type { AppContext, Panel } from "../appCommands";
 import type { Registry } from "../commands";
 import { AssistantPanel } from "./AssistantPanel";
 import { Palettes } from "./Palettes";
+import { Properties } from "./Properties";
 import { SidePanel } from "./SidePanel";
 
-const TABS: [Panel, string][] = [["palettes", "Paletas"], ["instruments", "Instrumentos"], ["assistant", "Asistente"]];
+const TABS: [Panel, string][] = [["palettes", "Paletas"], ["properties", "Propiedades"], ["instruments", "Instrumentos"], ["assistant", "Asistente"]];
 
 export function LeftPanel(props: { registry: Registry; ctx: AppContext }) {
   const { ctx } = props;
@@ -20,6 +21,7 @@ export function LeftPanel(props: { registry: Registry; ctx: AppContext }) {
       <div class="side-body">
         <Switch>
           <Match when={ctx.panel() === "palettes"}><Palettes registry={props.registry} ctx={ctx} /></Match>
+          <Match when={ctx.panel() === "properties"}><Show when={ctx.ed.score()}><Properties ed={ctx.ed} /></Show></Match>
           <Match when={ctx.panel() === "instruments"}><Show when={ctx.ed.score()}><SidePanel ed={ctx.ed} /></Show></Match>
           <Match when={ctx.panel() === "assistant"}><AssistantPanel registry={props.registry} ctx={ctx} /></Match>
         </Switch>

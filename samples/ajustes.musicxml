@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE score-partwise PUBLIC "-//Recordare//DTD MusicXML 4.0 Partwise//EN" "http://www.musicxml.org/dtds/partwise.dtd">
+<score-partwise version="4.0">
+  <work><work-title>Ajustes manuales</work-title></work>
+  <identification><encoding><software>NovaScore</software></encoding></identification>
+  <part-list>
+    <score-part id="P1"><part-name>Piano</part-name><score-instrument id="P1-I1"><instrument-name>Piano</instrument-name></score-instrument><midi-instrument id="P1-I1"><midi-channel>1</midi-channel><midi-program>1</midi-program></midi-instrument></score-part>
+  </part-list>
+  <part id="P1">
+    <measure number="1">
+      <attributes><divisions>480</divisions><key><fifths>0</fifths></key><time><beats>4</beats><beat-type>4</beat-type></time><clef><sign>G</sign><line>2</line></clef></attributes>
+      <direction placement="above"><direction-type><metronome><beat-unit>quarter</beat-unit><per-minute>100</per-minute></metronome></direction-type><sound tempo="100"/></direction>
+      <direction placement="below"><direction-type><dynamics relative-x="5" relative-y="4" color="#C81E1E"><f/></dynamics></direction-type></direction>
+      <note><pitch><step>C</step><octave>5</octave></pitch><duration>480</duration><voice>1</voice><type>quarter</type><notations><slur type="start" number="1" relative-x="3" relative-y="7" bezier-y="9"/></notations></note>
+      <direction placement="above"><direction-type><words relative-x="5" relative-y="4" color="#C81E1E">pizz.</words></direction-type></direction>
+      <note><pitch><step>D</step><octave>5</octave></pitch><duration>480</duration><voice>1</voice><type>quarter</type></note>
+      <direction placement="below"><direction-type><words font-style="italic" relative-x="5" relative-y="4" color="#C81E1E">dolce</words></direction-type></direction>
+      <note><pitch><step>E</step><octave>5</octave></pitch><duration>480</duration><voice>1</voice><type>quarter</type><notations><slur type="stop" number="1" relative-x="15" relative-y="3"/></notations></note>
+      <direction placement="above" system="only-top"><direction-type><words font-weight="bold" relative-x="5" relative-y="4" color="#C81E1E">Coro</words></direction-type></direction>
+      <note><pitch><step>F</step><octave>5</octave></pitch><duration>480</duration><voice>1</voice><type>quarter</type></note>
+    </measure>
+    <measure number="2">
+      <direction placement="above"><direction-type><rehearsal relative-x="5" relative-y="4" color="#C81E1E">A</rehearsal></direction-type></direction>
+      <direction placement="below"><direction-type><wedge type="crescendo" number="2" relative-x="3" relative-y="7"/></direction-type></direction>
+      <note><pitch><step>C</step><octave>4</octave></pitch><duration>480</duration><voice>1</voice><type>quarter</type></note>
+      <note print-object="no" color="#005A00"><pitch><step>D</step><octave>4</octave></pitch><duration>480</duration><voice>1</voice><type>quarter</type></note>
+      <note><pitch><step>E</step><octave>4</octave></pitch><duration>480</duration><voice>1</voice><type>quarter</type></note>
+      <direction placement="below"><direction-type><wedge type="stop" number="2" relative-x="15" relative-y="3"/></direction-type></direction>
+      <note><pitch><step>F</step><octave>4</octave></pitch><duration>480</duration><voice>1</voice><type>quarter</type></note>
+    </measure>
+    <measure number="3">
+      <note><rest measure="yes"/><duration>1920</duration><voice>1</voice></note>
+    </measure>
+    <measure number="4">
+      <note><rest measure="yes"/><duration>1920</duration><voice>1</voice></note>
+    </measure>
+  </part>
+</score-partwise>

@@ -194,3 +194,10 @@ button.primary { background: var(--accent); border-color: var(--accent); color: 
 .page-dialog .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
 .page-dialog input, .page-dialog select { width: 100%; box-sizing: border-box; }
 .page-dialog .hint { font-size: 12px; color: var(--text-dim); margin: 0; }
+.properties { display: flex; flex-direction: column; gap: 8px; }
+.properties h3, .properties h4 { margin: 6px 0 0; font-size: 12px; text-transform: uppercase; letter-spacing: .6px; color: var(--text-dim); }
+.prop { display: flex; align-items: center; gap: 8px; }
+.prop > span { flex: 1; }
+.prop.check > span { flex: 1; }
+.prop input[type="number"] { width: 76px; }
+.prop select { width: 150px; }

@@ -6,6 +6,7 @@ use crate::holds::{Breath, Fermata};
 use crate::grace::{Grace, MAX_GRACES};
 use crate::effects::{Arpeggio, Gliss, Tremolo};
 use crate::chords::{ChordMark, Quality};
+use crate::adjust::{Adjusted, Target};
 use crate::*;
 use serde::Serialize;
 use std::fmt::Write as _;
@@ -604,22 +605,97 @@ fn base_and_dots(ticks: u32) -> (u32, usize) {
 
 const STEPS: [&str; 7] = ["C", "D", "E", "F", "G", "A", "B"];
 
+/// Position and colour attributes of a manual adjustment (MusicXML tenths, `relative-y` upwards).
+fn xml_adjust(a: Adjust) -> String {
+    let mut s = String::new();
+    if a.x != 0 {
+        let _ = write!(s, " relative-x=\"{}\"", a.x);
+    }
+    if a.y != 0 {
+        let _ = write!(s, " relative-y=\"{}\"", -a.y);
+    }
+    if let Some(c) = a.hex_color() {
+        let _ = write!(s, " color=\"{c}\"");
+    }
+    s
+}
+
+/// The same for one end of a line or slur; the stop carries where the right end went.
+fn xml_adjust_end(a: Adjust, start: bool) -> String {
+    let mut at = a;
+    if !start {
+        (at.x, at.y) = (a.x + a.x2, a.y + a.y2);
+    }
+    xml_adjust(at)
+}
+
+/// A hidden or coloured note or rest: marks every `<note>` written for it, from `from` on.
+fn xml_note_adjust(x: &mut String, from: usize, a: Adjust) {
+    let mut attrs = String::new();
+    if a.hidden {
+        attrs.push_str(" print-object=\"no\"");
+    }
+    if let Some(c) = a.hex_color() {
+        let _ = write!(attrs, " color=\"{c}\"");
+    }
+    if attrs.is_empty() {
+        return;
+    }
+    let body = x.split_off(from);
+    let mut parts = body.split("<note>");
+    x.push_str(parts.next().unwrap_or_default());
+    for part in parts {
+        // grace notes keep their own looks
+        x.push_str("<note");
+        if !part.starts_with("<grace") {
+            x.push_str(&attrs);
+        }
+        x.push('>');
+        x.push_str(part);
+    }
+}
+
+/// The position and colour written on an element.
+fn adjust_from(el: &roxmltree::Node) -> Adjust {
+    let tenths = |name: &str| el.attribute(name).and_then(|v| v.parse::<f64>().ok()).map_or(0, |v| v.round().clamp(-1000.0, 1000.0) as i32);
+    Adjust { x: tenths("relative-x"), y: -tenths("relative-y"), color: el.attribute("color").and_then(Adjust::parse_color), ..Adjust::default() }
+}
+
+/// Where each end of a line was moved to, keyed by its staff, kind and start.
+type LineAdjusts = std::collections::HashMap<(u32, SpannerKind, usize, u32), Adjust>;
+
+fn line_adjust(map: &mut LineAdjusts, el: &roxmltree::Node, staff: u32, kind: SpannerKind, from: (usize, i64), start: bool) {
+    let key = (staff, kind, from.0, from.1.max(0) as u32);
+    let at = adjust_from(el);
+    if start {
+        let bulge = el.attribute("bezier-y").and_then(|v| v.parse::<f64>().ok()).map_or(0, |v| v.round().clamp(-1000.0, 1000.0) as i32);
+        let at = Adjust { bulge, ..at };
+        if !at.is_default() {
+            map.insert(key, at);
+        }
+    } else if el.attribute("relative-x").is_some() || el.attribute("relative-y").is_some() {
+        let a = map.entry(key).or_default();
+        (a.x2, a.y2) = (at.x - a.x, at.y - a.y);
+    }
+}
+
 /// MusicXML direction that starts or stops a hairpin, octave line or pedal.
-fn line_direction(kind: SpannerKind, start: bool, n: usize) -> String {
+fn line_direction(kind: SpannerKind, start: bool, n: usize, adjust: Adjust) -> String {
+    let at = xml_adjust_end(adjust, start);
     let (placement, inner) = match kind {
-        SpannerKind::Crescendo => ("below", format!("<wedge type=\"{}\" number=\"{n}\"/>", if start { "crescendo" } else { "stop" })),
-        SpannerKind::Decrescendo => ("below", format!("<wedge type=\"{}\" number=\"{n}\"/>", if start { "diminuendo" } else { "stop" })),
-        SpannerKind::Pedal => ("below", format!("<pedal type=\"{}\" line=\"yes\"/>", if start { "start" } else { "stop" })),
+        SpannerKind::Crescendo => ("below", format!("<wedge type=\"{}\" number=\"{n}\"{at}/>", if start { "crescendo" } else { "stop" })),
+        SpannerKind::Decrescendo => ("below", format!("<wedge type=\"{}\" number=\"{n}\"{at}/>", if start { "diminuendo" } else { "stop" })),
+        SpannerKind::Pedal => ("below", format!("<pedal type=\"{}\" line=\"yes\"{at}/>", if start { "start" } else { "stop" })),
         SpannerKind::Ritardando | SpannerKind::Accelerando => {
             let word = if kind == SpannerKind::Ritardando { "rit." } else { "accel." };
             let words = if start { format!("<words font-style=\"italic\">{word}</words></direction-type><direction-type>") } else { String::new() };
-            ("above", format!("{words}<dashes type=\"{}\" number=\"{n}\"/>", if start { "start" } else { "stop" }))
+            ("above", format!("{words}<dashes type=\"{}\" number=\"{n}\"{at}/>", if start { "start" } else { "stop" }))
         }
         k => {
             let size = if k.octaves().abs() == 2 { 15 } else { 8 };
             // "down": written lower than it sounds (8va); "up": written higher (8vb)
             let dir = if !start { "stop" } else if k.octaves() > 0 { "down" } else { "up" };
-            ("above", format!("<octave-shift type=\"{dir}\" size=\"{size}\" number=\"{n}\"/>"))
+            ("above", format!("<octave-shift type=\"{dir}\" size=\"{size}\" number=\"{n}\"{at}/>"))
         }
     };
     format!("      <direction placement=\"{placement}\"><direction-type>{inner}</direction-type></direction>\n")
@@ -646,13 +722,16 @@ fn xml_marks(score: &Score, part: &Part, voice: usize, mi: usize, evs: &[Event])
         if a.measure == mi {
             if let Some(i) = evs.iter().position(|e| e.start == a.tick) {
                 match sp.kind {
-                    SpannerKind::Slur => marks[i].slur.push_str(&format!("<slur type=\"start\" number=\"{n}\"/>")),
+                    SpannerKind::Slur => {
+                        let bulge = if sp.adjust.bulge != 0 { format!(" bezier-y=\"{}\"", sp.adjust.bulge) } else { String::new() };
+                        marks[i].slur.push_str(&format!("<slur type=\"start\" number=\"{n}\"{}{bulge}/>", xml_adjust_end(sp.adjust, true)));
+                    }
                     SpannerKind::Volta => {} // written as barline endings
                     SpannerKind::Trill => {
                         let single = a.measure == b.measure && evs[i].start + evs[i].ticks == b.tick;
                         marks[i].orn.push_str(&if single { "<trill-mark/>".to_string() } else { format!("<trill-mark/><wavy-line type=\"start\" number=\"{n}\"/>") });
                     }
-                    k => marks[i].dir.push_str(&line_direction(k, true, n)),
+                    k => marks[i].dir.push_str(&line_direction(k, true, n, sp.adjust)),
                 }
             }
         }
@@ -660,7 +739,7 @@ fn xml_marks(score: &Score, part: &Part, voice: usize, mi: usize, evs: &[Event])
             match sp.kind {
                 SpannerKind::Slur => {
                     if let Some(i) = evs.iter().position(|e| e.start == b.tick) {
-                        marks[i].slur.push_str(&format!("<slur type=\"stop\" number=\"{n}\"/>"));
+                        marks[i].slur.push_str(&format!("<slur type=\"stop\" number=\"{n}\"{}/>", xml_adjust_end(sp.adjust, false)));
                     }
                 }
                 SpannerKind::Volta => {}
@@ -672,10 +751,10 @@ fn xml_marks(score: &Score, part: &Part, voice: usize, mi: usize, evs: &[Event])
                         }
                     }
                 }
-                k if b.tick >= mlen => tail.push_str(&line_direction(k, false, n)),
+                k if b.tick >= mlen => tail.push_str(&line_direction(k, false, n, sp.adjust)),
                 k => {
                     if let Some(i) = evs.iter().position(|e| e.start == b.tick) {
-                        marks[i].dir.push_str(&line_direction(k, false, n));
+                        marks[i].dir.push_str(&line_direction(k, false, n, sp.adjust));
                     }
                 }
             }
@@ -921,22 +1000,23 @@ pub fn export_musicxml(score: &Score) -> String {
                         let _ = writeln!(x, "      <print><measure-numbering>{}</measure-numbering></print>", match n { Numbering::System => "system", Numbering::Hidden => "none", _ => "measure" });
                     }
                     if let Some(r) = &part.measures[mi].rehearsal {
-                        let _ = writeln!(x, "      <direction placement=\"above\"><direction-type><rehearsal>{}</rehearsal></direction-type></direction>", esc(r));
+                        let _ = writeln!(x, "      <direction placement=\"above\"><direction-type><rehearsal{}>{}</rehearsal></direction-type></direction>", xml_adjust(part.measures[mi].rehearsal_adjust), esc(r));
                     }
                 }
                 x.push_str(&xm[ei].dir);
                 if let Some(t) = &e.system_text {
-                    let _ = writeln!(x, "      <direction placement=\"above\" system=\"only-top\"><direction-type><words font-weight=\"bold\">{}</words></direction-type></direction>", esc(t));
+                    let _ = writeln!(x, "      <direction placement=\"above\" system=\"only-top\"><direction-type><words font-weight=\"bold\"{}>{}</words></direction-type></direction>", xml_adjust(e.adjust_of(Target::System)), esc(t));
                 }
                 if let Some(t) = &e.expression {
-                    let _ = writeln!(x, "      <direction placement=\"below\"><direction-type><words font-style=\"italic\">{}</words></direction-type></direction>", esc(t));
+                    let _ = writeln!(x, "      <direction placement=\"below\"><direction-type><words font-style=\"italic\"{}>{}</words></direction-type></direction>", xml_adjust(e.adjust_of(Target::Expression)), esc(t));
                 }
                 if let Some(t) = &e.text {
-                    let _ = writeln!(x, "      <direction placement=\"above\"><direction-type><words>{}</words></direction-type></direction>", esc(t));
+                    let _ = writeln!(x, "      <direction placement=\"above\"><direction-type><words{}>{}</words></direction-type></direction>", xml_adjust(e.adjust_of(Target::Text)), esc(t));
                 }
                 if let Some(d) = e.dynamic {
-                    let _ = writeln!(x, "      <direction placement=\"below\"><direction-type><dynamics><{}/></dynamics></direction-type></direction>", d.name());
+                    let _ = writeln!(x, "      <direction placement=\"below\"><direction-type><dynamics{}><{}/></dynamics></direction-type></direction>", xml_adjust(e.adjust_of(Target::Dynamic)), d.name());
                 }
+                let notes_from = x.len();
                 let prev = if ei > 0 { evs.get(ei - 1) } else { prev_last };
                 let next = evs.get(ei + 1).or(next_first);
                 // Tuplet markup: <time-modification> plus start/stop notations on the group edges.
@@ -1109,6 +1189,7 @@ pub fn export_musicxml(score: &Score) -> String {
                         }
                     }
                 }
+                xml_note_adjust(&mut x, notes_from, e.adjust_of(Target::Note));
             }
             x.push_str(&xm_tail);
             }
@@ -1339,6 +1420,7 @@ fn xml_note_pitch(el: &roxmltree::Node) -> Option<Pitch> {
 }
 
 pub(crate) struct Raw {
+    pub adjust: Vec<crate::adjust::Adjusted>,
     pub system_text: Option<String>,
     pub expression: Option<String>,
     pub stem: Option<StemDir>,
@@ -1389,7 +1471,7 @@ pub(crate) fn build_measures(voices: &[Vec<Vec<Raw>>], max_measures: usize, lens
                     let tuplet = r.tup.filter(|&(a, n, _)| tuplet_notated(r.ticks, a, n).map_or(false, valid_duration) && r.start + r.ticks <= mlen);
                     if let Some((a, n, gs)) = tuplet {
                         let content = if r.rest { Content::Rest } else { Content::note(r.pitches.clone(), r.tie) };
-                        events.push(Event { start: r.start, ticks: r.ticks, content, tuplet: Some(Tuplet { actual: a, normal: n, start: gs }), fermata: r.fermata, breath: r.breath, grace: r.grace.clone(), arpeggio: r.arpeggio, tremolo: r.tremolo, gliss: r.gliss, stem: r.stem, beam: r.beam, system_text: r.system_text.clone(), expression: r.expression.clone(), extras: r.extras.clone(), dynamic: r.dynamic, articulations: r.articulations.clone(), lyrics: r.lyrics.clone(), text: r.text.clone(), strings: r.strings.clone(), tech: r.tech });
+                        events.push(Event { start: r.start, ticks: r.ticks, content, tuplet: Some(Tuplet { actual: a, normal: n, start: gs }), fermata: r.fermata, breath: r.breath, grace: r.grace.clone(), arpeggio: r.arpeggio, tremolo: r.tremolo, gliss: r.gliss, stem: r.stem, beam: r.beam, system_text: r.system_text.clone(), expression: r.expression.clone(), extras: r.extras.clone(), dynamic: r.dynamic, articulations: r.articulations.clone(), lyrics: r.lyrics.clone(), text: r.text.clone(), strings: r.strings.clone(), tech: r.tech, adjust: r.adjust.clone() });
                         pos = r.start + r.ticks;
                         continue;
                     }
@@ -1419,6 +1501,7 @@ pub(crate) fn build_measures(voices: &[Vec<Vec<Raw>>], max_measures: usize, lens
                     ev.beam = r.beam;
                     ev.system_text = r.system_text.clone();
                     ev.expression = r.expression.clone();
+                    ev.adjust = r.adjust.clone();
                     events.push(ev);
                     pos = r.start + t;
                 }
@@ -1431,7 +1514,7 @@ pub(crate) fn build_measures(voices: &[Vec<Vec<Raw>>], max_measures: usize, lens
           while extra.last().map_or(false, |v| v.is_empty()) {
               extra.pop();
           }
-          out.push(Measure { events: first, voices: extra, extras: Vec::new(), start_repeat: false, end_repeat: 0, markers: Vec::new(), jump: None, rehearsal: None, layout_break: None });
+          out.push(Measure { events: first, voices: extra, extras: Vec::new(), start_repeat: false, end_repeat: 0, markers: Vec::new(), jump: None, rehearsal: None, layout_break: None, rehearsal_adjust: Default::default() });
         }
     out
 }
@@ -1508,7 +1591,8 @@ pub fn import_musicxml(text: &str) -> Result<ImportReport, String> {
     let mut staff_key: std::collections::HashMap<usize, PartKey> = Default::default();
     let mut perc_staves: std::collections::BTreeSet<usize> = Default::default();
     // Slurs and hairpins per staff: (voice, kind, start, end).
-    let mut staff_sp: Vec<Vec<(usize, SpannerKind, SpPos, SpPos, u8)>> = Vec::new();
+    let mut staff_sp: Vec<Vec<(usize, SpannerKind, SpPos, SpPos, u8, Adjust)>> = Vec::new();
+    let mut rehearsal_adjusts: std::collections::BTreeMap<usize, Adjust> = Default::default();
     // repeat signs per staff: (measure, is start, times)
     let mut repeat_by_staff: std::collections::HashMap<usize, Vec<(usize, bool, u8)>> = Default::default();
     // Navigation found in any part: (measure, marker) and (measure, is D.S., words of the direction)
@@ -1538,6 +1622,8 @@ pub fn import_musicxml(text: &str) -> Result<ImportReport, String> {
         let mut voice_ids: std::collections::HashMap<(u32, String), usize> = Default::default();
         // (staff, voice, kind, start, end) of finished slurs/hairpins; staves are resolved after the part.
         let mut part_spans: Vec<(u32, usize, SpannerKind, SpPos, SpPos)> = Vec::new();
+        let mut pending_adjust: std::collections::HashMap<(u32, Target), Adjust> = Default::default();
+        let mut line_adjusts: LineAdjusts = Default::default();
         let mut pending_dyn: std::collections::HashMap<u32, Dynamic> = Default::default();
         let mut pending_system: std::collections::HashMap<u32, String> = Default::default();
         let mut pending_expression: std::collections::HashMap<u32, String> = Default::default();
@@ -1689,7 +1775,11 @@ pub fn import_musicxml(text: &str) -> Result<ImportReport, String> {
                     "direction" | "sound" => {
                         // Dynamics apply to the next note of the staff.
                         if let Some(d) = el.descendants().filter(|n| n.has_tag_name("dynamics")).flat_map(|n| n.children().filter(|c| c.is_element())).find_map(|c| Dynamic::from_name(c.tag_name().name())) {
-                            pending_dyn.insert(num_of(el, "staff").unwrap_or(1).max(1) as u32, d);
+                            let staff = num_of(el, "staff").unwrap_or(1).max(1) as u32;
+                            pending_dyn.insert(staff, d);
+                            if let Some(n) = el.descendants().find(|n| n.has_tag_name("dynamics")) {
+                                pending_adjust.insert((staff, Target::Dynamic), adjust_from(&n));
+                            }
                         }
                         // Octave lines and pedal: <octave-shift type="down|up|stop" size="8|15"/>, <pedal type="start|stop|change"/>
                         for w in el.descendants().filter(|n| n.has_tag_name("octave-shift") || n.has_tag_name("pedal")) {
@@ -1715,9 +1805,11 @@ pub fn import_musicxml(text: &str) -> Result<ImportReport, String> {
                             if stops {
                                 if let Some((k, v, s)) = wedge_open.remove(&key) {
                                     part_spans.push((staff, v, k, SpPos { measure: s.0, tick: s.1.max(0) as u32 }, SpPos { measure: mi, tick: pos.max(0) as u32 }));
+                                    line_adjust(&mut line_adjusts, &w, staff, k, s, false);
                                 }
                             }
                             if starts {
+                                line_adjust(&mut line_adjusts, &w, staff, kind.unwrap(), (mi, pos), true);
                                 wedge_open.insert(key, (kind.unwrap(), vi, (mi, pos)));
                             }
                         }
@@ -1734,12 +1826,14 @@ pub fn import_musicxml(text: &str) -> Result<ImportReport, String> {
                                         word.starts_with("accel").then_some(SpannerKind::Accelerando)
                                     };
                                     if let Some(kind) = kind {
+                                        line_adjust(&mut line_adjusts, &w, staff, kind, (mi, pos), true);
                                         wedge_open.insert(key, (kind, 0, (mi, pos)));
                                     }
                                 }
                                 Some("stop") => {
                                     if let Some((kind, v, s)) = wedge_open.remove(&key) {
                                         part_spans.push((staff, v, kind, SpPos { measure: s.0, tick: s.1.max(0) as u32 }, SpPos { measure: mi, tick: pos.max(0) as u32 }));
+                                        line_adjust(&mut line_adjusts, &w, staff, kind, s, false);
                                     }
                                 }
                                 _ => {}
@@ -1753,14 +1847,17 @@ pub fn import_musicxml(text: &str) -> Result<ImportReport, String> {
                             let number = w.attribute("number").unwrap_or("1").to_string();
                             match w.attribute("type") {
                                 Some("crescendo") => {
+                                    line_adjust(&mut line_adjusts, &w, staff, SpannerKind::Crescendo, (mi, pos), true);
                                     wedge_open.insert((staff, number), (SpannerKind::Crescendo, vi, (mi, pos)));
                                 }
                                 Some("diminuendo") => {
+                                    line_adjust(&mut line_adjusts, &w, staff, SpannerKind::Decrescendo, (mi, pos), true);
                                     wedge_open.insert((staff, number), (SpannerKind::Decrescendo, vi, (mi, pos)));
                                 }
                                 Some("stop") => {
                                     if let Some((kind, v, s)) = wedge_open.remove(&(staff, number)) {
                                         part_spans.push((staff, v, kind, SpPos { measure: s.0, tick: s.1.max(0) as u32 }, SpPos { measure: mi, tick: pos.max(0) as u32 }));
+                                        line_adjust(&mut line_adjusts, &w, staff, kind, s, false);
                                     }
                                 }
                                 _ => {}
@@ -1809,16 +1906,20 @@ pub fn import_musicxml(text: &str) -> Result<ImportReport, String> {
                         if !is_sign && !raw_words.trim().is_empty() {
                             let staff = num_of(el, "staff").unwrap_or(1).max(1) as u32;
                             let italic = el.descendants().any(|n| n.has_tag_name("words") && n.attribute("font-style") == Some("italic"));
-                            let map = if el.attribute("system").is_some_and(|v| v != "none") {
-                                &mut pending_system
+                            let (map, of) = if el.attribute("system").is_some_and(|v| v != "none") {
+                                (&mut pending_system, Target::System)
                             } else if italic && el.attribute("placement") == Some("below") {
-                                &mut pending_expression
+                                (&mut pending_expression, Target::Expression)
                             } else {
-                                &mut pending_text
+                                (&mut pending_text, Target::Text)
                             };
+                            if let Some(n) = el.descendants().find(|n| n.has_tag_name("words")) {
+                                pending_adjust.insert((staff, of), adjust_from(&n));
+                            }
                             map.insert(staff, raw_words.trim().to_string());
                         }
-                        if let Some(r) = el.descendants().find(|n| n.has_tag_name("rehearsal")).and_then(|n| n.text()).map(str::trim).filter(|t| !t.is_empty()) {
+                        if let Some((n, r)) = el.descendants().find(|n| n.has_tag_name("rehearsal")).and_then(|n| Some((n, n.text()?.trim()))).filter(|(_, t)| !t.is_empty()) {
+                            rehearsal_adjusts.entry(mi).or_insert_with(|| adjust_from(&n));
                             rehearsals.entry(mi).or_insert_with(|| r.to_string());
                         }
                         let t = el
@@ -2019,11 +2120,13 @@ pub fn import_musicxml(text: &str) -> Result<ImportReport, String> {
                             let key = (staff, vi, sl.attribute("number").unwrap_or("1").to_string());
                             match sl.attribute("type") {
                                 Some("start") => {
+                                    line_adjust(&mut line_adjusts, &sl, staff, SpannerKind::Slur, (mi, start), true);
                                     slur_open.insert(key, (mi, start));
                                 }
                                 Some("stop") => {
                                     if let Some(o) = slur_open.remove(&key) {
                                         part_spans.push((staff, vi, SpannerKind::Slur, SpPos { measure: o.0, tick: o.1.max(0) as u32 }, SpPos { measure: mi, tick: start.max(0) as u32 }));
+                                        line_adjust(&mut line_adjusts, &sl, staff, SpannerKind::Slur, o, false);
                                     }
                                 }
                                 _ => {}
@@ -2093,7 +2196,19 @@ pub fn import_musicxml(text: &str) -> Result<ImportReport, String> {
                         };
                         let (lyrics, lyric_exts) = xml_lyrics(&el);
                         let raw_idx = ms[mi].len();
-                        ms[mi].push(Raw { start: start.max(0) as u32, ticks: dur.max(0) as u32, pitches: pitch.into_iter().collect(), rest: rest || pitch.is_none(), tie, tup, extras: Vec::new(), dynamic: pending_dyn.remove(&staff), articulations, lyrics, text: pending_text.remove(&staff), strings: Vec::new(), tech: xml_tech_of(&el), fermata: el.descendants().find(|c| c.has_tag_name("fermata")).and_then(|f| Fermata::from_xml(f.text().unwrap_or("").trim())), breath: el.descendants().find_map(|c| if c.has_tag_name("breath-mark") { Some(Breath::Comma) } else if c.has_tag_name("caesura") { Some(Breath::Caesura) } else { None }), grace: pending_grace.remove(&(staff, vi)).filter(|_| !rest && pitch.is_some()).unwrap_or_default(), arpeggio: xml_arpeggio(&el), tremolo: el.descendants().find(|c| c.has_tag_name("tremolo")).and_then(|t| {
+                        let mut adjust: Vec<Adjusted> = Vec::new();
+                        let mut own = adjust_from(&el);
+                        own.hidden = el.attribute("print-object") == Some("no");
+                        (own.x, own.y) = (0, 0);
+                        if !own.is_default() {
+                            adjust.push(Adjusted { of: Target::Note, how: own });
+                        }
+                        for (of, there) in [(Target::Dynamic, pending_dyn.contains_key(&staff)), (Target::Text, pending_text.contains_key(&staff)), (Target::Expression, pending_expression.contains_key(&staff)), (Target::System, pending_system.contains_key(&staff))] {
+                            if let Some(how) = pending_adjust.remove(&(staff, of)).filter(|a| there && !a.is_default()) {
+                                adjust.push(Adjusted { of, how });
+                            }
+                        }
+                        ms[mi].push(Raw { adjust, start: start.max(0) as u32, ticks: dur.max(0) as u32, pitches: pitch.into_iter().collect(), rest: rest || pitch.is_none(), tie, tup, extras: Vec::new(), dynamic: pending_dyn.remove(&staff), articulations, lyrics, text: pending_text.remove(&staff), strings: Vec::new(), tech: xml_tech_of(&el), fermata: el.descendants().find(|c| c.has_tag_name("fermata")).and_then(|f| Fermata::from_xml(f.text().unwrap_or("").trim())), breath: el.descendants().find_map(|c| if c.has_tag_name("breath-mark") { Some(Breath::Comma) } else if c.has_tag_name("caesura") { Some(Breath::Caesura) } else { None }), grace: pending_grace.remove(&(staff, vi)).filter(|_| !rest && pitch.is_some()).unwrap_or_default(), arpeggio: xml_arpeggio(&el), tremolo: el.descendants().find(|c| c.has_tag_name("tremolo")).and_then(|t| {
                             let n = t.text()?.trim().parse::<u8>().ok().filter(|n| (1..=3).contains(n))?;
                             match t.attribute("type") {
                                 Some("start") => Some(Tremolo::Pair(n)),
@@ -2122,7 +2237,8 @@ pub fn import_musicxml(text: &str) -> Result<ImportReport, String> {
         }
         for (staff, vi, kind, a, b) in part_spans {
             if let Some(&si) = staff_index.get(&staff) {
-                staff_sp[si].push((vi, kind, a, b, 0));
+                let how = line_adjusts.get(&(staff, kind, a.measure, a.tick)).copied().unwrap_or_default();
+                staff_sp[si].push((vi, kind, a, b, 0, how));
             }
         }
         // Repeat signs go to every staff of the part; voltas to its first staff.
@@ -2131,7 +2247,7 @@ pub fn import_musicxml(text: &str) -> Result<ImportReport, String> {
         }
         if staves.len() > first_staff_idx {
             for &(sm, em, mask) in &part_voltas {
-                staff_sp[first_staff_idx].push((0, SpannerKind::Volta, SpPos { measure: sm, tick: 0 }, SpPos { measure: em + 1, tick: 0 }, mask));
+                staff_sp[first_staff_idx].push((0, SpannerKind::Volta, SpPos { measure: sm, tick: 0 }, SpPos { measure: em + 1, tick: 0 }, mask, Adjust::default()));
             }
         }
         for (staff, si) in &staff_index {
@@ -2268,8 +2384,10 @@ pub fn import_musicxml(text: &str) -> Result<ImportReport, String> {
             }
         }
         for (&m, text) in &rehearsals {
+
             if let Some(me) = out.get_mut(m) {
                 me.rehearsal = Some(text.clone());
+                me.rehearsal_adjust = rehearsal_adjusts.get(&m).copied().unwrap_or_default();
             }
         }
         for &(m, k) in &nav_marks {
@@ -2298,13 +2416,13 @@ pub fn import_musicxml(text: &str) -> Result<ImportReport, String> {
         part.tab_only = part.tuning.is_some() && staff_tab_only.contains(&si);
         part.spanners = staff_sp[si]
             .iter()
-            .filter_map(|&(vi, kind, start, mut end, endings)| {
+            .filter_map(|&(vi, kind, start, mut end, endings, adjust)| {
                 // A hairpin that stops on a barline belongs to the measure it closes.
                 if kind != SpannerKind::Slur && end.tick == 0 && end.measure > 0 {
                     end = SpPos { measure: end.measure - 1, tick: lens[end.measure - 1] };
                 }
                 let ok = vi < MAX_VOICES && start < end && end.measure < part.measures.len() && end.tick <= lens.get(end.measure).copied().unwrap_or(0);
-                ok.then_some(Spanner { kind, voice: vi as u8, start, end, endings })
+                ok.then_some(Spanner { kind, voice: vi as u8, start, end, endings, adjust })
             })
             .collect();
         part.percussion = perc;
@@ -3204,7 +3322,7 @@ mod tests {
             s.put_note(0, 0, 0, st, 480, vec![p(i as u8, 5)]).unwrap();
         }
         s.put_note(0, 0, 1, 0, 1920, vec![p(2, 5)]).unwrap();
-        let sp = |kind, a: (usize, u32), b: (usize, u32)| Spanner { kind, voice: 0, start: SpPos { measure: a.0, tick: a.1 }, end: SpPos { measure: b.0, tick: b.1 }, endings: 0 };
+        let sp = |kind, a: (usize, u32), b: (usize, u32)| Spanner { kind, voice: 0, start: SpPos { measure: a.0, tick: a.1 }, end: SpPos { measure: b.0, tick: b.1 }, endings: 0, adjust: Default::default() };
         for x in [
             sp(SpannerKind::Slur, (0, 0), (0, 960)),
             sp(SpannerKind::Slur, (0, 1440), (1, 0)), // across the barline
@@ -3244,7 +3362,7 @@ mod tests {
         assert_eq!((snd[2].ticks, snd[2].velocity), (480, 69)); // accent adds 20
         assert_eq!(snd[4].velocity, 96); // f from the next measure on
         // a crescendo over measure 0 ramps towards the next marking (f = 96)
-        s.add_spanner(0, Spanner { kind: SpannerKind::Crescendo, voice: 0, start: SpPos { measure: 0, tick: 0 }, end: SpPos { measure: 0, tick: 1920 }, endings: 0 }).unwrap();
+        s.add_spanner(0, Spanner { kind: SpannerKind::Crescendo, voice: 0, start: SpPos { measure: 0, tick: 0 }, end: SpPos { measure: 0, tick: 1920 }, endings: 0, adjust: Default::default() }).unwrap();
         let ramp = sounds(&s);
         assert_eq!(ramp[0].velocity, 49);
         assert!(ramp[1].velocity > 49 && ramp[3].velocity > ramp[1].velocity && ramp[3].velocity < 96);
@@ -3361,7 +3479,7 @@ mod tests {
         let mut s = Score::new("o", TimeSig { num: 4, den: 4 }, 0, 2);
         s.put_note(0, 0, 0, 0, 1920, vec![p(0, 6)]).unwrap();
         s.put_note(0, 0, 1, 0, 1920, vec![p(0, 2)]).unwrap();
-        let sp = |kind, a: (usize, u32), b: (usize, u32)| Spanner { kind, voice: 0, start: SpPos { measure: a.0, tick: a.1 }, end: SpPos { measure: b.0, tick: b.1 }, endings: 0 };
+        let sp = |kind, a: (usize, u32), b: (usize, u32)| Spanner { kind, voice: 0, start: SpPos { measure: a.0, tick: a.1 }, end: SpPos { measure: b.0, tick: b.1 }, endings: 0, adjust: Default::default() };
         for x in [
             sp(SpannerKind::Ottava15ma, (0, 0), (0, 1920)),
             sp(SpannerKind::Ottava8vb, (1, 0), (1, 1920)),
@@ -3420,7 +3538,7 @@ mod tests {
         s.toggle_repeat(0, true).unwrap();
         s.toggle_repeat(2, false).unwrap();
         s.parts[0].measures[4].end_repeat = 3;
-        let sp = |kind, a: (usize, u32), b: (usize, u32), endings| Spanner { kind, voice: 0, start: SpPos { measure: a.0, tick: a.1 }, end: SpPos { measure: b.0, tick: b.1 }, endings };
+        let sp = |kind, a: (usize, u32), b: (usize, u32), endings| Spanner { kind, voice: 0, start: SpPos { measure: a.0, tick: a.1 }, end: SpPos { measure: b.0, tick: b.1 }, endings, adjust: Default::default() };
         for x in [
             sp(SpannerKind::Volta, (2, 0), (2, 1920), 0b01),
             sp(SpannerKind::Volta, (3, 0), (3, 1920), 0b10),
@@ -3481,7 +3599,7 @@ mod tests {
         s.put_note(0, 0, 0, 480, 1440, vec![p(2, 0, 5)]).unwrap();
         s.put_note(0, 0, 1, 480, 1440, vec![p(2, 0, 5)]).unwrap();
         for m in 0..2 {
-            s.parts[0].spanners.push(Spanner { kind: SpannerKind::Trill, voice: 0, start: SpPos { measure: m, tick: 480 }, end: SpPos { measure: m, tick: 1920 }, endings: 0 });
+            s.parts[0].spanners.push(Spanner { kind: SpannerKind::Trill, voice: 0, start: SpPos { measure: m, tick: 480 }, end: SpPos { measure: m, tick: 1920 }, endings: 0, adjust: Default::default() });
         }
         let snd = sounds(&s);
         let notes = |from: u32, to: u32| snd.iter().filter(|x| x.start >= from && x.start < to).map(|x| x.midi).collect::<std::collections::BTreeSet<_>>();
@@ -3497,7 +3615,7 @@ mod tests {
         let mut s = Score::new("t", TimeSig { num: 4, den: 4 }, 2, 1); // D major
         s.put_note(0, 0, 0, 0, 480, vec![p(2, 5)]).unwrap(); // E5 -> F#5 (a semitone is not in D major: F# is)
         s.put_note(0, 0, 0, 480, 480, vec![p(1, 5)]).unwrap(); // D5, not trilled
-        s.add_spanner(0, Spanner { kind: SpannerKind::Trill, voice: 0, start: SpPos { measure: 0, tick: 0 }, end: SpPos { measure: 0, tick: 480 }, endings: 0 }).unwrap();
+        s.add_spanner(0, Spanner { kind: SpannerKind::Trill, voice: 0, start: SpPos { measure: 0, tick: 0 }, end: SpPos { measure: 0, tick: 480 }, endings: 0, adjust: Default::default() }).unwrap();
         let snd = sounds(&s);
         assert_eq!(snd.len(), 8 + 1); // eight 32nds and the plain D
         assert!(snd[..8].iter().enumerate().all(|(i, x)| x.midi == if i % 2 == 0 { 76 } else { 78 } && x.ticks == 60 && x.start == i as u32 * 60));

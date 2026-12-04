@@ -108,7 +108,7 @@ uiTest("selección", async (app, check) => {
   const spanners = s.parts[0].spanners.length;
   const onPath = (i) => ev(`(() => { const p = document.querySelectorAll(".mark-line")[${i}].querySelector("path"); const q = p.getPointAtLength(p.getTotalLength() / 2); const m = p.getScreenCTM(); return [q.x * m.a + m.e, q.y * m.d + m.f]; })()`);
   await mouse(await onPath(0));
-  check("clic en una ligadura o línea la selecciona", /seleccionad[oa]: Supr/.test(await status()), await status());
+  check("clic en una ligadura o línea la selecciona", /seleccionad[oa]: .*Supr/.test(await status()), await status());
   await key("Delete");
   s = await score();
   check("Supr la borra, y solo eso", (s.parts[0].spanners?.length ?? 0) === spanners - 1 && notesOf(s, 0, 0).length === 4, JSON.stringify(s.parts[0].spanners));

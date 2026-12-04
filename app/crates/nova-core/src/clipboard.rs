@@ -36,6 +36,7 @@ struct ClipSpanner {
     start: u32,
     end: u32,
     endings: u8,
+    adjust: crate::Adjust,
 }
 
 /// What was copied.
@@ -144,7 +145,7 @@ impl Score {
                 // a slur ends where its last note starts, a line where it stops
                 let inside = a >= from && if s.kind == SpannerKind::Slur { b < to } else { b <= to };
                 if inside {
-                    spanners.push(ClipSpanner { part: part - region.part, voice: s.voice, kind: s.kind, start: a - from, end: b - from, endings: s.endings });
+                    spanners.push(ClipSpanner { part: part - region.part, voice: s.voice, kind: s.kind, start: a - from, end: b - from, endings: s.endings, adjust: s.adjust });
                 }
             }
         }
@@ -299,7 +300,7 @@ impl Score {
                 } else {
                     end_pos(from + s.end)
                 };
-                self.add_spanner(dest, Spanner { kind: s.kind, voice: v as u8, start, end, endings: s.endings })?;
+                self.add_spanner(dest, Spanner { kind: s.kind, voice: v as u8, start, end, endings: s.endings, adjust: s.adjust })?;
             }
         }
         let (Some(first), Some(last)) = (first, last) else { return Err(EditError::OutOfRange) };
@@ -505,7 +506,7 @@ mod tests {
     fn changing_the_value_of_a_note() {
         let mut s = score();
         s.set_dynamic(0, 0, 0, 0, Dynamic::from_name("p")).unwrap();
-        s.add_spanner(0, Spanner { kind: SpannerKind::Crescendo, voice: 0, start: pos(0, 0), end: pos(0, PPQ), endings: 0 }).unwrap();
+        s.add_spanner(0, Spanner { kind: SpannerKind::Crescendo, voice: 0, start: pos(0, 0), end: pos(0, PPQ), endings: 0, adjust: Default::default() }).unwrap();
         // shorter: a rest takes the room, the marks and the line stay
         s.set_duration(0, 0, 0, 0, PPQ / 2).unwrap();
         assert_eq!(voice(&s, 0, 0, 0)[..3], [(0, 240, Some(0), false), (240, 240, None, false), (480, 480, Some(1), false)]);
@@ -528,7 +529,7 @@ mod tests {
     #[test]
     fn changing_a_value_inside_a_tuplet_and_dropping_slurs_to_notes_taken() {
         let mut s = score();
-        s.add_spanner(0, Spanner { kind: SpannerKind::Slur, voice: 0, start: pos(0, 0), end: pos(0, PPQ), endings: 0 }).unwrap();
+        s.add_spanner(0, Spanner { kind: SpannerKind::Slur, voice: 0, start: pos(0, 0), end: pos(0, PPQ), endings: 0, adjust: Default::default() }).unwrap();
         s.set_duration(0, 0, 0, 0, PPQ * 2).unwrap();
         assert!(s.parts[0].spanners.is_empty());
         s.make_tuplet(0, 0, 0, 0, 3, 2).unwrap();
@@ -563,8 +564,8 @@ mod tests {
         s.set_dynamic(0, 0, 0, 0, Dynamic::from_name("p")).unwrap();
         s.set_lyric(0, 0, 0, 0, 0, "la", Syllabic::Single).unwrap();
         s.set_lyric_extend(0, 0, 0, 0, 0, Some(pos(0, PPQ * 2))).unwrap();
-        s.add_spanner(0, Spanner { kind: SpannerKind::Slur, voice: 0, start: pos(0, 0), end: pos(0, PPQ * 3), endings: 0 }).unwrap();
-        s.add_spanner(0, Spanner { kind: SpannerKind::Crescendo, voice: 0, start: pos(0, 0), end: pos(0, PPQ * 4), endings: 0 }).unwrap();
+        s.add_spanner(0, Spanner { kind: SpannerKind::Slur, voice: 0, start: pos(0, 0), end: pos(0, PPQ * 3), endings: 0, adjust: Default::default() }).unwrap();
+        s.add_spanner(0, Spanner { kind: SpannerKind::Crescendo, voice: 0, start: pos(0, 0), end: pos(0, PPQ * 4), endings: 0, adjust: Default::default() }).unwrap();
         s.chords.push(ChordMark { measure: 0, tick: PPQ, root: 0, quality: crate::chords::Quality::Major, bass: 0, manual: true });
         let clip = s.copy(&quarters()).unwrap();
         let done = s.paste(&clip, 0, 0, pos(2, 0)).unwrap();
@@ -671,7 +672,7 @@ mod tests {
     fn cutting_leaves_rests_and_takes_the_marks_inside() {
         let mut s = score();
         s.set_dynamic(0, 0, 0, 0, Dynamic::from_name("f")).unwrap();
-        s.add_spanner(0, Spanner { kind: SpannerKind::Slur, voice: 0, start: pos(0, 0), end: pos(0, PPQ), endings: 0 }).unwrap();
+        s.add_spanner(0, Spanner { kind: SpannerKind::Slur, voice: 0, start: pos(0, 0), end: pos(0, PPQ), endings: 0, adjust: Default::default() }).unwrap();
         s.erase(&quarters()).unwrap();
         assert_eq!(voice(&s, 0, 0, 0), vec![(0, 1920, None, false)]);
         assert!(s.parts[0].spanners.is_empty() && s.parts[0].measures[0].events[0].dynamic.is_none());

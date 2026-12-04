@@ -6,6 +6,7 @@ import { tabPositions } from "./tab";
 import { showsNumber, tremoloPair, instruments, ClefKind, clefAt, chordName, ChordMark, Cursor, EventData, JUMP_TEXT, keyAt, lyricCovers, measureLen, measureNumber, notatedTicks, partKeyAt, Pitch, PPQ, pitchMidi, Score, Spanner, SpPos, voiceEvents } from "./types";
 import { findEvent, Mark, Selection } from "./selection";
 import { followScroll, systemsInBand } from "./viewport";
+import { adjustOf, look, sameMark } from "./adjust";
 import { headY, keys, printedTempos, rehearsalWidth, slurHeight, systemTexts, tempoX, tickX } from "./engrave";
 import { BEAM_T, HEAD_W, computeBeams, flagsOf, type BeamGeo } from "./beams";
 
@@ -38,6 +39,8 @@ interface Props {
   onEditHeader?: () => void;
   /** Click on a slur, line, dynamic or staff text, and the one that is selected. */
   onMark?: (mark: Mark) => void;
+  /** A mark was dragged: how far, in tenths of a staff space. */
+  onMoveMark?: (m: Mark, dx: number, dy: number) => void;
   mark?: Mark | null;
   /** Click on a chord symbol (screen position for the editor). */
   onChordClick?: (c: ChordMark, x: number, y: number) => void;
@@ -325,16 +328,18 @@ export function ScoreView(props: Props) {
     const inSelection = () => !!props.selection?.keys.has(`${partIdx}:${lane.voice}:${m.index}:${ev.start}`);
     const selected = () => inSelection() || (props.cursor.part === partIdx && props.cursor.voice === lane.voice && props.cursor.m === m.index && props.cursor.start === ev.start);
     const isPlaying = () => props.playing === `${m.index}:${ev.start}`;
-    const color = () => (isPlaying() ? "var(--play)" : selected() ? "var(--accent)" : "var(--ink)");
+    /** Colour of the note or rest when nothing highlights it (changed by hand, or hidden). */
+    const ownInk = () => look(adjustOf(ev, "note"), !!props.printMode).ink;
+    const color = () => (isPlaying() ? "var(--play)" : selected() ? "var(--accent)" : ownInk());
     /** With one note of the chord chosen, only its head keeps the accent. */
     const headColor = (i: number) => {
       const here0 = props.cursor.part === partIdx && props.cursor.voice === lane.voice && props.cursor.m === m.index && props.cursor.start === ev.start;
       // with a grace note chosen the note itself is not what the keys act on
-      if (here0 && props.chosenGrace !== null && props.chosenGrace !== undefined && !isPlaying()) return "var(--ink)";
+      if (here0 && props.chosenGrace !== null && props.chosenGrace !== undefined && !isPlaying()) return ownInk();
       const one = props.chosen;
       if (one === null || one === undefined || isPlaying()) return color();
       const here = props.cursor.part === partIdx && props.cursor.voice === lane.voice && props.cursor.m === m.index && props.cursor.start === ev.start;
-      return here && i !== one ? "var(--ink)" : color();
+      return here && i !== one ? ownInk() : color();
     };
     // The highlight also carries the staff text above the staff, so notes and rests share it.
     const hl = (
@@ -348,10 +353,10 @@ export function ScoreView(props: Props) {
             fill={isPlaying() ? "var(--play)" : "var(--accent)"} opacity={0.14} pointer-events="none" />
         </Show>
         <Show when={ev.text}>
-          <text class="staff-text" x={le.x - 2} y={top - 14 + shift(keys.event("text", partIdx, lane.voice, m.index, ev.start))} font-family="serif" font-style="italic" font-size="13" fill="var(--ink)">{ev.text}</text>
+          <text class="staff-text" x={le.x - 2 + (adjustOf(ev, "text").x ?? 0)} y={top - 14 + (adjustOf(ev, "text").y ?? 0) + shift(keys.event("text", partIdx, lane.voice, m.index, ev.start))} font-family="serif" font-style="italic" font-size="13" fill={look(adjustOf(ev, "text"), !!props.printMode).ink}>{ev.text}</text>
         </Show>
         <Show when={ev.expression}>
-          <text class="expression" x={le.x - 2 + (ev.dynamic ? 12 + ev.dynamic.length * 10 : 0)} y={top + STAFF_H + 34 + shift(keys.event("expr", partIdx, lane.voice, m.index, ev.start))} font-family="serif" font-style="italic" font-size="13" fill="var(--ink)">{ev.expression}</text>
+          <text class="expression" x={le.x - 2 + (adjustOf(ev, "expression").x ?? 0) + (ev.dynamic ? 12 + ev.dynamic.length * 10 : 0)} y={top + STAFF_H + 34 + (adjustOf(ev, "expression").y ?? 0) + shift(keys.event("expr", partIdx, lane.voice, m.index, ev.start))} font-family="serif" font-style="italic" font-size="13" fill={look(adjustOf(ev, "expression"), !!props.printMode).ink}>{ev.expression}</text>
         </Show>
       </>
     );
@@ -506,7 +511,7 @@ export function ScoreView(props: Props) {
         })()}
         <For each={ledgers}>
           {(ly) => (
-            <line x1={le.x - 4 - (anyDisp && !up ? headW : 0)} x2={le.x + headW + 4 + (anyDisp && up ? headW : 0)} y1={ly} y2={ly} stroke="var(--ink)" stroke-width={1.3} />
+            <line x1={le.x - 4 - (anyDisp && !up ? headW : 0)} x2={le.x + headW + 4 + (anyDisp && up ? headW : 0)} y1={ly} y2={ly} stroke={ownInk()} stroke-width={1.3} />
           )}
         </For>
         <For each={le.accs}>
@@ -604,7 +609,7 @@ export function ScoreView(props: Props) {
           )}
         </For>
         <Show when={ev.dynamic}>
-          <text class="dynamic" x={le.x - 2} y={bottomY + 31 + shift(keys.dynamics(partIdx, sysIdx))} font-family="Bravura" font-size={FONT} fill="var(--ink)">{dynamicText(ev.dynamic!)}</text>
+          <text class="dynamic" x={le.x - 2 + (adjustOf(ev, "dynamic").x ?? 0)} y={bottomY + 31 + (adjustOf(ev, "dynamic").y ?? 0) + shift(keys.dynamics(partIdx, sysIdx))} font-family="Bravura" font-size={FONT} fill={look(adjustOf(ev, "dynamic"), !!props.printMode).ink}>{dynamicText(ev.dynamic!)}</text>
         </Show>
       </g>
     );
@@ -716,8 +721,30 @@ export function ScoreView(props: Props) {
     const pick = (mark: Mark) => (e: MouseEvent) => {
       e.stopPropagation();
       props.onMark!(mark);
+      if (e.button === 0) dragMark(e, mark);
     };
-    const selected = (mark: Mark) => !!props.mark && JSON.stringify(props.mark) === JSON.stringify(mark);
+    /** Drag the mark picked: it follows the pointer and is moved where it is let go. */
+    const dragMark = (e: MouseEvent, mark: Mark) => {
+      const el = e.currentTarget as SVGGraphicsElement;
+      const scale = el.ownerSVGElement?.getScreenCTM()?.a || 1;
+      let dx = 0;
+      let dy = 0;
+      const move = (ev: MouseEvent) => {
+        dx = Math.round((ev.clientX - e.clientX) / scale);
+        dy = Math.round((ev.clientY - e.clientY) / scale);
+        el.setAttribute("transform", `translate(${dx} ${dy})`);
+      };
+      const up = () => {
+        window.removeEventListener("mousemove", move);
+        window.removeEventListener("mouseup", up);
+        el.removeAttribute("transform");
+        // a click is not a drag
+        if (Math.abs(dx) + Math.abs(dy) > 3) props.onMoveMark?.(mark, dx, dy);
+      };
+      window.addEventListener("mousemove", move);
+      window.addEventListener("mouseup", up);
+    };
+    const selected = (mark: Mark) => sameMark(props.mark, mark) && mark.type === props.mark!.type;
     /** Dynamics and staff texts, placed like the ones drawn with their events. */
     const texts = () => {
       const out: { mark: Mark; x: number; y: number; w: number; h: number }[] = [];
@@ -728,16 +755,26 @@ export function ScoreView(props: Props) {
         if (!ev || (!ev.dynamic && !ev.text && !ev.expression && !ev.system_text)) continue;
         const p = props.score.parts[part];
         const top = props.layout.staffTops(props.layout.systems[g.sys])[part];
-        if (ev.dynamic) out.push({ mark: { type: "dynamic", ref }, x: g.x - 4, y: top + STAFF_H + 19 + shift(keys.dynamics(part, g.sys)) + (p.tab_only ? TAB_LYRIC_DY : 0), w: 12 + ev.dynamic.length * 10, h: 20 });
+        const dx = (of: "dynamic" | "text" | "expression" | "system") => adjustOf(ev, of).x ?? 0;
+        const dy = (of: "dynamic" | "text" | "expression" | "system") => adjustOf(ev, of).y ?? 0;
+        if (ev.dynamic) out.push({ mark: { type: "dynamic", ref }, x: g.x - 4 + dx("dynamic"), y: dy("dynamic") + top + STAFF_H + 19 + shift(keys.dynamics(part, g.sys)) + (p.tab_only ? TAB_LYRIC_DY : 0), w: 12 + ev.dynamic.length * 10, h: 20 });
         if (ev.text) {
           const textY = p.tab_only && p.tuning ? top + (STAFF_H - tabHeight(p.tuning.length)) / 2 - 18 : top - 14;
-          out.push({ mark: { type: "text", ref }, x: g.x - 4, y: textY + shift(keys.event("text", part, voice, measure, start)) - 11, w: 8 + ev.text.length * 6.5, h: 15 });
+          out.push({ mark: { type: "text", ref }, x: g.x - 4 + dx("text"), y: dy("text") + textY + shift(keys.event("text", part, voice, measure, start)) - 11, w: 8 + ev.text.length * 6.5, h: 15 });
         }
-        if (ev.expression) out.push({ mark: { type: "expression", ref }, x: g.x - 4 + (ev.dynamic ? 12 + ev.dynamic.length * 10 : 0), y: top + STAFF_H + 23 + shift(keys.event("expr", part, voice, measure, start)), w: 8 + ev.expression.length * 6.5, h: 15 });
+        if (ev.expression) out.push({ mark: { type: "expression", ref }, x: g.x - 4 + dx("expression") + (ev.dynamic ? 12 + ev.dynamic.length * 10 : 0), y: dy("expression") + top + STAFF_H + 23 + shift(keys.event("expr", part, voice, measure, start)), w: 8 + ev.expression.length * 6.5, h: 15 });
         if (ev.system_text) {
           const first = props.layout.staffTops(props.layout.systems[g.sys])[0];
-          out.push({ mark: { type: "system", ref }, x: g.x - 4, y: first + headY(props.score) + shift(keys.head(measure)) - 12, w: 8 + ev.system_text.length * 7.5, h: 16 });
+          out.push({ mark: { type: "system", ref }, x: g.x - 4 + dx("system"), y: dy("system") + first + headY(props.score) + shift(keys.head(measure)) - 12, w: 8 + ev.system_text.length * 7.5, h: 16 });
         }
+      }
+      // rehearsal marks, over the first staff
+      for (const [index, box] of geometry().measures) {
+        const measure = props.score.parts[0]?.measures[index];
+        if (!measure?.rehearsal) continue;
+        const how = measure.rehearsal_adjust ?? {};
+        const first = props.layout.staffTops(props.layout.systems[box.sys])[0];
+        out.push({ mark: { type: "rehearsal", measure: index }, x: box.x + (how.x ?? 0), y: first + headY(props.score) + shift(keys.head(index)) - 15 + (how.y ?? 0), w: rehearsalWidth(measure.rehearsal), h: 20 });
       }
       return out;
     };
@@ -775,7 +812,7 @@ export function ScoreView(props: Props) {
   };
 
   /** First/second ending bracket above the first staff, split over systems when needed. */
-  const renderVolta = (sp: Spanner) => {
+  const renderVolta = (sp: Spanner, ink: string) => {
     const g = geometry();
     const last = sp.end.tick === 0 && sp.end.measure > sp.start.measure ? sp.end.measure - 1 : sp.end.measure;
     const nums = [1, 2, 3, 4, 5, 6, 7, 8].filter((n) => ((sp.endings ?? 0) & (1 << (n - 1))) !== 0);
@@ -798,9 +835,9 @@ export function ScoreView(props: Props) {
           const d = `${s.first ? `M ${s.x1 + 2} ${y + 12} L ${s.x1 + 2} ${y}` : `M ${s.x1 + 2} ${y}`} L ${s.x2 - 2} ${y}${s.end && closed ? ` L ${s.x2 - 2} ${y + 12}` : ""}`;
           return (
             <g>
-              <path d={d} fill="none" stroke="var(--ink)" stroke-width={1} />
+              <path d={d} fill="none" stroke={ink} stroke-width={1} />
               <Show when={s.first}>
-                <text x={s.x1 + 7} y={y + 12} font-size="11" font-family="system-ui" fill="var(--ink)">{label}</text>
+                <text x={s.x1 + 7} y={y + 12} font-size="11" font-family="system-ui" fill={ink}>{label}</text>
               </Show>
             </g>
           );
@@ -832,17 +869,20 @@ export function ScoreView(props: Props) {
     const above = sp.kind === "ottava8va" || sp.kind === "ottava15ma" || trill || !!word;
     const topOf = (si: number) => props.layout.staffTops(props.layout.systems[si])[pi];
     const index = (props.score.parts[pi].spanners ?? []).indexOf(sp);
+    const how = sp.adjust ?? {};
+    const ink = look(how, !!props.printMode).ink;
+    endX += how.x2 ?? 0;
     const yLine = (si: number) => (pedal ? topOf(si) + STAFF_H + 52 : trill ? topOf(si) - 14 : above ? topOf(si) - 20 : topOf(si) + STAFF_H + 40) + shift(keys.line(pi, index, si));
     const label = trill ? 0xe566 : pedal ? 0xe650 : ({ ottava8va: 0xe511, ottava8vb: 0xe512, ottava15ma: 0xe515, ottava15mb: 0xe516 } as Record<string, number>)[sp.kind];
     const hook = above ? 6 : -6; // towards the staff
     const labelW = word ? word.length * 6 + 6 : trill ? 22 : pedal ? 28 : sp.kind.includes("15") ? 30 : 24;
     const segs =
       a.sys === endSys
-        ? [{ x1: a.x - 2, x2: endX, y: yLine(a.sys), label: true, hook: true }]
+        ? [{ x1: a.x - 2, x2: endX, y: yLine(a.sys), label: true, hook: true, rise: how.y2 ?? 0 }]
         : [
             { x1: a.x - 2, x2: sysEdges(a.sys).right, y: yLine(a.sys), label: true, hook: false },
             ...between(a.sys, endSys).map((si) => ({ x1: sysEdges(si).left, x2: sysEdges(si).right, y: yLine(si), label: false, hook: false })),
-            { x1: sysEdges(endSys).left, x2: endX, y: yLine(endSys), label: false, hook: true },
+            { x1: sysEdges(endSys).left, x2: endX, y: yLine(endSys) + (how.y2 ?? 0), label: false, hook: true },
           ];
     return (
       <For each={segs}>
@@ -850,15 +890,15 @@ export function ScoreView(props: Props) {
           <g>
             <Show when={s.label}>
               {word ? (
-                <text class="tempo-line" x={s.x1} y={s.y + 4} font-family="serif" font-style="italic" font-weight="700" font-size="13" fill="var(--ink)">{word}</text>
+                <text class="tempo-line" x={s.x1} y={s.y + 4} font-family="serif" font-style="italic" font-weight="700" font-size="13" fill={ink}>{word}</text>
               ) : (
-                <text x={s.x1} y={s.y + (above ? 5 : pedal ? 4 : 6)} font-family="Bravura" font-size={FONT} fill="var(--ink)">{g2(label)}</text>
+                <text x={s.x1} y={s.y + (above ? 5 : pedal ? 4 : 6)} font-family="Bravura" font-size={FONT} fill={ink}>{g2(label)}</text>
               )}
             </Show>
             <path
-              d={trill ? wavy(s.x1 + (s.label ? labelW : 0), s.x2, s.y) : `M ${s.x1 + (s.label ? labelW : 0)} ${s.y} L ${s.x2} ${s.y}${s.hook ? ` L ${s.x2} ${s.y + hook}` : ""}`}
+              d={trill ? wavy(s.x1 + (s.label ? labelW : 0), s.x2, s.y) : `M ${s.x1 + (s.label ? labelW : 0)} ${s.y} L ${s.x2} ${s.y + ("rise" in s ? s.rise! : 0)}${s.hook ? ` L ${s.x2} ${s.y + ("rise" in s ? s.rise! : 0) + hook}` : ""}`}
               fill="none"
-              stroke="var(--ink)"
+              stroke={ink}
               stroke-width={trill ? 1.4 : 1}
               stroke-dasharray={pedal || trill ? undefined : "4 3"}
             />
@@ -868,7 +908,15 @@ export function ScoreView(props: Props) {
     );
   };
 
+  /** A line or slur where it was put by hand. */
   const renderSpanner = (pi: number, sp: Spanner) => {
+    if (sp.adjust?.hidden && props.printMode) return null;
+    return <g class="spanner" transform={`translate(${sp.adjust?.x ?? 0} ${sp.adjust?.y ?? 0})`}>{drawSpanner(pi, sp)}</g>;
+  };
+
+  const drawSpanner = (pi: number, sp: Spanner) => {
+    const how = sp.adjust ?? {};
+    const ink = look(how, !!props.printMode).ink;
     const a = evAt(pi, sp.voice, sp.start);
     if (!a) return null;
     if (sp.kind === "slur") {
@@ -876,13 +924,14 @@ export function ScoreView(props: Props) {
       if (!b) return null;
       const below = a.up;
       const ya = below ? a.yBot + 5 : a.yTop - 5;
-      const yb = below ? b.yBot + 5 : b.yTop - 5;
+      const yb = (below ? b.yBot + 5 : b.yTop - 5) + (how.y2 ?? 0);
       const x1 = a.x + HEAD_W / 2;
-      const x2 = b.x + HEAD_W / 2;
+      const x2 = b.x + HEAD_W / 2 + (how.x2 ?? 0);
+      const bent = (height: number) => height + (how.bulge ?? 0);
       const midY = (si: number) => props.layout.staffTops(props.layout.systems[si])[pi] + (below ? STAFF_H + 8 : -8);
       const paths =
         a.sys === b.sys
-          ? [arc(x1, ya, x2, yb, below, props.layout.slurs?.get(keys.slur(pi, (props.score.parts[pi].spanners ?? []).indexOf(sp))))]
+          ? [arc(x1, ya, x2, yb, below, bent(props.layout.slurs?.get(keys.slur(pi, (props.score.parts[pi].spanners ?? []).indexOf(sp))) ?? slurHeight(x1, x2)))]
           : [
               arc(x1, ya, sysEdges(a.sys).right, ya, below),
               ...between(a.sys, b.sys).map((si) => arc(sysEdges(si).left, midY(si), sysEdges(si).right, midY(si), below)),
@@ -906,12 +955,12 @@ export function ScoreView(props: Props) {
           : [];
       return (
         <>
-          <For each={part.tab_only ? [] : paths}>{(d) => <path class="slur" d={d} fill="none" stroke="var(--ink)" stroke-width={1.6} stroke-linecap="round" />}</For>
-          <For each={tabPaths}>{(d) => <path d={d} fill="none" stroke="var(--ink)" stroke-width={1.3} stroke-linecap="round" />}</For>
+          <For each={part.tab_only ? [] : paths}>{(d) => <path class="slur" d={d} fill="none" stroke={ink} stroke-width={1.6} stroke-linecap="round" />}</For>
+          <For each={tabPaths}>{(d) => <path d={d} fill="none" stroke={ink} stroke-width={1.3} stroke-linecap="round" />}</For>
         </>
       );
     }
-    if (sp.kind === "volta") return pi === 0 ? renderVolta(sp) : null;
+    if (sp.kind === "volta") return pi === 0 ? renderVolta(sp, ink) : null;
     if (sp.kind !== "crescendo" && sp.kind !== "decrescendo") return renderLine(pi, sp, a);
     // hairpin
     const g = geometry();
@@ -931,9 +980,10 @@ export function ScoreView(props: Props) {
     }
     const ySys = (si: number) => props.layout.staffTops(props.layout.systems[si])[pi] + STAFF_H + 26 + shift(keys.dynamics(pi, si)) + (props.score.parts[pi].tab_only ? TAB_LYRIC_DY + 6 : 0);
     const half = 6;
-    const wedge = (x1: number, x2: number, y: number, h1: number, h2: number) => [
-      `M ${x1} ${y - h1} L ${x2} ${y - h2}`,
-      `M ${x1} ${y + h1} L ${x2} ${y + h2}`,
+    endX += how.x2 ?? 0;
+    const wedge = (x1: number, x2: number, y: number, h1: number, h2: number, rise = 0) => [
+      `M ${x1} ${y - h1} L ${x2} ${y + rise - h2}`,
+      `M ${x1} ${y + h1} L ${x2} ${y + rise + h2}`,
     ];
     const grow = sp.kind === "crescendo";
     const [h0, h1] = grow ? [0, half] : [half, 0];
@@ -945,12 +995,12 @@ export function ScoreView(props: Props) {
     const hAt = (t: number) => h0 + (h1 - h0) * t;
     const segs =
       a.sys === endSys
-        ? wedge(x1, endX, ySys(a.sys), h0, h1)
+        ? wedge(x1, endX, ySys(a.sys), h0, h1, how.y2 ?? 0)
         : Array.from({ length: nSys }, (_, i) => {
             const si = a.sys + i;
-            return wedge(i === 0 ? x1 : sysEdges(si).left, i === nSys - 1 ? endX : sysEdges(si).right, ySys(si), hAt(i / nSys), hAt((i + 1) / nSys));
+            return wedge(i === 0 ? x1 : sysEdges(si).left, i === nSys - 1 ? endX : sysEdges(si).right, ySys(si), hAt(i / nSys), hAt((i + 1) / nSys), i === nSys - 1 ? (how.y2 ?? 0) : 0);
           }).flat();
-    return <For each={segs}>{(d) => <path class="hairpin" d={d} fill="none" stroke="var(--ink)" stroke-width={1.1} />}</For>;
+    return <For each={segs}>{(d) => <path class="hairpin" d={d} fill="none" stroke={ink} stroke-width={1.1} />}</For>;
   };
 
   /** Rhythm of a tablature-only part: stems and beams under the staff, rests, and the cursor / playback highlight. */
@@ -1027,7 +1077,7 @@ export function ScoreView(props: Props) {
                             <text x={cx} y={ty + tabHeight(n) / 2 + (restBase >= 1920 ? -SP : 0)} font-family="Bravura" font-size={FONT} fill="var(--ink)">{g(REST_GLYPH[restBase] ?? REST_GLYPH[480])}</text>
                           </Show>
                           <Show when={ev.text}>
-                            <text x={le.x - 2} y={ty - 18} font-family="serif" font-style="italic" font-size="13" fill="var(--ink)">{ev.text}</text>
+                            <text x={le.x - 2 + (adjustOf(ev, "text").x ?? 0)} y={ty - 18 + (adjustOf(ev, "text").y ?? 0)} font-family="serif" font-style="italic" font-size="13" fill={look(adjustOf(ev, "text"), !!props.printMode).ink}>{ev.text}</text>
                           </Show>
                           <Show when={ev.dynamic}>
                             <text x={le.x - 2} y={top + STAFF_H + 31 + TAB_LYRIC_DY} font-family="Bravura" font-size={FONT} fill="var(--ink)">{dynamicText(ev.dynamic!)}</text>
@@ -1444,15 +1494,16 @@ export function ScoreView(props: Props) {
                     const y = tops[0] + headY(props.score) + shift(keys.head(m.index));
                     const letter = () => props.score.parts[0]?.measures[m.index]?.rehearsal;
                     const texts = () => systemTexts(props.score, m);
+                    const mine = () => look(props.score.parts[0]?.measures[m.index]?.rehearsal_adjust, !!props.printMode);
                     return (
                       <>
                         <Show when={showsNumber(props.score.numbering, measureNumber(props.score, m.index) ?? 0, m.firstInSystem)}>
                           <text class="measure-number" x={m.x + m.headerW + 4} y={tops[0] - 22 + shift(keys.number(m.index))} font-size="10" fill="var(--ink-dim)" font-family="system-ui">{measureNumber(props.score, m.index)}</text>
                         </Show>
                         <Show when={letter()}>
-                          <g class="rehearsal">
-                            <rect x={m.x} y={y - 15} width={rehearsalWidth(letter()!)} height={20} fill="none" stroke="var(--ink)" stroke-width={1.4} />
-                            <text x={m.x + rehearsalWidth(letter()!) / 2} y={y} text-anchor="middle" font-size="14" font-weight="700" fill="var(--ink)" font-family="serif">{letter()}</text>
+                          <g class="rehearsal" transform={`translate(${mine().dx} ${mine().dy})`}>
+                            <rect x={m.x} y={y - 15} width={rehearsalWidth(letter()!)} height={20} fill="none" stroke={mine().ink} stroke-width={1.4} />
+                            <text x={m.x + rehearsalWidth(letter()!) / 2} y={y} text-anchor="middle" font-size="14" font-weight="700" fill={mine().ink} font-family="serif">{letter()}</text>
                           </g>
                         </Show>
                         <Show when={!props.printMode && props.score.parts[0]?.measures[m.index]?.layout_break}>
@@ -1461,7 +1512,7 @@ export function ScoreView(props: Props) {
                             {props.score.parts[0].measures[m.index].layout_break === "page" ? "⤓" : "↵"}
                           </text>
                         </Show>
-                        <For each={texts()}>{(t) => <text class="system-text" x={t.x} y={y} font-size="14" font-weight="700" fill="var(--ink)" font-family="serif">{t.text}</text>}</For>
+                        <For each={texts()}>{(t) => <text class="system-text" x={t.x + (t.adjust?.x ?? 0)} y={y + (t.adjust?.y ?? 0)} font-size="14" font-weight="700" fill={look(t.adjust, !!props.printMode).ink} font-family="serif">{t.text}</text>}</For>
                       </>
                     );
                   }}

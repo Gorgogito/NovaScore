@@ -12,7 +12,7 @@ import type { Fret } from "./state/fret";
 import type { Playback } from "./state/playback";
 import type { TextEntry } from "./state/textEntry";
 
-export type Panel = "palettes" | "instruments" | "assistant";
+export type Panel = "palettes" | "properties" | "instruments" | "assistant";
 export type Help = "shortcuts" | "about";
 
 export interface AppContext {
@@ -189,7 +189,7 @@ export function createAppCommands({ ed, files, assistant, fret, text, playback, 
     { id: "view.zoomOut", label: "Alejar", button: "−", run: () => setZoom(Math.max(50, zoom() - 10)) },
     { id: "view.zoomIn", label: "Acercar", button: "+", run: () => setZoom(Math.min(200, zoom() + 10)) },
     { id: "view.zoomReset", label: "Tamaño normal (100 %)", run: () => setZoom(100) },
-    ...([["palettes", "Paletas", "F9"], ["instruments", "Instrumentos y mezclador", "F7"], ["assistant", "Asistente", "F8"]] as const).map(([id, label, key]): Command => ({ id: `view.${id}`, label, keys: [key], checked: () => panel() === id, run: () => setPanel(panel() === id ? null : id) })),
+    ...([["palettes", "Paletas", "F9"], ["properties", "Propiedades", "F6"], ["instruments", "Instrumentos y mezclador", "F7"], ["assistant", "Asistente", "F8"]] as const).map(([id, label, key]): Command => ({ id: `view.${id}`, label, keys: [key], checked: () => panel() === id, run: () => setPanel(panel() === id ? null : id) })),
     { id: "help.shortcuts", label: "Atajos de teclado", keys: ["F1"], run: () => setHelp("shortcuts") },
     { id: "help.about", label: "Acerca de NovaScore", run: () => setHelp("about") },
     { id: "play.rewind", label: "Ir al principio", title: "Ir al principio (Inicio)", keys: ["Home"], run: async () => { if (playback.isPlaying()) await playback.toggle(); ed.setCursor({ ...ed.cursor(), m: 0, start: 0 }); } },

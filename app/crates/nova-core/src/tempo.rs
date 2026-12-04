@@ -170,7 +170,7 @@ mod tests {
         s.tempo_changes.clear();
         s.tempo = 120;
         let at = |measure, tick| SpPos { measure, tick };
-        s.add_spanner(0, Spanner { kind: SpannerKind::Ritardando, voice: 0, start: at(1, 0), end: at(1, 1920), endings: 0 }).unwrap();
+        s.add_spanner(0, Spanner { kind: SpannerKind::Ritardando, voice: 0, start: at(1, 0), end: at(1, 1920), endings: 0, adjust: Default::default() }).unwrap();
         s.set_tempo_at(3, 0, 100).unwrap();
         let bpm = |m, t| s.sounding_tempo_at(m, t).round() as u32;
         assert_eq!([bpm(0, 0), bpm(1, 0), bpm(1, 960), bpm(2, 0), bpm(3, 0)], [120, 120, 105, 90, 100]);

@@ -258,7 +258,7 @@ mod tests {
         let mut s = Score::new("x", TimeSig { num: 4, den: 4 }, 0, 2);
         s.put_note(0, 0, 0, 0, PPQ, c4()).unwrap();
         s.put_note(0, 0, 0, PPQ, PPQ * 2, c4()).unwrap();
-        s.toggle_spanner(0, Spanner { kind: SpannerKind::Slur, voice: 0, start: SpPos { measure: 0, tick: 0 }, end: SpPos { measure: 0, tick: PPQ }, endings: 0 }).unwrap();
+        s.toggle_spanner(0, Spanner { kind: SpannerKind::Slur, voice: 0, start: SpPos { measure: 0, tick: 0 }, end: SpPos { measure: 0, tick: PPQ }, endings: 0, adjust: Default::default() }).unwrap();
         s.set_measure_len(0, Some(PPQ * 2)).unwrap();
         let e = &s.parts[0].measures[0].events;
         assert_eq!(e.iter().map(|e| (e.start, e.ticks, e.content != Content::Rest)).collect::<Vec<_>>(), vec![(0, 480, true), (480, 480, true)]);
