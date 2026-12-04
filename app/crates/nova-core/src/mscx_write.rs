@@ -476,6 +476,19 @@ fn write_event(out: &mut String, evs: &[Event], i: usize, voice: usize, mlen: u3
             let prev = if i > 0 { Some(&evs[i - 1]) } else { prev_last };
             let next = evs.get(i + 1).or(next_first);
             let next_in_measure = i + 1 < evs.len();
+            for g in &e.grace {
+                let _ = writeln!(out, "{indent}<Chord>");
+                let _ = writeln!(out, "{indent}  <durationType>{}</durationType>", duration_type(g.ticks).map_or("eighth", |d| d.0));
+                if g.slur {
+                    let _ = writeln!(out, "{indent}  <Spanner type=\"Slur\">\n{indent}    <Slur>\n{indent}      </Slur>\n{indent}    <next>\n{indent}      <location>\n{indent}        </location>\n{indent}      </next>\n{indent}    </Spanner>");
+                }
+                let _ = writeln!(out, "{indent}  <{}/>", g.mscx_tag());
+                for p in &g.pitches {
+                    let tpc2 = mk.transpose.map_or(String::new(), |t| format!("\n{indent}    <tpc2>{}</tpc2>", tpc(&t.to_written(*p))));
+                    let _ = writeln!(out, "{indent}  <Note>\n{indent}    <pitch>{}</pitch>\n{indent}    <tpc>{}</tpc>{tpc2}\n{indent}    </Note>", p.midi() - 12 * mk.oct, tpc(p));
+                }
+                let _ = writeln!(out, "{indent}  </Chord>");
+            }
             let _ = writeln!(out, "{indent}<Chord>");
             let _ = write!(out, "{dots_xml}{indent}  <durationType>{dtype}</durationType>\n");
             for a in &e.articulations {
@@ -529,6 +542,9 @@ fn write_event(out: &mut String, evs: &[Event], i: usize, voice: usize, mlen: u3
                     write_location(out, m, t);
                     let _ = writeln!(out, "\n{indent}      </next>\n{indent}    </Spanner>");
                 }
+            }
+            if let Some(at) = e.grace.iter().position(|g| g.slur) {
+                let _ = writeln!(out, "{indent}  <Spanner type=\"Slur\">\n{indent}    <prev>\n{indent}      <location>\n{indent}        <grace>{at}</grace>\n{indent}        </location>\n{indent}      </prev>\n{indent}    </Spanner>");
             }
             for &loc in &mk.slur_end {
                 write_slur_marker(out, &format!("{indent}  "), false, loc);
@@ -637,6 +653,7 @@ fn with_tab_twins(score: &Score) -> Score {
                     e.articulations.clear();
                     e.fermata = None;
                     e.breath = None;
+                    e.grace.clear();
                     e.lyrics.clear();
                     e.text = None;
                 }

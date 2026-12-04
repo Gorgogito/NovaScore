@@ -1,6 +1,7 @@
 //! Playback flattening, MIDI export and MusicXML import/export.
 
 use crate::holds::{Breath, Fermata};
+use crate::grace::{Grace, MAX_GRACES};
 use crate::chords::{ChordMark, Quality};
 use crate::*;
 use serde::Serialize;
@@ -146,6 +147,18 @@ pub fn sounds(score: &Score) -> Vec<Sound> {
                 match &e.content {
                     Content::Rest => open.clear(),
                     Content::Note { pitches, tie } => {
+                        // grace notes take their time from the start of the note, unless it only continues a tie
+                        let tied_in = pitches.iter().any(|p| open.iter().any(|(x, _)| *x == p.midi()));
+                        let (each, lead) = if tied_in { (0, 0) } else { crate::grace::timing(&e.grace, e.ticks) };
+                        if lead > 0 {
+                            for (i, g) in e.grace.iter().enumerate() {
+                                for p in &g.pitches {
+                                    out.push(Sound { part: pi, channel: chans[pi], start: play + i as u32 * each, ticks: each, midi: p.midi(), velocity: velocity.at(abs).clamp(1, 127) as u8 });
+                                    // no voice: trills do not touch them
+                                    written_at.push((abs, usize::MAX));
+                                }
+                            }
+                        }
                         let mut next = Vec::new();
                         for p in pitches {
                             let midi = p.midi();
@@ -157,11 +170,11 @@ pub fn sounds(score: &Score) -> Vec<Sound> {
                                 None => {
                                     let boost = e.articulations.iter().map(|a| a.velocity_boost()).max().unwrap_or(0);
                                     let vel = (velocity.at(abs) + boost).clamp(1, 127) as u8;
-                                    out.push(Sound { part: pi, channel: chans[pi], start: play, ticks: e.ticks, midi, velocity: vel });
+                                    out.push(Sound { part: pi, channel: chans[pi], start: play + lead, ticks: e.ticks - lead, midi, velocity: vel });
                                     written_at.push((abs, voice));
                                     let gate = e.articulations.iter().map(|a| a.gate()).fold(1.0, f64::min);
                                     if gate < 1.0 {
-                                        gates.push((out.len() - 1, e.ticks, gate));
+                                        gates.push((out.len() - 1, e.ticks - lead, gate));
                                     }
                                     if let Some(o) = e.articulations.iter().find(|a| a.is_ornament()) {
                                         ornaments.insert(out.len() - 1, *o);
@@ -452,6 +465,18 @@ pub fn export_midi(score: &Score) -> Vec<u8> {
 
 fn esc(s: &str) -> String {
     s.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;").replace('"', "&quot;")
+}
+
+/// Ticks of a MusicXML note type name.
+fn xml_type_ticks(name: &str) -> Option<u32> {
+    Some(match name {
+        "quarter" => 480,
+        "eighth" => 240,
+        "16th" => 120,
+        "32nd" => 60,
+        "64th" => 30,
+        _ => return None,
+    })
 }
 
 /// Notations of a fermata and of the breath mark after a note.
@@ -836,6 +861,17 @@ pub fn export_musicxml(score: &Score) -> String {
                     }
                     Content::Note { pitches, tie } => {
                         let (base, dot) = base_and_dots(e.notated_ticks());
+                        for g in &e.grace {
+                            for (k, p) in g.pitches.iter().enumerate() {
+                                let p = &part.transpose.map_or(*p, |t| t.to_written(*p));
+                                let slash = if g.slash { " slash=\"yes\"" } else { "" };
+                                let chord = if k > 0 { "<chord/>" } else { "" };
+                                let alter = if p.alter != 0 { format!("<alter>{}</alter>", p.alter) } else { String::new() };
+                                let slur = if k == 0 && g.slur { "<notations><slur type=\"start\" number=\"7\"/></notations>" } else { "" };
+                                let _ = writeln!(x, "      <note><grace{slash}/>{chord}<pitch><step>{}</step>{alter}<octave>{}</octave></pitch><voice>{}</voice><type>{}</type>{slur}</note>", STEPS[p.step as usize % 7], p.octave, v + 1, type_name(g.ticks));
+                            }
+                        }
+                        let grace_end = if e.grace.iter().any(|g| g.slur) { "<slur type=\"stop\" number=\"7\"/>" } else { "" };
                         for (k, p) in pitches.iter().enumerate() {
                             // ties compare sounding pitches (the events store those), the file gets the written one
                             let snd = p.midi();
@@ -885,7 +921,7 @@ pub fn export_musicxml(score: &Score) -> String {
                                 })
                                 .collect();
                             let orn = if k == 0 && (!xm[ei].orn.is_empty() || !signs.is_empty()) { format!("<ornaments>{}{signs}</ornaments>", xm[ei].orn) } else { String::new() };
-                            let tup = if k == 0 { format!("{tnot}{}{orn}{artics}{}", xm[ei].slur, xml_holds(e)) } else { String::new() };
+                            let tup = if k == 0 { format!("{tnot}{}{grace_end}{orn}{artics}{}", xm[ei].slur, xml_holds(e)) } else { String::new() };
                             // tablature: string and fret of this note
                             let mut tin = tabs.get(&(mi, e.start)).and_then(|v| v.get(k).copied().flatten()).map_or(String::new(), |f| format!("<string>{}</string><fret>{}</fret>", f.string, f.fret));
                             if k == 0 {
@@ -1156,6 +1192,7 @@ fn xml_note_pitch(el: &roxmltree::Node) -> Option<Pitch> {
 }
 
 pub(crate) struct Raw {
+    pub grace: Vec<Grace>,
     pub fermata: Option<Fermata>,
     pub breath: Option<Breath>,
     pub start: u32,
@@ -1196,7 +1233,7 @@ pub(crate) fn build_measures(voices: &[Vec<Vec<Raw>>], max_measures: usize, lens
                     let tuplet = r.tup.filter(|&(a, n, _)| tuplet_notated(r.ticks, a, n).map_or(false, valid_duration) && r.start + r.ticks <= mlen);
                     if let Some((a, n, gs)) = tuplet {
                         let content = if r.rest { Content::Rest } else { Content::note(r.pitches.clone(), r.tie) };
-                        events.push(Event { start: r.start, ticks: r.ticks, content, tuplet: Some(Tuplet { actual: a, normal: n, start: gs }), fermata: r.fermata, breath: r.breath, extras: r.extras.clone(), dynamic: r.dynamic, articulations: r.articulations.clone(), lyrics: r.lyrics.clone(), text: r.text.clone(), strings: r.strings.clone(), tech: r.tech });
+                        events.push(Event { start: r.start, ticks: r.ticks, content, tuplet: Some(Tuplet { actual: a, normal: n, start: gs }), fermata: r.fermata, breath: r.breath, grace: r.grace.clone(), extras: r.extras.clone(), dynamic: r.dynamic, articulations: r.articulations.clone(), lyrics: r.lyrics.clone(), text: r.text.clone(), strings: r.strings.clone(), tech: r.tech });
                         pos = r.start + r.ticks;
                         continue;
                     }
@@ -1218,6 +1255,7 @@ pub(crate) fn build_measures(voices: &[Vec<Vec<Raw>>], max_measures: usize, lens
                     ev.tech = r.tech;
                     ev.fermata = r.fermata;
                     ev.breath = r.breath;
+                    ev.grace = r.grace.clone();
                     events.push(ev);
                     pos = r.start + t;
                 }
@@ -1310,6 +1348,7 @@ pub fn import_musicxml(text: &str) -> Result<ImportReport, String> {
         // (staff, voice, kind, start, end) of finished slurs/hairpins; staves are resolved after the part.
         let mut part_spans: Vec<(u32, usize, SpannerKind, SpPos, SpPos)> = Vec::new();
         let mut pending_dyn: std::collections::HashMap<u32, Dynamic> = Default::default();
+        let mut pending_grace: std::collections::HashMap<(u32, usize), Vec<Grace>> = Default::default();
         let mut pending_text: std::collections::HashMap<u32, String> = Default::default();
         let mut lyric_open: std::collections::HashMap<(u32, usize, u8), (usize, usize)> = Default::default();
         let mut trill_open: std::collections::HashMap<(u32, usize, String), (usize, i64)> = Default::default();
@@ -1615,6 +1654,7 @@ pub fn import_musicxml(text: &str) -> Result<ImportReport, String> {
                             }
                         };
                         let keep = vi.is_some() && !grace;
+                        let keep_voice = vi.is_some();
                         let vi = vi.unwrap_or(0);
                         let start = if chord { last_note.map(|l| l.3).unwrap_or(pos) } else { pos };
                         if !chord && !grace {
@@ -1631,6 +1671,26 @@ pub fn import_musicxml(text: &str) -> Result<ImportReport, String> {
                             }
                             last_note = if chord { last_note } else { None };
                             continue;
+                        }
+                        // grace notes wait for the note they come before
+                        if grace && keep_voice {
+                            let pitch = xml_note_pitch(&el)
+                                .map(|p| part_tr.map_or(p, |t| t.to_sounding(p)))
+                                .or_else(|| el.children().find(|c| c.has_tag_name("instrument")).and_then(|c| c.attribute("id")).and_then(|i| drum_map.get(i)).map(|&m| Pitch::from_midi(m, true)));
+                            if let Some(p) = pitch {
+                                let list = pending_grace.entry((staff, vi)).or_default();
+                                let room = list.len() < MAX_GRACES;
+                                match list.last_mut() {
+                                    Some(g) if chord => g.pitches.push(p),
+                                    _ if !chord && room => list.push(Grace {
+                                        pitches: vec![p],
+                                        ticks: text_of(el, "type").and_then(|t| xml_type_ticks(&t)).unwrap_or(240),
+                                        slash: el.children().any(|c| c.has_tag_name("grace") && c.attribute("slash") == Some("yes")),
+                                        slur: el.descendants().any(|c| c.has_tag_name("slur") && c.attribute("type") == Some("start")),
+                                    }),
+                                    _ => {}
+                                }
+                            }
                         }
                         if !keep {
                             if !grace {
@@ -1789,7 +1849,7 @@ pub fn import_musicxml(text: &str) -> Result<ImportReport, String> {
                         };
                         let (lyrics, lyric_exts) = xml_lyrics(&el);
                         let raw_idx = ms[mi].len();
-                        ms[mi].push(Raw { start: start.max(0) as u32, ticks: dur.max(0) as u32, pitches: pitch.into_iter().collect(), rest: rest || pitch.is_none(), tie, tup, extras: Vec::new(), dynamic: pending_dyn.remove(&staff), articulations, lyrics, text: pending_text.remove(&staff), strings: Vec::new(), tech: xml_tech_of(&el), fermata: el.descendants().find(|c| c.has_tag_name("fermata")).and_then(|f| Fermata::from_xml(f.text().unwrap_or("").trim())), breath: el.descendants().find_map(|c| if c.has_tag_name("breath-mark") { Some(Breath::Comma) } else if c.has_tag_name("caesura") { Some(Breath::Caesura) } else { None }) });
+                        ms[mi].push(Raw { start: start.max(0) as u32, ticks: dur.max(0) as u32, pitches: pitch.into_iter().collect(), rest: rest || pitch.is_none(), tie, tup, extras: Vec::new(), dynamic: pending_dyn.remove(&staff), articulations, lyrics, text: pending_text.remove(&staff), strings: Vec::new(), tech: xml_tech_of(&el), fermata: el.descendants().find(|c| c.has_tag_name("fermata")).and_then(|f| Fermata::from_xml(f.text().unwrap_or("").trim())), breath: el.descendants().find_map(|c| if c.has_tag_name("breath-mark") { Some(Breath::Comma) } else if c.has_tag_name("caesura") { Some(Breath::Caesura) } else { None }), grace: pending_grace.remove(&(staff, vi)).filter(|_| !rest && pitch.is_some()).unwrap_or_default() });
                         for (verse, kind) in lyric_exts {
                             let key = (staff, vi, verse);
                             if kind == "start" {

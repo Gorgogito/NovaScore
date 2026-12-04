@@ -6,6 +6,7 @@
 //! import warnings instead of being silently dropped.
 
 use crate::holds::{Breath, Fermata};
+use crate::grace::{Grace, MAX_GRACES};
 use crate::io::{build_measures, ImportReport, Raw};
 use crate::*;
 use roxmltree::{Document, Node};
@@ -360,6 +361,10 @@ fn ignored_features(score: Node, preserve: bool, first_staff: &str) -> (Vec<&'st
         if (n.has_tag_name("Fermata") && text_of(n, "subtype").is_some_and(|s| Fermata::from_mscx(&s).is_some()) && n.next_siblings().any(|s| s.has_tag_name("Chord") || s.has_tag_name("Rest"))) || (n.has_tag_name("Breath") && text_of(n, "symbol").is_some_and(|s| Breath::from_mscx(&s).is_some())) {
             continue;
         }
+        if matches!(n.tag_name().name(), "grace8after" | "grace16after" | "grace32after") {
+            lost.insert("notas de adorno posteriores");
+            continue;
+        }
         let label = match n.tag_name().name() {
             "Dynamic" => "dinámicas",
             "Spanner" => match n.attribute("type") {
@@ -680,6 +685,7 @@ pub fn import_mscx_styled(text: &str, style: Option<String>) -> Result<ImportRep
                 let mut raws: Vec<Raw> = Vec::new();
                 let mut pending: Vec<Extra> = Vec::new(); // voice-level markup waiting for the next chord
                 let mut pending_fermata: Option<(Fermata, Option<String>)> = None;
+                let mut pending_grace: Vec<Grace> = Vec::new();
                 let mut pending_dyn: Option<Dynamic> = None;
                 let mut pending_text: Option<String> = None;
                 let mut pending_bend: Option<u8> = None;
@@ -791,7 +797,22 @@ pub fn import_mscx_styled(text: &str, style: Option<String>) -> Result<ImportRep
                         "Chord" | "Rest" => {
                             let is_chord = el.has_tag_name("Chord");
                             if is_chord && el.children().any(|c| c.is_element() && (c.tag_name().name().starts_with("grace") || matches!(c.tag_name().name(), "acciaccatura" | "appoggiatura"))) {
-                                continue; // grace notes take no time
+                                // grace notes take no time: they wait for the chord they come before
+                                let tag = el.children().find(|c| c.is_element() && (c.tag_name().name().starts_with("grace") || matches!(c.tag_name().name(), "acciaccatura" | "appoggiatura"))).map_or("", |c| c.tag_name().name());
+                                let pitches: Vec<Pitch> = el
+                                    .children()
+                                    .filter(|c| c.has_tag_name("Note"))
+                                    .filter_map(|note| {
+                                        let midi = int_of(note, "pitch")? as i32;
+                                        Some(if staves[si].percussion { Pitch::from_midi(midi, true) } else { spell(midi, int_of(note, "tpc").map(|v| v as i32)) })
+                                    })
+                                    .collect();
+                                if !tag.ends_with("after") && !pitches.is_empty() && pending_grace.len() < MAX_GRACES {
+                                    let ticks = text_of(el, "durationType").and_then(|d| base_ticks(&d)).unwrap_or(240).clamp(30, 480) as u32;
+                                    let slur = el.children().any(|c| (c.has_tag_name("Spanner") && c.attribute("type") == Some("Slur") && child(c, "next").is_some()) || (c.has_tag_name("Slur") && c.attribute("type") == Some("start")));
+                                    pending_grace.push(Grace { pitches, ticks, slash: tag == "acciaccatura", slur });
+                                }
+                                continue;
                             }
                             let dt = text_of(el, "durationType").unwrap_or_default();
                             let measure_rest = dt == "measure";
@@ -917,7 +938,7 @@ pub fn import_mscx_styled(text: &str, style: Option<String>) -> Result<ImportRep
                                         }
                                     }
                                 }
-                                raws.push(Raw { start: pos.max(0) as u32, ticks: real.max(0) as u32, pitches, rest, tie, tup, extras, dynamic: pending_dyn.take(), articulations, strings: if staves[si].tab { note_strings } else { Vec::new() }, text: pending_text.take(), tech: tech_read, fermata: pending_fermata.take().map(|f| f.0), breath: None, lyrics: if rest { Vec::new() } else { el.children().filter_map(|c| lyric_of(c)).map(|(mut l, ext)| { if ext > 0 { l.extend_to = Some(SpPos { measure: mi, tick: (pos + real + ext as i64).max(0) as u32 }); } l }).collect() } });
+                                raws.push(Raw { start: pos.max(0) as u32, ticks: real.max(0) as u32, pitches, rest, tie, tup, extras, dynamic: pending_dyn.take(), articulations, strings: if staves[si].tab { note_strings } else { Vec::new() }, text: pending_text.take(), tech: tech_read, fermata: pending_fermata.take().map(|f| f.0), breath: None, grace: Some(std::mem::take(&mut pending_grace)).filter(|_| !rest).unwrap_or_default(), lyrics: if rest { Vec::new() } else { el.children().filter_map(|c| lyric_of(c)).map(|(mut l, ext)| { if ext > 0 { l.extend_to = Some(SpPos { measure: mi, tick: (pos + real + ext as i64).max(0) as u32 }); } l }).collect() } });
                             }
                             pos += real;
                         }
@@ -968,7 +989,7 @@ pub fn import_mscx_styled(text: &str, style: Option<String>) -> Result<ImportRep
                     for r in raws.iter_mut() {
                         let pos = SpPos { measure: mi, tick: r.start };
                         if pos >= a && pos < b {
-                            for p in r.pitches.iter_mut() {
+                            for p in r.pitches.iter_mut().chain(r.grace.iter_mut().flat_map(|g| g.pitches.iter_mut())) {
                                 p.octave += k as i8;
                             }
                         }

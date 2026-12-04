@@ -4,7 +4,7 @@ import { MIDI_MAX, type MidiInput } from "./state/midiTypes";
 import { api } from "./api";
 import { Command, createRegistry } from "./commands";
 import { BASE, DUR_LABEL, KEY_NAMES, LETTER_STEP, TIME_SIGS } from "./constants";
-import { clefAt, ArticKind, BarlineKind, BreathKind, FermataKind, HoldKind, DYNAMICS, Jump, JUMP_TEXT, keyAt, SpannerKind, tempoMarkAt, timeAt } from "./types";
+import { clefAt, ArticKind, BarlineKind, BreathKind, FermataKind, GraceKind, HoldKind, DYNAMICS, Jump, JUMP_TEXT, keyAt, SpannerKind, tempoMarkAt, timeAt } from "./types";
 import type { Assistant } from "./state/assistant";
 import type { Editor } from "./state/editor";
 import type { Files } from "./state/files";
@@ -70,6 +70,13 @@ const HOLDS: [HoldKind, FermataKind | BreathKind, button: string, label: string,
   ["square", "long", "𝄐l", "Calderón largo", "Calderón largo (cuadrado): dura el triple"],
   ["comma", "comma", "’", "Respiración", "Respiración después de la nota: la acorta un poco"],
   ["caesura", "caesura", "//", "Cesura", "Cesura después de la nota: un corte más largo"],
+];
+const GRACES: [GraceKind, button: string, label: string, title: string, key?: string][] = [
+  ["acciaccatura", "ac", "Acciaccatura", "Acciaccatura (/): nota de adorno tachada antes de la nota", "/"],
+  ["appoggiatura", "ap", "Apoyatura", "Apoyatura de corchea antes de la nota"],
+  ["grace4", "♩", "Adorno de negra", "Nota de adorno de negra"],
+  ["grace16", "16", "Adorno de semicorchea", "Nota de adorno de semicorchea (repite para un grupo)"],
+  ["grace32", "32", "Adorno de fusa", "Nota de adorno de fusa (repite para un grupo)"],
 ];
 const LINES: [SpannerKind, button: string, label: string, title: string][] = [
   ["ottava8va", "8va", "Octava alta (8va)", "8va: suena una octava más alta que lo escrito"], ["ottava8vb", "8vb", "Octava baja (8vb)", "8vb: suena una octava más baja que lo escrito"],
@@ -193,6 +200,10 @@ export function createAppCommands({ ed, files, assistant, fret, text, playback, 
     ...[...DYNAMICS].map((d): Command => ({ id: `mark.dynamic.${d}`, label: d, title: `Dinámica ${d} en la nota seleccionada`, checked: () => ed.cursorEvent()?.dynamic === d, run: () => ed.setDynamic(d) })),
     ...ARTICULATIONS.map(([kind, button, label, title, key]): Command => ({ id: `mark.artic.${kind}`, label, button, title, keys: key ? [key] : undefined, run: () => ed.toggleArtic(kind) })),
     ...HOLDS.map(([kind, stored, button, label, title]): Command => ({ id: `mark.hold.${kind}`, label, button, title, checked: () => ed.cursorEvent()?.fermata === stored || ed.cursorEvent()?.breath === stored, run: () => ed.toggleHold(kind) })),
+    ...GRACES.map(([kind, button, label, title, key]): Command => ({ id: `grace.${kind}`, label, button, title, keys: key ? [key] : undefined, run: () => ed.addGrace(kind) })),
+    { id: "grace.slur", label: "Ligadura del adorno", button: "⌒ad", title: "Pone o quita la ligadura entre las notas de adorno y la nota", checked: () => !!ed.cursorEvent()?.grace?.some((x) => x.slur), run: ed.toggleGraceSlur },
+    { id: "grace.previous", label: "Adorno anterior", keys: ["Alt+ArrowLeft"], run: () => ed.stepGrace(-1) },
+    { id: "grace.next", label: "Adorno siguiente", keys: ["Alt+ArrowRight"], run: () => ed.stepGrace(1) },
     ...LINES.map(([kind, button, label, title]): Command => ({ id: `mark.line.${kind}`, label, button, title, run: () => ed.addSpanner(kind) })),
     { id: "mark.repeatStart", label: "Repetición al inicio", button: "|:", title: "Signo de repetición al inicio del compás seleccionado", run: () => ed.toggleRepeat(true) },
     { id: "mark.repeatEnd", label: "Repetición al final", button: ":|", title: "Signo de repetición al final del compás seleccionado", run: () => ed.toggleRepeat(false) },

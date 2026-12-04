@@ -8,7 +8,7 @@ import { INSTRUMENTS, stavesOf } from "../instruments";
 import { baseOf, bottomLineIndex, diatonic, keyAlter, layoutScore } from "../layout";
 import { existingRefs, eventsOf, findEvent, firstOfParts, lanesOf, mainLanes, makeSelection, Mark, rangeRefs, refKey, Selection, sortRefs, toRef, type EventRef } from "../selection";
 import { playableStrings, tabPositions } from "../tab";
-import { ArticKind, HoldKind, clefAt, Cursor, displayScore, Jump, Marker, measureLen, measureNumber, notatedTicks, ottavaShiftAt, partKeyAt, Pitch, pitchMidi, Score, soundingPitch, SpannerKind, voiceEvents, keyAt, writtenPitch } from "../types";
+import { ArticKind, GraceKind, HoldKind, clefAt, Cursor, displayScore, Jump, Marker, measureLen, measureNumber, notatedTicks, ottavaShiftAt, partKeyAt, Pitch, pitchMidi, Score, soundingPitch, SpannerKind, voiceEvents, keyAt, writtenPitch } from "../types";
 
 export function createEditor() {
   const [score, setScore] = createSignal<Score | null>(null);
@@ -29,8 +29,11 @@ export function createEditor() {
   const [mark, setMark] = createSignal<Mark | null>(null);
   /** One note of a chord, picked on its head or with Alt+arrows. */
   const [chosen, setChosen] = createSignal<{ at: string; midi: number } | null>(null);
+  /** One grace note of the cursor event, picked with the mouse or Alt+←/→. */
+  const [grace, setGrace] = createSignal<{ at: string; index: number } | null>(null);
   const clearSelection = () => {
     setChosen(null);
+    setGrace(null);
     setAnchor(null);
     setAllVoices(false);
     setPicked([]);
@@ -103,6 +106,49 @@ export function createEditor() {
     const one = chosenPitch();
     return one === null ? null : chordPitches()!.indexOf(one);
   };
+  /** Index of the chosen grace note of the cursor event; `null` when the note itself is meant. */
+  const chosenGrace = (): number | null => {
+    const ch = grace();
+    const ev = cursorEvent();
+    if (!ch || inputMode() || many() || ch.at !== place(cursor()) || ev?.kind !== "note") return null;
+    return ch.index < (ev.grace?.length ?? 0) ? ch.index : null;
+  };
+  const chooseGrace = (index: number) => {
+    setChosen(null);
+    setGrace({ at: place(cursor()), index });
+    setStatus("Nota de adorno elegida: ↑ ↓, las letras y las alteraciones cambian su altura; Supr la quita.");
+  };
+  /** Alt+←/→: walk from the note through its grace notes and back. */
+  const stepGrace = (delta: number) => {
+    const ev = cursorEvent();
+    const n = ev?.kind === "note" ? (ev.grace?.length ?? 0) : 0;
+    if (!n || inputMode() || many()) return;
+    const next = (chosenGrace() ?? n) + delta;
+    if (next >= n) setGrace(null);
+    else chooseGrace(Math.max(0, next));
+  };
+  const editGrace = async (edit: PitchEdit) => {
+    const c = cursor();
+    const index = chosenGrace();
+    if (index !== null) await run(api.editGrace(c.part, c.voice, c.m, c.start, index, edit));
+  };
+  /** A grace note before the selected note (or the last one entered), on the same pitch. */
+  const addGrace = async (kind: GraceKind) => {
+    const t = targetNote();
+    if (!t) {
+      setStatus("Elige primero una nota: el adorno va delante de ella.");
+      return;
+    }
+    if (!(await run(api.addGrace(t.part, t.voice, t.m, t.start, kind))) || inputMode()) return;
+    setCursor(t);
+    const ev = cursorEvent();
+    if (ev?.kind === "note") chooseGrace((ev.grace?.length ?? 1) - 1);
+  };
+  const toggleGraceSlur = async () => {
+    const c = cursor();
+    const index = chosenGrace();
+    if (await run(api.toggleGraceSlur(c.part, c.voice, c.m, c.start)) && index !== null) setGrace({ at: place(c), index });
+  };
   const choosePitch = (midi: number) => {
     setChosen({ at: place(cursor()), midi });
     setStatus("Nota del acorde elegida: Supr la quita; ↑ ↓, las alteraciones y J actúan solo sobre ella.");
@@ -141,6 +187,7 @@ export function createEditor() {
     const i = list.findIndex((p) => p.m === c.m && p.start === c.start);
     const n = list[Math.max(0, Math.min(list.length - 1, i + delta))];
     setChosen(null);
+    setGrace(null);
     setCursorRaw({ ...c, ...n });
   };
   /** Move the cursor; with Shift the range between the anchor and the cursor is selected. */
@@ -329,6 +376,18 @@ export function createEditor() {
 
   /** A note letter typed in input mode (a drum on percussion staves). */
   const enterLetter = async (letter: string) => {
+    const index = chosenGrace();
+    const ev = cursorEvent();
+    if (index !== null && ev?.kind === "note") {
+      // the grace note moves to that letter, in the octave nearest to where it is
+      const c = cursor();
+      const step = LETTER_STEP[letter];
+      const near = pitchMidi(ev.grace![index].pitches[0]);
+      const alter = keyAlter(keyFifths(c.part, c.m), step);
+      const options = Array.from({ length: 9 }, (_, octave) => toSounding(c.part, { step, alter, octave }));
+      await editGrace({ set: options.reduce((a, b) => (Math.abs(pitchMidi(b) - near) < Math.abs(pitchMidi(a) - near) ? b : a)) });
+      return;
+    }
     if (!inputMode()) return;
     if (score()!.parts[cursor().part].percussion && letter in DRUM_KEYS) await enter(pitchFromMidi(DRUM_KEYS[letter]));
     else await enter(pitchFor(LETTER_STEP[letter], pendingAlter()));
@@ -424,6 +483,15 @@ export function createEditor() {
   };
   /** An accidental changes the selected note; in note entry (or on a rest) it waits for the next one. */
   const toggleAlter = async (alter: number) => {
+    const index = chosenGrace();
+    const ev = cursorEvent();
+    if (index !== null && ev?.kind === "note") {
+      const c = cursor();
+      const written = ev.grace![index].pitches.map((p) => writtenPitch(p, score()!.parts[c.part].transpose));
+      const same = written.every((p) => p.alter === alter);
+      await editGrace({ alter: same ? keyAlter(keyFifths(c.part, c.m), written[0].step) : alter });
+      return;
+    }
     const note = noteToChange();
     if (!note) {
       setPendingAlter(pendingAlter() === alter ? null : alter);
@@ -437,7 +505,8 @@ export function createEditor() {
     await editPitch({ alter: same ? keyAlter(keyFifths(c.part, c.m), written[0].step) : alter });
   };
   const enharmonic = async () => {
-    if (!many() && cursorEvent()?.kind === "note") await editPitch("enharmonic");
+    if (chosenGrace() !== null) await editGrace("enharmonic");
+    else if (!many() && cursorEvent()?.kind === "note") await editPitch("enharmonic");
   };
 
   /** The note that chord/tie commands act on: the selected note, else the last one entered. */
@@ -476,6 +545,12 @@ export function createEditor() {
 
   const deleteSelected = async () => {
     if (await deleteMark()) return true;
+    const index = chosenGrace();
+    if (index !== null) {
+      const c = cursor();
+      if (await run(api.removeGrace(c.part, c.voice, c.m, c.start, index))) setGrace(null);
+      return true;
+    }
     const one = chosenPitch();
     if (one !== null) {
       const c = cursor();
@@ -711,6 +786,10 @@ export function createEditor() {
     }
     const c = cursor();
     if (cursorEvent()?.kind !== "note") return;
+    if (chosenGrace() !== null) {
+      await editGrace({ move: semi });
+      return;
+    }
     if (chosenPitch() !== null) {
       await editPitch({ move: semi });
       return;
@@ -808,7 +887,7 @@ export function createEditor() {
     setLastMidi, status, setStatus, dirty, setDirty, newInstrument, setNewInstrument, transposeScope, setTransposeScope,
     shown, layout, ticks, selection, mark, clearSelection, selectMeasure, selectAll, extendStaff, extendToEnd, selectMark, apply, run, goToStart, cursorEvent, positions, move, moveWithSelection,
     enterSounding, enterLetter, enterMidi, dragPitch, enterRest, toggleInputMode, toggleInputModeByKey, toggleAlter, enharmonic, chosenPitch, chosenIndex, stepInChord, targetNote, addToChord, toggleTie,
-    deleteAtCursor, deleteBackwards, addSpanner, setDynamic, toggleArtic, toggleHold, addVolta, toggleRepeat, toggleMarker, setJump, removeSpanners,
+    deleteAtCursor, deleteBackwards, addSpanner, setDynamic, toggleArtic, toggleHold, addGrace, toggleGraceSlur, chooseGrace, chosenGrace, stepGrace, addVolta, toggleRepeat, toggleMarker, setJump, removeSpanners,
     copy, cut, paste, repeatSelection, insertMeasure, deleteMeasures, setVoice, makeTuplet, clearTuplet, transpose, transposeRange, onPick, cycleString, selectPart, addInstrument,
   };
 }

@@ -27,7 +27,20 @@ export interface LAccidental {
   col: number;
 }
 
+/** A grace note placed: `dx` is its head's left edge, relative to the one of its note. */
+export interface LGrace {
+  dx: number;
+  accs: LAccidental[];
+}
+
+/** Scale of grace notes and the width one takes (more with an accidental). */
+export const GRACE_SCALE = 0.62;
+const GRACE_W = 11;
+const GRACE_ACC_W = 7;
+const graceWidth = (graces: LGrace[]) => (graces.length ? graces.reduce((a, g) => a + GRACE_W + (g.accs.length ? GRACE_ACC_W : 0), 3) : 0);
+
 export interface LEvent {
+  graces: LGrace[];
   ev: EventData;
   voice: number;
   x: number; // notehead left edge
@@ -199,6 +212,7 @@ export function layoutScore(score: Score, pageWidth = PAGE_W, opts: LayoutOption
     onsets: number[];
     slotW: number[];
     accCols: number[];
+    graceW: number[];
     lanes: LLane[];
     contentW: number;
     time: TimeSig;
@@ -228,7 +242,7 @@ export function layoutScore(score: Score, pageWidth = PAGE_W, opts: LayoutOption
           const mid = midOf(ev, p.percussion);
           const bottom = bottomAt(ev.start);
           const stemUp = multi ? v % 2 === 0 : mid !== null ? mid - bottom < 4 : false;
-          return { ev, voice: v, x: 0, slotX: 0, slotW: 0, accs: [], accCols: 0, stemUp, bottom };
+          return { ev, voice: v, x: 0, slotX: 0, slotW: 0, accs: [], accCols: 0, stemUp, bottom, graces: [] };
         });
         partLanes.push({ part: pi, voice: v, multi, events, beams: [] });
       }
@@ -238,7 +252,23 @@ export function layoutScore(score: Score, pageWidth = PAGE_W, opts: LayoutOption
       const state = new Map<number, number>(); // diatonic idx -> current alter
       for (const le of all) {
         const ev = le.ev;
-        if (ev.kind !== "note" || p.percussion) continue;
+        if (ev.kind !== "note") continue;
+        if (p.percussion) {
+          le.graces = (ev.grace ?? []).map(() => ({ dx: 0, accs: [] }));
+          continue;
+        }
+        // grace notes come first and share the accidentals of the measure
+        if (!p.tab_only) {
+          le.graces = (ev.grace ?? []).map((grace) => {
+            const accs: LAccidental[] = [];
+            grace.pitches.forEach((pitch, i) => {
+              const idx = diatonic(pitch);
+              if ((state.get(idx) ?? keyAlter(partKey(p, m), pitch.step)) !== pitch.alter) accs.push({ pitchIndex: i, alter: pitch.alter, col: 0 });
+              state.set(idx, pitch.alter);
+            });
+            return { dx: 0, accs };
+          });
+        }
         const accs: LAccidental[] = [];
         ev.pitches.forEach((pitch, i) => {
           const idx = diatonic(pitch);
@@ -298,6 +328,11 @@ export function layoutScore(score: Score, pageWidth = PAGE_W, opts: LayoutOption
       const oi = onsets.indexOf(le.ev.start);
       accCols[oi] = Math.max(accCols[oi], le.accCols);
     }
+    const graceW = onsets.map(() => 0);
+    for (const l of lanes) for (const le of l.events) {
+      const oi = onsets.indexOf(le.ev.start);
+      graceW[oi] = Math.max(graceW[oi], graceWidth(le.graces));
+    }
     // A syllable must fit under its note: widen the slot when the text is longer than the note.
     const lyricW = onsets.map(() => 0);
     for (const l of lanes) for (const le of l.events) {
@@ -315,9 +350,9 @@ export function layoutScore(score: Score, pageWidth = PAGE_W, opts: LayoutOption
     const slotW = onsets.map((o, i) => {
       const next = i + 1 < onsets.length ? onsets[i + 1] : mlen;
       const clefRoom = clefs.some((c) => c.onset === i) ? SMALL_CLEF_W : 0;
-      return Math.max(slotWeight(next - o) + (accCols[i] ? 3 + 10 * accCols[i] : 0) + clefRoom, lyricW[i]);
+      return Math.max(slotWeight(next - o) + (accCols[i] ? 3 + 10 * accCols[i] : 0) + clefRoom + graceW[i], lyricW[i] + graceW[i]);
     });
-    prepared.push({ index: m, onsets, slotW, accCols, lanes, contentW: slotW.reduce((a, b) => a + b, 0), time: timeAt(score, m), clefs });
+    prepared.push({ index: m, onsets, slotW, accCols, graceW, lanes, contentW: slotW.reduce((a, b) => a + b, 0), time: timeAt(score, m), clefs });
   }
 
   // Runs of empty measures become one block: only measures that are rests in every part, with nothing written in them
@@ -342,7 +377,7 @@ export function layoutScore(score: Score, pageWidth = PAGE_W, opts: LayoutOption
     if (opts.multiRests && plainRest(prepared[i].index)) {
       while (j + 1 < prepared.length && plainRest(prepared[j + 1].index) && !hasTime(prepared[j + 1].index) && !isKeyChange(prepared[j + 1].index)) j++;
     }
-    blocks.push(j > i ? { ...prepared[i], onsets: [0], slotW: [REST_BLOCK_W], accCols: [0], lanes: [], clefs: [], contentW: REST_BLOCK_W, restSpan: j - i + 1 } : prepared[i]);
+    blocks.push(j > i ? { ...prepared[i], onsets: [0], slotW: [REST_BLOCK_W], accCols: [0], graceW: [0], lanes: [], clefs: [], contentW: REST_BLOCK_W, restSpan: j - i + 1 } : prepared[i]);
     i = j;
   }
 
@@ -403,7 +438,14 @@ export function layoutScore(score: Score, pageWidth = PAGE_W, opts: LayoutOption
         events: lane.events.map((le) => {
           const [sxx, sw, k] = slots.get(le.ev.start)!;
           const pad = (p.accCols[k] ? 3 + 10 * p.accCols[k] : 4) + (p.clefs.some((c) => c.onset === k) ? SMALL_CLEF_W : 0);
-          return { ...le, slotX: sxx, slotW: sw, x: sxx + pad };
+          // grace notes sit right before the accidentals of their note
+          let right = -(le.accCols ? 3 + 10 * le.accCols : 2);
+          const graces = [...le.graces].reverse().map((g) => {
+            const dx = right - GRACE_W + 2;
+            right -= GRACE_W + (g.accs.length ? GRACE_ACC_W : 0);
+            return { ...g, dx };
+          }).reverse();
+          return { ...le, graces, slotX: sxx, slotW: sw, x: sxx + pad + p.graceW[k] };
         }),
       }));
       applyVoiceOffsets(lanes, score.parts.map((q) => q.percussion));

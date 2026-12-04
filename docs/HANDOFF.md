@@ -418,6 +418,14 @@ Con esto están hechos todos los bloques de la fase 1. **Falta comprobar su crit
 - Verificado: pruebas del núcleo y `tests/ui/holds.test.js`; PDF de `samples/calderones.musicxml`; MuseScore 4.6 lee el `.mscz` con los 5 calderones, la respiración y la cesura. No se ha escuchado a oído.
 - Límites: no se dibujan en la vista de solo tablatura; el calderón alto puede chocar con cifrados o textos.
 
+### Paridad con MuseScore, fase 2 (b): notas de adorno (2026-12-04)
+- Modelo: `Event.grace: Vec<Grace>` (`pitches`, valor escrito, `slash`, `slur`) en `nova-core/src/grace.rs`. No ocupan tiempo en el compás. Comandos `add_grace`, `edit_grace`, `remove_grace`, `toggle_grace_slur`.
+- Uso: «/» pone una acciaccatura a la altura de la nota; menú Añadir ▸ «Notas de adorno» y paleta. El adorno queda elegido (o se elige con clic o Alt+←/→): ↑ ↓, Ctrl+↑ ↓, letras, alteraciones y J cambian su altura; Supr lo quita. El primero se liga a la nota; «Ligadura del adorno» lo pone o quita.
+- Transposición: se mueven con la nota al transportar una selección o la pieza; no al mover una sola nota.
+- Sonido: empiezan sobre el pulso y se restan a la nota (tachadas, 60 ticks cada una; las demás, su valor, como mucho la mitad de la nota). Criterio propio, no el de MuseScore.
+- Verificado: pruebas del núcleo, `tests/ui/grace.test.js`, PDF de `samples/adornos.musicxml`; MuseScore 4.6 conserva tipos y ligadura al leer el `.mscz`. No se ha escuchado a oído.
+- Límites: los adornos posteriores de MuseScore se pierden (con aviso); articulaciones u otros ajustes de un adorno no se conservan; no se dibujan en tablatura.
+
 ### Requisitos de hardware orientativos
 Basic Pitch: CPU, ~1–2 GB RAM. Demucs/MT3/piano de alta precisión: GPU NVIDIA con ≥6–8 GB VRAM recomendable. Audiveris: Java 17+, ~2 GB RAM.
 

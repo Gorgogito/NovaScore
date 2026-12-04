@@ -63,6 +63,11 @@ impl Score {
         }
         for r in notes {
             self.transpose_event(r.part, r.voice, r.measure, r.start, semitones)?;
+            if let Some(e) = self.event_mut(r) {
+                for q in e.grace.iter_mut().flat_map(|g| g.pitches.iter_mut()) {
+                    *q = crate::Pitch::from_midi((q.midi() + semitones).clamp(0, 127), semitones > 0);
+                }
+            }
         }
         Ok(())
     }

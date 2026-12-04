@@ -1,7 +1,7 @@
 import { createEffect, createMemo, createSignal, For, on, onCleanup, onMount, Show, Match, Switch, untrack } from "solid-js";
 import { DRUM_X } from "./drum";
 import { ACC_GLYPH, ARTIC_GLYPH, CLEFS, dynamicText, ORNAMENT_GLYPH, BREATH_GLYPH, FERMATA_GLYPH } from "./glyphs";
-import { JOINED_GAP, baseOf, bottomLineIndex, cancelledSigns, LayoutResult, LBeam, LEvent, LLane, LMeasure, LSystem, LYRIC_CHAR_W, LYRIC_LINE, SP, TAB_LYRIC_DY, TAB_SP, tabHeight, staffIdx, STAFF_H } from "./layout";
+import { GRACE_SCALE, JOINED_GAP, baseOf, bottomLineIndex, cancelledSigns, LayoutResult, LBeam, LEvent, LLane, LMeasure, LSystem, LYRIC_CHAR_W, LYRIC_LINE, SP, TAB_LYRIC_DY, TAB_SP, tabHeight, staffIdx, STAFF_H } from "./layout";
 import { tabPositions } from "./tab";
 import { instruments, ClefKind, clefAt, chordName, ChordMark, Cursor, EventData, JUMP_TEXT, keyAt, lyricCovers, measureLen, measureNumber, notatedTicks, partKeyAt, Pitch, PPQ, pitchMidi, Score, Spanner, SpPos, voiceEvents } from "./types";
 import { findEvent, Mark, Selection } from "./selection";
@@ -94,6 +94,9 @@ interface Props {
   cursor: Cursor;
   /** Index, within the chord under the cursor, of the one note chosen. */
   chosen?: number | null;
+  /** Index of the grace note chosen on the event under the cursor, and a click on one. */
+  chosenGrace?: number | null;
+  onGrace?: (index: number) => void;
   playing: string | null;
   inputMode: boolean;
   /** `extend` is true when Shift was held (extend the selection), `toggle` with Ctrl (add or remove one event). */
@@ -255,6 +258,11 @@ export function ScoreView(props: Props) {
         const tabOnly = !!props.score.parts[lane.part].tab_only;
         const pos = Math.round((top + STAFF_H - p.y) / (SP / 2));
         props.onPick(lane.part, lane.voice, m.index, le.ev.start, tabOnly ? null : pos, e.shiftKey, e.ctrlKey || e.metaKey);
+        const grace = le.graces.findIndex((x) => p.x >= le.x + x.dx - 2 && p.x <= le.x + x.dx + HEAD_W * GRACE_SCALE + 2);
+        if (grace >= 0 && !props.inputMode && !e.shiftKey && !e.ctrlKey && !e.metaKey) {
+          props.onGrace?.(grace);
+          return;
+        }
         if (e.button === 0 && !tabOnly && !props.inputMode && !e.shiftKey && !e.ctrlKey && !e.metaKey) beginDrag(e, lane, le, m, pos, p.y);
       }}
     />
@@ -281,6 +289,77 @@ export function ScoreView(props: Props) {
     );
   };
 
+  /** The small notes before a note: stems up, beamed together, with their slur to it. */
+  const graceNotes = (lane: LLane, le: LEvent, m: LMeasure, top: number, mainLow: number, color: () => string) => {
+    const graces = le.ev.grace ?? [];
+    if (!le.graces.length) return null;
+    const percussion = props.score.parts[lane.part].percussion;
+    const k = GRACE_SCALE;
+    const size = String(SP * 4 * k);
+    const w = HEAD_W * k;
+    const bottomY = top + STAFF_H;
+    const notes = le.graces.map((g, i) => {
+      const x = le.x + g.dx;
+      const heads = graces[i].pitches.map((p) => ({ pos: staffIdx(percussion, p) - le.bottom, y: bottomY - (staffIdx(percussion, p) - le.bottom) * (SP / 2), x: percussion && DRUM_X.has(pitchMidi(p)) }));
+      const ys = heads.map((h) => h.y);
+      return { i, x, g, grace: graces[i], heads, high: Math.min(...ys), low: Math.max(...ys), stem: x + w - 0.4 };
+    });
+    const flags = Math.min(...notes.map((n) => flagsOf(n.grace.ticks)));
+    const beamed = notes.length > 1 && flags > 0;
+    const beamY = Math.min(...notes.map((n) => n.high)) - 2.6 * SP;
+    const tip = (n: (typeof notes)[number]) => (beamed ? beamY : n.high - 2.4 * SP);
+    const tint = (i: number) => {
+      const here = props.cursor.part === lane.part && props.cursor.voice === lane.voice && props.cursor.m === m.index && props.cursor.start === le.ev.start;
+      if (props.chosenGrace === null || props.chosenGrace === undefined) return color();
+      return here && props.chosenGrace === i ? "var(--accent)" : "var(--ink)";
+    };
+    const slurred = notes.find((n) => n.grace.slur);
+    return (
+      <g class="graces">
+        <For each={notes}>
+          {(n) => (
+            <g class="grace">
+              <For each={n.heads}>
+                {(h) => (
+                  <>
+                    <For each={[...Array(Math.max(0, Math.floor(-h.pos / 2))).keys()].map((j) => bottomY + (j + 1) * SP).concat([...Array(Math.max(0, Math.floor((h.pos - 8) / 2))).keys()].map((j) => top - (j + 1) * SP))}>
+                      {(ly) => <line x1={n.x - 2} x2={n.x + w + 2} y1={ly} y2={ly} stroke="var(--ink)" stroke-width={1} />}
+                    </For>
+                    <text x={n.x} y={h.y} font-family="Bravura" font-size={size} fill={tint(n.i)}>{g(h.x ? 0xe0a9 : n.grace.ticks >= 960 ? 0xe0a3 : 0xe0a4)}</text>
+                  </>
+                )}
+              </For>
+              <For each={n.g.accs}>
+                {(a) => <text x={n.x - 8} y={n.heads[a.pitchIndex].y} font-family="Bravura" font-size={size} fill={tint(n.i)}>{g(ACC_GLYPH[a.alter])}</text>}
+              </For>
+              <line x1={n.stem} x2={n.stem} y1={n.low} y2={tip(n)} stroke={tint(n.i)} stroke-width={0.9} />
+              <Show when={!beamed && flagsOf(n.grace.ticks) > 0}>
+                <text x={n.stem - 0.4} y={tip(n)} font-family="Bravura" font-size={size} fill={tint(n.i)}>{g(FLAG_UP[flagsOf(n.grace.ticks)])}</text>
+              </Show>
+              <Show when={n.grace.slash && n.i === 0}>
+                <line class="grace-slash" x1={n.stem - 4} y1={tip(n) + 11} x2={n.stem + 6} y2={tip(n) + 3} stroke={tint(n.i)} stroke-width={1} />
+              </Show>
+            </g>
+          )}
+        </For>
+        <Show when={beamed}>
+          <For each={[...Array(flags).keys()]}>
+            {(j) => <line x1={notes[0].stem - 0.4} x2={notes[notes.length - 1].stem + 0.4} y1={beamY + 1.4 + j * 4.2} y2={beamY + 1.4 + j * 4.2} stroke="var(--ink)" stroke-width={2.8} />}
+          </For>
+        </Show>
+        <Show when={slurred}>
+          {(n) => {
+            const x1 = n().x + w / 2;
+            const x2 = le.x + 5;
+            const y1 = n().low + 4;
+            const y2 = mainLow + 6;
+            return <path class="grace-slur" d={`M ${x1} ${y1} Q ${(x1 + x2) / 2} ${Math.max(y1, y2) + 7} ${x2} ${y2}`} fill="none" stroke="var(--ink)" stroke-width={1.1} stroke-linecap="round" />;
+          }}
+        </Show>
+      </g>
+    );
+  };
+
   const renderEvent = (lane: LLane, le: LEvent, k: number, top: number, m: LMeasure, sys: LSystem, geo: BeamGeo) => {
     const partIdx = lane.part;
     const ev = le.ev;
@@ -294,6 +373,9 @@ export function ScoreView(props: Props) {
     const color = () => (isPlaying() ? "var(--play)" : selected() ? "var(--accent)" : "var(--ink)");
     /** With one note of the chord chosen, only its head keeps the accent. */
     const headColor = (i: number) => {
+      const here0 = props.cursor.part === partIdx && props.cursor.voice === lane.voice && props.cursor.m === m.index && props.cursor.start === ev.start;
+      // with a grace note chosen the note itself is not what the keys act on
+      if (here0 && props.chosenGrace !== null && props.chosenGrace !== undefined && !isPlaying()) return "var(--ink)";
       const one = props.chosen;
       if (one === null || one === undefined || isPlaying()) return color();
       const here = props.cursor.part === partIdx && props.cursor.voice === lane.voice && props.cursor.m === m.index && props.cursor.start === ev.start;
@@ -414,6 +496,7 @@ export function ScoreView(props: Props) {
     return (
       <g>
         {hl}
+        {graceNotes(lane, le, m, top, botY, color)}
         <For each={ledgers}>
           {(ly) => (
             <line x1={le.x - 4 - (anyDisp && !up ? headW : 0)} x2={le.x + headW + 4 + (anyDisp && up ? headW : 0)} y1={ly} y2={ly} stroke="var(--ink)" stroke-width={1.3} />

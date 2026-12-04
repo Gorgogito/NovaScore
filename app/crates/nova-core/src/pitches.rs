@@ -22,7 +22,7 @@ pub enum PitchEdit {
 }
 
 /// The new sounding pitch; `None` when it cannot be done. Accidentals and spelling are those the player reads.
-fn apply(p: Pitch, edit: PitchEdit, transpose: Option<Transpose>) -> Option<Pitch> {
+pub(crate) fn apply(p: Pitch, edit: PitchEdit, transpose: Option<Transpose>) -> Option<Pitch> {
     let written = transpose.map_or(p, |t| t.to_written(p));
     // a written spelling is only usable if its sounding one reads back the same
     let sounding = |w: Pitch| match transpose {

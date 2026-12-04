@@ -109,6 +109,8 @@ const FIXED: Record<string, () => JSX.Element> = {
   "clef.set.tenor": clefIcon(0xe05c, 14),
 };
 
+const GRACE_ICON: Record<string, number> = { acciaccatura: 0xe560, appoggiatura: 0xe562, grace4: 0xe1d5, grace16: 0xe1d9, grace32: 0xe1db };
+
 /** The symbol of a command, or `null` when it is better shown with its name. */
 export function commandIcon(id: string): JSX.Element | null {
   const fixed = FIXED[id];
@@ -119,6 +121,7 @@ export function commandIcon(id: string): JSX.Element | null {
     const code = ARTIC_GLYPH[value]?.[0] ?? ORNAMENT_GLYPH[value];
     return code ? <Svg><Glyph code={code} y={ORNAMENT_GLYPH[value] ? 18 : 16} size={ORNAMENT_GLYPH[value] ? 22 : 30} /></Svg> : null;
   }
+  if (group === "grace" && GRACE_ICON[kind]) return <Svg><Glyph code={GRACE_ICON[kind]} y={20} size={24} /></Svg>;
   if (group === "mark" && kind === "hold") {
     const code = value === "comma" || value === "caesura" ? BREATH_GLYPH[value] : FERMATA_GLYPH[value === "angled" ? "short" : value === "square" ? "long" : "normal"][0];
     return <Svg><Glyph code={code} y={value === "caesura" ? 22 : value === "comma" ? 20 : 18} size={26} /></Svg>;

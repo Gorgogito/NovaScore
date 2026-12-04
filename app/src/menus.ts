@@ -32,7 +32,7 @@ export function buildMenus(registry: Registry): Menu[] {
         { label: "Grupos irregulares", items: group("note.tuplet.") },
         { label: "Compases", items: ["measure.insert", "measure.insertAfter", S, "measure.append", "edit.addMeasures"] }, S,
         { label: "Clave", items: [...group("clef.set."), "clef.remove"] }, { label: "Armadura", items: group("key.set.") }, { label: "Indicación de compás", items: group("time.set.") }, { label: "Barras de compás", items: group("barline.") }, "measure.properties", { label: "Tempo", items: [...group("tempo.set."), "tempo.remove"] }, S,
-        { label: "Dinámica", items: group("mark.dynamic.") }, { label: "Articulación", items: group("mark.artic.") }, { label: "Calderones y respiraciones", items: group("mark.hold.") },
+        { label: "Dinámica", items: group("mark.dynamic.") }, { label: "Articulación", items: group("mark.artic.") }, { label: "Calderones y respiraciones", items: group("mark.hold.") }, { label: "Notas de adorno", items: group("grace.") },
         { label: "Líneas", items: ["mark.slur", "mark.crescendo", "mark.decrescendo", S, ...group("mark.line.")] },
         { label: "Repeticiones", items: ["mark.repeatStart", "mark.repeatEnd", "mark.volta1", "mark.volta2"] },
         { label: "Saltos", items: ["mark.segno", "mark.coda", "mark.toCoda", "mark.fine", S, ...group("mark.jump.")] },

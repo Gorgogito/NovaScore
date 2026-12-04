@@ -16,7 +16,7 @@ export interface Pasted {
   first: EventRef;
   last: EventRef;
 }
-import type { HoldKind, ClefKind, BarlineKind, Jump, Marker, Pitch, Score, Spanner, SpannerKind, SpPos, Tech, Transpose } from "./types";
+import type { GraceKind, HoldKind, ClefKind, BarlineKind, Jump, Marker, Pitch, Score, Spanner, SpannerKind, SpPos, Tech, Transpose } from "./types";
 
 export interface Entered {
   score: Score;
@@ -123,6 +123,10 @@ export const api = {
   deleteEvents: (events: EventRef[]) => invoke<Score>("delete_events", { events }),
   transposeEvents: (events: EventRef[], semitones: number) => invoke<Score>("transpose_events", { events, semitones }),
   toggleArticulationEvents: (events: EventRef[], kind: string) => invoke<Score>("toggle_articulation_events", { events, kind }),
+  addGrace: (part: number, voice: number, measure: number, start: number, kind: GraceKind) => invoke<Score>("add_grace", { part, voice, measure, start, kind }),
+  editGrace: (part: number, voice: number, measure: number, start: number, index: number, edit: PitchEdit) => invoke<Score>("edit_grace", { part, voice, measure, start, index, edit }),
+  removeGrace: (part: number, voice: number, measure: number, start: number, index: number) => invoke<Score>("remove_grace", { part, voice, measure, start, index }),
+  toggleGraceSlur: (part: number, voice: number, measure: number, start: number) => invoke<Score>("toggle_grace_slur", { part, voice, measure, start }),
   toggleHold: (events: EventRef[], kind: HoldKind) => invoke<Score>("toggle_hold", { events, kind }),
   setDynamicEvents: (events: EventRef[], dynamic: string) => invoke<Score>("set_dynamic_events", { events, dynamic }),
   toggleSpanners: (spanners: { part: number; spanner: Spanner }[]) => invoke<Score>("toggle_spanners", { spanners }),

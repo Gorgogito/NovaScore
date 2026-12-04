@@ -11,6 +11,7 @@ pub use clefs::ClefChange;
 pub mod measures;
 pub mod pitches;
 pub mod holds;
+pub mod grace;
 pub mod tempo;
 pub use tempo::TempoChange;
 pub use measures::{Barline, BarlineMark, MeasureLength};
@@ -165,6 +166,9 @@ pub struct Event {
     /// Breath mark or caesura after it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub breath: Option<holds::Breath>,
+    /// Grace notes played before the note, in writing order.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub grace: Vec<grace::Grace>,
 }
 
 /// Guitar technique written on a tablature note.
@@ -425,7 +429,7 @@ pub fn tuplet_notated(ticks: u32, actual: u8, normal: u8) -> Option<u32> {
 
 impl Event {
     pub fn new(start: u32, ticks: u32, content: Content) -> Event {
-        Event { start, ticks, content, tuplet: None, extras: Vec::new(), dynamic: None, articulations: Vec::new(), lyrics: Vec::new(), text: None, strings: Vec::new(), tech: None, fermata: None, breath: None }
+        Event { start, ticks, content, tuplet: None, extras: Vec::new(), dynamic: None, articulations: Vec::new(), lyrics: Vec::new(), text: None, strings: Vec::new(), tech: None, fermata: None, breath: None, grace: Vec::new() }
     }
 
     /// Written (notated) duration: the sounding duration scaled back by the tuplet ratio.
@@ -824,7 +828,7 @@ fn tuplet_rests(from: u32, to: u32, t: Tuplet) -> Result<Vec<Event>, EditError> 
     let mut off = o0;
     for piece in split_standard(o1 - o0) {
         let (a, b) = (t.tick_at(off), t.tick_at(off + piece));
-        out.push(Event { start: a, ticks: b - a, content: Content::Rest, tuplet: Some(t), extras: Vec::new(), dynamic: None, articulations: Vec::new(), lyrics: Vec::new(), text: None, strings: Vec::new(), tech: None, fermata: None, breath: None });
+        out.push(Event { start: a, ticks: b - a, content: Content::Rest, tuplet: Some(t), extras: Vec::new(), dynamic: None, articulations: Vec::new(), lyrics: Vec::new(), text: None, strings: Vec::new(), tech: None, fermata: None, breath: None, grace: Vec::new() });
         off += piece;
     }
     Ok(out)
@@ -1042,7 +1046,7 @@ impl Score {
         }
         let mut next: Vec<Event> = events.iter().filter(|e| e.tuplet != Some(t) || e.start + e.ticks <= lo || e.start >= hi).cloned().collect();
         next.extend(tuplet_rests(lo, start, t)?);
-        next.push(Event { start, ticks: real, content, tuplet: Some(t), extras: Vec::new(), dynamic: None, articulations: Vec::new(), lyrics: Vec::new(), text: None, strings: Vec::new(), tech: None, fermata: None, breath: None });
+        next.push(Event { start, ticks: real, content, tuplet: Some(t), extras: Vec::new(), dynamic: None, articulations: Vec::new(), lyrics: Vec::new(), text: None, strings: Vec::new(), tech: None, fermata: None, breath: None, grace: Vec::new() });
         next.extend(tuplet_rests(end, hi, t)?);
         next.sort_by_key(|e| e.start);
         *events = next;
@@ -1089,7 +1093,7 @@ impl Score {
         let each = span / normal as u32; // written value of one slot
         let t = Tuplet { actual, normal, start };
         let slots: Vec<Event> = (0..actual as u32)
-            .map(|i| Event { start: t.tick_at(i * each), ticks: t.tick_at((i + 1) * each) - t.tick_at(i * each), content: if i == 0 { e.content.clone() } else { Content::Rest }, tuplet: Some(t), extras: if i == 0 { e.extras.clone() } else { Vec::new() }, dynamic: if i == 0 { e.dynamic } else { None }, articulations: if i == 0 { e.articulations.clone() } else { Vec::new() }, lyrics: if i == 0 { e.lyrics.clone() } else { Vec::new() }, text: if i == 0 { e.text.clone() } else { None }, strings: Vec::new(), tech: None, fermata: if i == 0 { e.fermata } else { None }, breath: if i + 1 == actual as u32 { e.breath } else { None } })
+            .map(|i| Event { start: t.tick_at(i * each), ticks: t.tick_at((i + 1) * each) - t.tick_at(i * each), content: if i == 0 { e.content.clone() } else { Content::Rest }, tuplet: Some(t), extras: if i == 0 { e.extras.clone() } else { Vec::new() }, dynamic: if i == 0 { e.dynamic } else { None }, articulations: if i == 0 { e.articulations.clone() } else { Vec::new() }, lyrics: if i == 0 { e.lyrics.clone() } else { Vec::new() }, text: if i == 0 { e.text.clone() } else { None }, strings: Vec::new(), tech: None, fermata: if i == 0 { e.fermata } else { None }, breath: if i + 1 == actual as u32 { e.breath } else { None }, grace: if i == 0 { e.grace.clone() } else { Vec::new() } })
             .collect();
         events.splice(idx..=idx, slots);
         Ok(())
@@ -1126,6 +1130,7 @@ impl Score {
         events[idx].lyrics.clear();
         events[idx].strings.clear();
         events[idx].breath = None;
+        events[idx].grace.clear();
         // Merge adjacent plain rests back into standard values (tuplet events keep their slots).
         let mut merged: Vec<Event> = Vec::new();
         // A run of merged rests keeps the dynamic and markup of its first event.
@@ -1238,6 +1243,9 @@ impl Score {
                 let sharps = ks[m] >= 0;
                 let me = &mut p.measures[m];
                 for e in me.events.iter_mut().chain(me.voices.iter_mut().flatten()) {
+                    for q in e.grace.iter_mut().flat_map(|g| g.pitches.iter_mut()) {
+                        *q = Pitch::from_midi((q.midi() + semitones).clamp(0, 127), sharps);
+                    }
                     if let Content::Note { pitches, .. } = &mut e.content {
                         for q in pitches.iter_mut() {
                             *q = Pitch::from_midi(q.midi() + semitones, sharps);
@@ -1389,6 +1397,8 @@ impl Score {
             fermata: None,
 
             breath: None,
+
+            grace: Vec::new(),
         };
         let mut new_events: Vec<Event> = Vec::new();
         // pieces of at most `max_n` slots; a note keeps its tie on the last piece only
