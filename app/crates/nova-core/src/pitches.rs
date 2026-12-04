@@ -17,6 +17,8 @@ pub enum PitchEdit {
     Enharmonic,
     /// Move by semitones, spelled with sharps upwards and flats downwards.
     Move(i32),
+    /// Become exactly this sounding pitch (a note dragged to another line).
+    Set(Pitch),
 }
 
 /// The new sounding pitch; `None` when it cannot be done. Accidentals and spelling are those the player reads.
@@ -46,6 +48,7 @@ fn apply(p: Pitch, edit: PitchEdit, transpose: Option<Transpose>) -> Option<Pitc
             all.into_iter().filter(|&q| q != written).find_map(sounding)
         }
         PitchEdit::Move(semitones) => Some(Pitch::from_midi(p.midi() + semitones, semitones > 0)),
+        PitchEdit::Set(q) => Some(q).filter(|q| q.step < 7 && (-2..=2).contains(&q.alter)),
     };
     new.filter(|q| (0..=127).contains(&q.midi()))
 }
@@ -244,6 +247,19 @@ mod tests {
         s.remove_pitch(0, 0, 1, 0, 64).unwrap();
         assert_eq!((notes(&s, 0).1, notes(&s, 1).0.len()), (false, 0));
         assert!(s.remove_pitch(0, 0, 0, 0, 99).is_err());
+    }
+
+    #[test]
+    fn a_note_can_be_set_to_another_pitch() {
+        let mut s = score(vec![p(0, 0, 4), p(2, 0, 4)]);
+        s.edit_pitch(0, 0, 0, 0, Some(64), PitchEdit::Set(p(4, 1, 4))).unwrap();
+        assert_eq!(notes(&s, 0).0, vec![p(0, 0, 4), p(4, 1, 4)]);
+        // onto the other note, the whole chord at once, or not a pitch: refused
+        assert!(s.edit_pitch(0, 0, 0, 0, Some(60), PitchEdit::Set(p(4, 1, 4))).is_err());
+        assert!(s.edit_pitch(0, 0, 0, 0, None, PitchEdit::Set(p(1, 0, 5))).is_err());
+        assert!(s.edit_pitch(0, 0, 0, 0, Some(60), PitchEdit::Set(p(7, 0, 4))).is_err());
+        assert!(s.edit_pitch(0, 0, 0, 0, Some(60), PitchEdit::Set(p(0, 0, 11))).is_err());
+        assert_eq!(notes(&s, 0).0, vec![p(0, 0, 4), p(4, 1, 4)]);
     }
 
     #[test]

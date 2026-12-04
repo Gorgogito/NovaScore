@@ -3,7 +3,7 @@ import { invoke } from "@tauri-apps/api/core";
 import type { EventRef } from "./selection";
 
 /** The score after a paste, with the first and last events written. */
-export type PitchEdit = { alter: number } | "enharmonic" | { move: number };
+export type PitchEdit = { alter: number } | "enharmonic" | { move: number } | { set: Pitch };
 
 export interface Pasted {
   score: Score;

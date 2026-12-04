@@ -101,6 +101,8 @@ interface Props {
   selection?: Selection | null;
   /** Double click on a measure (outside note entry). */
   onPickMeasure?: (part: number, m: number) => void;
+  /** A note head dragged up or down by `steps` lines and spaces; `index` is the note within its chord. */
+  onDragPitch?: (part: number, voice: number, m: number, start: number, index: number, steps: number) => void;
   /** Double click on the title or the composer. */
   onEditHeader?: () => void;
   /** Click on a slur, line, dynamic or staff text, and the one that is selected. */
@@ -183,6 +185,54 @@ export function ScoreView(props: Props) {
   const reachUp = (part: number) => (props.score.parts[part].joined ? JOINED_GAP / 2 : 34);
   const reachDown = (part: number) => (props.score.parts[part + 1]?.joined ? JOINED_GAP / 2 : 34);
 
+  // ---- dragging a note head ------------------------------------------------
+  const [drag, setDrag] = createSignal<{ at: string; index: number; steps: number } | null>(null);
+  let stopDrag: (() => void) | null = null;
+  onCleanup(() => stopDrag?.());
+  /** Start dragging the head at staff position `pos`, if there is one there. */
+  const beginDrag = (e: MouseEvent, lane: LLane, le: LEvent, m: LMeasure, pos: number, startY: number) => {
+    const ev = le.ev;
+    if (!props.onDragPitch || ev.kind !== "note" || props.score.parts[lane.part].percussion) return;
+    const far = ev.pitches.map((p) => Math.abs(staffIdx(false, p) - le.bottom - pos));
+    const near = Math.min(...far);
+    if (near > 1) return;
+    const index = far.indexOf(near);
+    const at = `${lane.part}:${lane.voice}:${m.index}:${ev.start}`;
+    const toLocal = (y: number) => {
+      const p = svg.createSVGPoint();
+      p.y = y;
+      return p.matrixTransform(svg.getScreenCTM()!.inverse()).y;
+    };
+    e.preventDefault(); // no text selection while dragging
+    const move = (ev2: MouseEvent) => {
+      if (!(ev2.buttons & 1)) return stop(); // the button was released where we could not see it
+      const steps = Math.round((startY - toLocal(ev2.clientY)) / (SP / 2));
+      setDrag(steps ? { at, index, steps } : null);
+    };
+    const up = () => {
+      const d = drag();
+      stop();
+      if (d) props.onDragPitch!(lane.part, lane.voice, m.index, ev.start, d.index, d.steps);
+    };
+    const cancel = (k: KeyboardEvent) => {
+      if (k.key !== "Escape") return;
+      k.stopImmediatePropagation();
+      stop();
+    };
+    const stop = () => {
+      window.removeEventListener("mousemove", move);
+      window.removeEventListener("mouseup", up);
+      window.removeEventListener("keydown", cancel, true);
+      setDrag(null);
+      stopDrag = null;
+    };
+    stopDrag?.();
+    stopDrag = stop;
+    window.addEventListener("mousemove", move);
+    window.addEventListener("mouseup", up);
+    window.addEventListener("keydown", cancel, true);
+  };
+
   const renderHit = (lane: LLane, le: LEvent, top: number, m: LMeasure) => (
     <rect
       x={le.slotX - 2}
@@ -203,7 +253,9 @@ export function ScoreView(props: Props) {
         pt.y = e.clientY;
         const p = pt.matrixTransform(svg.getScreenCTM()!.inverse());
         const tabOnly = !!props.score.parts[lane.part].tab_only;
-        props.onPick(lane.part, lane.voice, m.index, le.ev.start, tabOnly ? null : Math.round((top + STAFF_H - p.y) / (SP / 2)), e.shiftKey, e.ctrlKey || e.metaKey);
+        const pos = Math.round((top + STAFF_H - p.y) / (SP / 2));
+        props.onPick(lane.part, lane.voice, m.index, le.ev.start, tabOnly ? null : pos, e.shiftKey, e.ctrlKey || e.metaKey);
+        if (e.button === 0 && !tabOnly && !props.inputMode && !e.shiftKey && !e.ctrlKey && !e.metaKey) beginDrag(e, lane, le, m, pos, p.y);
       }}
     />
   );
@@ -358,6 +410,25 @@ export function ScoreView(props: Props) {
         <For each={infos}>
           {(n) => <text x={headX(n)} y={n.y} font-family="Bravura" font-size={FONT} fill={headColor(n.i)}>{g(headOf(n.p))}</text>}
         </For>
+        <Show when={drag()?.at === `${partIdx}:${lane.voice}:${m.index}:${ev.start}` && drag()}>
+          {(d) => {
+            // where the dragged head would land, with the ledger lines it would need
+            const n = () => infos[d().index];
+            const to = () => n().pos + d().steps;
+            const lines = () => {
+              const out: number[] = [];
+              for (let p = -2; p >= to(); p -= 2) out.push(bottomY - p * (SP / 2));
+              for (let p = 10; p <= to(); p += 2) out.push(bottomY - p * (SP / 2));
+              return out;
+            };
+            return (
+              <g class="drag-ghost" opacity={0.65} pointer-events="none">
+                <For each={lines()}>{(ly) => <line x1={headX(n()) - 4} x2={headX(n()) + headW + 4} y1={ly} y2={ly} stroke="var(--accent)" stroke-width={1.3} />}</For>
+                <text x={headX(n())} y={bottomY - to() * (SP / 2)} font-family="Bravura" font-size={FONT} fill="var(--accent)">{g(headOf(n().p))}</text>
+              </g>
+            );
+          }}
+        </Show>
         <Show when={flags > 0 && !beamed}>
           <text x={sx - 0.6} y={tipY} font-family="Bravura" font-size={FONT} fill={color()}>
             {g((up ? FLAG_UP : FLAG_DOWN)[flags])}

@@ -319,6 +319,25 @@ export function createEditor() {
     }
   };
 
+  /** A note head dragged `steps` lines and spaces up (down if negative); the key signature gives its accidental. */
+  const dragPitch = async (part: number, voice: number, m: number, start: number, index: number, steps: number) => {
+    const s = score()!;
+    const ev = voiceEvents(s.parts[part].measures[m], voice)?.find((e) => e.start === start);
+    const drawn = voiceEvents(shown()!.parts[part].measures[m], voice)?.find((e) => e.start === start);
+    if (ev?.kind !== "note" || drawn?.kind !== "note") return;
+    const idx = diatonic(drawn.pitches[index]) + steps;
+    const step = ((idx % 7) + 7) % 7;
+    // like a click in note entry: what is on the staff is the written pitch, shifted under an octave line
+    const written: Pitch = { step, alter: keyAlter(keyFifths(part, m), step), octave: Math.floor(idx / 7) + ottavaShiftAt(s.parts[part], m, start) };
+    const to = toSounding(part, written);
+    const from = pitchMidi(ev.pitches[index]);
+    if (!(await run(api.editPitch(part, voice, m, start, from, { set: to })))) return;
+    const c = { part, voice, m, start };
+    setCursor(c);
+    if (ev.pitches.length > 1) setChosen({ at: place(c), midi: pitchMidi(to) });
+    setLastMidi(pitchMidi(to));
+  };
+
   const toggleInputMode = () => {
     setInputMode(!inputMode());
   };
@@ -757,7 +776,7 @@ export function createEditor() {
     score, cursor, setCursor, dur, setDur, dots, chooseDuration, chooseDots, pendingAlter, setPendingAlter, inputMode, setInputMode,
     setLastMidi, status, setStatus, dirty, setDirty, newInstrument, setNewInstrument, transposeScope, setTransposeScope,
     shown, layout, ticks, selection, mark, clearSelection, selectMeasure, selectAll, extendStaff, extendToEnd, selectMark, apply, run, goToStart, cursorEvent, positions, move, moveWithSelection,
-    enterSounding, enterLetter, enterRest, toggleInputMode, toggleInputModeByKey, toggleAlter, enharmonic, chosenPitch, chosenIndex, stepInChord, targetNote, addToChord, toggleTie,
+    enterSounding, enterLetter, dragPitch, enterRest, toggleInputMode, toggleInputModeByKey, toggleAlter, enharmonic, chosenPitch, chosenIndex, stepInChord, targetNote, addToChord, toggleTie,
     deleteAtCursor, deleteBackwards, addSpanner, setDynamic, toggleArtic, addVolta, toggleRepeat, toggleMarker, setJump, removeSpanners,
     copy, cut, paste, repeatSelection, insertMeasure, deleteMeasures, setVoice, makeTuplet, clearTuplet, transpose, transposeRange, onPick, cycleString, selectPart, addInstrument,
   };

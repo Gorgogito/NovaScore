@@ -396,6 +396,12 @@ El punto 4 va por bloques: **4a** duración y barra por compás (hecho), 4b camb
 - Comprobado: 19 pruebas del frontend, 17 de `src-tauri` (1 omitida), 18 de la interfaz (16 comprobaciones en `save.test.js`).
 - Sin probar: los diálogos de Windows (modo `NOVA_UI_NATIVE`, cuyo caso en `files.test.js` se ajustó), un apagón real y nada a mano. No se guardan copias anteriores del archivo ni se avisa si otro programa lo cambió.
 
+### Paridad con MuseScore, fase 1 (g): arrastrar notas (2026-12-04)
+
+- Fuera de la entrada de notas, arrastrar una cabeza **en vertical** cambia su altura por grados, con la alteración de la armadura; en un acorde solo esa nota, que queda elegida. Guía mientras se arrastra, Esc cancela, un paso de deshacer. Las notas ligadas cambian juntas (`PitchEdit::Set`).
+- Comprobado: 224 pruebas del núcleo, 19 del frontend, 19 de la interfaz (14 comprobaciones en `drag.test.js`) y captura de la guía.
+- Límites: no cambia el ritmo ni mueve en horizontal; no tiene en cuenta alteraciones anteriores del compás; ni percusión ni tablatura; una sola nota aunque haya varias seleccionadas; no suena al arrastrar; ratón simulado, sin probar a mano.
+
 ### Requisitos de hardware orientativos
 Basic Pitch: CPU, ~1–2 GB RAM. Demucs/MT3/piano de alta precisión: GPU NVIDIA con ≥6–8 GB VRAM recomendable. Audiveris: Java 17+, ~2 GB RAM.
 
