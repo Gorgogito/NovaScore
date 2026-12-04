@@ -450,6 +450,16 @@ La fase 3 (grabado y página) va en cuatro bloques: **a** página y saltos (hech
 - Interfaz: Archivo ▸ Configuración de página, Añadir ▸ Saltos (Enter, Ctrl+Enter), Ver ▸ Vista de página (activa por defecto; se recuerda).
 - Verificado: pruebas del núcleo y del frontend, `tests/ui/page.test.js`, PDF de `samples/pagina.musicxml`; MuseScore 4.6 conserva página, márgenes, saltos y numeración. No probado a mano ni con una partitura larga real.
 
+### Paridad con MuseScore, fase 3 (b): evitar colisiones (2026-12-04)
+- Solo es maquetación del frontend; ni el modelo ni los formatos cambian.
+- `src/skyline.ts` (módulo puro: cajas y colocación), `src/engrave.ts` (por sistema y pentagrama pone como obstáculos notas, plicas, vigas, alteraciones, articulaciones, ligaduras y grupos irregulares, y aparta las marcas solo lo necesario) y `src/beams.ts` (geometría de vigas, sacada de `ScoreView.tsx`). `pages.ts::layoutEngraved` lo aplica en pantalla y PDF.
+- El resultado va en `LayoutResult.shifts`/`slurs` y `LSystem.offsets/height/rise/underTitle`: pentagramas y sistemas se separan solo si hace falta; `paginate.ts::pageDrop` baja el primer sistema de una página si algo se saldría o pisaría el título. Sin choques no se mueve nada.
+- **Regla:** las posiciones habituales de `engrave.ts` repiten las de `ScoreView.tsx`; si se cambia el dibujo de una marca hay que cambiar su caja.
+- Las cajas de texto se estiman por número de caracteres, no se mide la fuente.
+- No cubre: partes solo en tablatura (solo se deja sitio a sus reguladores), colisiones entre notas de distintas voces, alteraciones o letra entre sí en horizontal, ligaduras que cruzan de sistema, ligaduras de prolongación, ni ajuste del ancho de los compases.
+- Verificado: `tests/skyline.test.ts`, `tests/ui/collisions.test.js` (mide el dibujo real de `samples/colisiones.musicxml`), revisión visual del PDF de varias muestras; con 12 partes × 300 compases la pasada tarda unos 50 ms. No probado a mano ni con una partitura real larga.
+- La prueba UI «cambios sin guardar y recuperación» es intermitente en la batería completa (falló dos veces; sola pasa).
+
 ### Requisitos de hardware orientativos
 Basic Pitch: CPU, ~1–2 GB RAM. Demucs/MT3/piano de alta precisión: GPU NVIDIA con ≥6–8 GB VRAM recomendable. Audiveris: Java 17+, ~2 GB RAM.
 

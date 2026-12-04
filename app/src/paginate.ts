@@ -46,6 +46,18 @@ export const widened = (page: PageGeometry, width: number): PageGeometry => ({ .
 /** Distance between the tops of two consecutive systems (also known when there is only one). */
 export const systemPitch = (layout: LayoutResult) => (layout.systems.length ? (layout.height - (layout.top ?? DEFAULT_PAGE.firstTop)) / layout.systems.length : 0);
 
+/** Room one system needs below the top of its first staff, spacing to the next one included. */
+export const tallest = (layout: LayoutResult) => Math.max(systemPitch(layout), ...layout.systems.map((s) => (s.height === undefined ? 0 : s.height + SYSTEM_GAP)));
+
+/** How far above the first staff of a page marks may reach without moving it down: more under the title. */
+const RISE_FIRST = 100;
+const RISE_NEXT = 70;
+
+/** How much lower than usual the system that opens a page starts, so that nothing of it leaves the page or lands on
+ *  the title. */
+export const pageDrop = (s: LSystem | undefined, firstPage: boolean) =>
+  firstPage ? Math.max(0, s?.underTitle ?? 0, (s?.rise ?? 0) - RISE_FIRST) : Math.max(0, (s?.rise ?? 0) - RISE_NEXT);
+
 /** Which systems `[from, to)` go on each page: as many as fit, ending earlier at a page break. */
 export function pageRanges(layout: LayoutResult, page: PageGeometry): [number, number][] {
   const sys = layout.systems;
@@ -53,9 +65,11 @@ export function pageRanges(layout: LayoutResult, page: PageGeometry): [number, n
   const out: [number, number][] = [];
   let from = 0;
   while (from < sys.length || !out.length) {
-    const top = out.length ? page.nextTop : page.firstTop;
-    const fit = Math.max(1, Math.floor((page.height - page.bottom - top + SYSTEM_GAP) / pitch));
-    let to = Math.min(sys.length, from + fit);
+    const top = (out.length ? page.nextTop : page.firstTop) + pageDrop(sys[from], !out.length);
+    const room = page.height - page.bottom - top;
+    // as many as fit, each with the room it takes; one always goes in
+    let to = Math.min(sys.length, from + 1);
+    while (to < sys.length && sys[to].top - sys[from].top + (sys[to].height ?? pitch - SYSTEM_GAP) <= room) to++;
     const forced = sys.slice(from, to).findIndex((s) => s.pageBreak);
     if (forced >= 0) to = from + forced + 1;
     out.push([from, to]);
@@ -70,12 +84,13 @@ const standard = (layout: LayoutResult) => widened(DEFAULT_PAGE, layout.width);
 /** Split the systems of a laid-out score over pages, as wide as the layout. */
 export function paginate(layout: LayoutResult, page: PageGeometry = standard(layout)): LayoutResult[] {
   const pitch = systemPitch(layout) || 200;
+  const tops = layout.systems.map((s) => s.top);
   return pageRanges(layout, page).map(([from, to], n) => {
-    const top = n === 0 ? page.firstTop : page.nextTop;
+    const top = (n === 0 ? page.firstTop : page.nextTop) + pageDrop(layout.systems[from], n === 0);
     // Every page keeps all the systems, so a slur, hairpin, octave line or tie that starts on one page and ends on
     // another still knows where its ends are; the systems of other pages are hidden and sit far outside the page.
     const all: LSystem[] = layout.systems.map((s, i) =>
-      i >= from && i < to ? { ...s, top: top + (i - from) * pitch } : { ...s, hidden: true, top: (i < from ? -1 : 1) * 100000 + i * pitch },
+      i >= from && i < to ? { ...s, top: top + tops[i] - tops[from] } : { ...s, hidden: true, top: (i < from ? -1 : 1) * 100000 + i * pitch },
     );
     return { ...layout, height: page.height, systems: all, pages: undefined };
   });
@@ -83,12 +98,11 @@ export function paginate(layout: LayoutResult, page: PageGeometry = standard(lay
 
 /** One tall layout with the pages one under another, as the screen shows them. */
 export function stackPages(layout: LayoutResult, page: PageGeometry): LayoutResult {
-  const pitch = systemPitch(layout) || 200;
   const ranges = pageRanges(layout, page);
   const yOf = (n: number) => n * (page.height + PAGE_GAP);
   const systems = layout.systems.slice();
   ranges.forEach(([from, to], n) => {
-    for (let i = from; i < to; i++) systems[i] = { ...systems[i], top: yOf(n) + (n ? page.nextTop : page.firstTop) + (i - from) * pitch };
+    for (let i = from; i < to; i++) systems[i] = { ...systems[i], top: yOf(n) + (n ? page.nextTop : page.firstTop) + pageDrop(layout.systems[from], !n) + layout.systems[i].top - layout.systems[from].top };
   });
   return { ...layout, systems, height: yOf(ranges.length) - PAGE_GAP, pages: ranges.map((_, n) => ({ y: yOf(n), height: page.height })) };
 }

@@ -106,7 +106,7 @@ Es la distancia más grande: la maquetación actual (`layout.ts`) son unas 400 l
 | Vista de página en el editor y vista continua | 🟡 | Vista de página (hojas una bajo otra) o sistemas seguidos. Sin hojas lado a lado ni vista de una sola línea horizontal |
 | Tamaño de página, márgenes, tamaño de pentagrama | ✅ | Papel, orientación, cuatro márgenes y tamaño; MusicXML, `.mscz` y PDF. Sin márgenes distintos en páginas pares |
 | Saltos de sistema y de página, espaciado manual | 🟡 | Saltos de sistema y de página. Sin saltos de sección, espaciadores ni ajuste del ancho de los compases |
-| Evitar colisiones automáticamente | ❌ | Hay solapes conocidos |
+| Evitar colisiones automáticamente | 🟡 | Marcas, textos, letra, dinámicas, líneas y ligaduras se apartan de las notas y entre sí; pentagramas y sistemas se separan si hace falta. No ajusta el espaciado horizontal ni las partes solo en tablatura |
 | Panel de propiedades | ❌ | |
 | Ajustar a mano la posición y forma de elementos | ❌ | |
 | Estilo de la partitura y archivos de estilo | ❌ | Solo se conserva el de un `.mscz` importado |

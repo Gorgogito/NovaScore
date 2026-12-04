@@ -95,6 +95,12 @@ export interface LMeasure {
 export interface LSystem {
   /** Laid out but not on this page: it only keeps the geometry of what crosses to and from the visible systems. */
   hidden?: boolean;
+  /** Top of every staff from the top of the system, and the room the system takes (set by `engrave`). */
+  offsets?: number[];
+  height?: number;
+  /** How far above its top things reach, and (first system) how much it must come down to clear the title. */
+  rise?: number;
+  underTitle?: number;
   /** A page break was put after its last measure. */
   pageBreak?: boolean;
   top: number; // y of first part's top staff line
@@ -110,6 +116,10 @@ export interface LayoutResult {
   top?: number;
   left?: number;
   right?: number;
+  /** How far marks were moved from their usual place to be clear of the rest, and the height of slurs that had to
+   *  arch higher (see `engrave`). */
+  shifts?: Map<string, number>;
+  slurs?: Map<string, number>;
   /** Pages one under another, when the screen shows them. */
   pages?: { y: number; height: number }[];
   /** Distance from the top of a staff to the top of its tablature staff (parts with a tuning). */

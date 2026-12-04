@@ -5,8 +5,8 @@ import { BASE, dotsFit, dottedTicks, KEY_NAMES, LETTER_STEP, pitchFromMidi } fro
 import { drumFromPos, DRUM_KEYS } from "../drum";
 import { spellMidi } from "../spell";
 import { INSTRUMENTS, stavesOf } from "../instruments";
-import { baseOf, bottomLineIndex, diatonic, keyAlter, layoutScore } from "../layout";
-import { layoutOnPage } from "../pages";
+import { baseOf, bottomLineIndex, diatonic, keyAlter } from "../layout";
+import { layoutEngraved, layoutOnPage } from "../pages";
 import { stackPages } from "../paginate";
 import { existingRefs, eventsOf, findEvent, firstOfParts, lanesOf, mainLanes, makeSelection, Mark, rangeRefs, refKey, Selection, sortRefs, toRef, type EventRef } from "../selection";
 import { playableStrings, tabPositions } from "../tab";
@@ -60,7 +60,7 @@ export function createEditor() {
   };
   const layout = createMemo(() => {
     if (!shown()) return null;
-    if (!pageView()) return layoutScore(shown()!);
+    if (!pageView()) return layoutEngraved(shown()!);
     const { layout, page } = layoutOnPage(shown()!);
     return stackPages(layout, page);
   });
