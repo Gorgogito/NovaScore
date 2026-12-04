@@ -53,6 +53,7 @@ export function createFiles(ed: Editor) {
     setRecovery(null);
     goToStart();
     if (await run(api.recoverScore(), false)) {
+      nowhere();
       setDirty(true);
       setStatus("Trabajo recuperado. Guárdalo para conservarlo.");
     }
@@ -69,6 +70,7 @@ export function createFiles(ed: Editor) {
     setShowNew(false);
     goToStart();
     if (await run(api.newScore(title, composer, num, den, fifths, measures), false)) {
+      nowhere();
       markClean();
       ed.setLastMidi(67);
     }
@@ -76,6 +78,14 @@ export function createFiles(ed: Editor) {
   /** The title as a file name: without the characters Windows refuses, and never empty. */
   const safe = (t: string) => t.replace(/[\\/:*?"<>|]/g, "_").trim() || "Sin título";
   const fileName = (ext: string) => `${safe(score()!.title)}.${ext}`;
+  // ---- where the score lives ---------------------------------------------------
+  /** `file`: the .nova Ctrl+S writes to. `source`: another format it was opened from, only to suggest a name. */
+  const [origin, setOrigin] = createSignal<{ file: string | null; source: string | null }>({ file: null, source: null });
+  const nowhere = () => setOrigin({ file: null, source: null });
+  /** Only a .nova keeps everything, so no other format is ever written over by saving. */
+  const cameFrom = (path: string) =>
+    setOrigin(/\.nova$/i.test(path) ? { file: path, source: null } : { file: null, source: path });
+
   // ---- recent files ------------------------------------------------------------
   const [recent, setRecent] = createSignal<string[]>([]);
   const remember = (path: string) =>
@@ -85,11 +95,10 @@ export function createFiles(ed: Editor) {
     setRecent([]);
   };
   /** `false` si el usuario canceló o no se pudo escribir. */
-  const doSave = async () => {
-    const path = await save({ filters: [{ name: "NovaScore", extensions: ["nova"] }], defaultPath: fileName("nova") });
-    if (!path) return false;
+  const writeTo = async (path: string) => {
     try {
       await api.save(path);
+      setOrigin({ file: path, source: null });
       markClean();
       void remember(path);
       setStatus(`Guardado: ${path}`);
@@ -98,6 +107,18 @@ export function createFiles(ed: Editor) {
       setStatus(String(e));
       return false;
     }
+  };
+  /** «Guardar como»: always asks. */
+  const saveAs = async () => {
+    const { file, source } = origin();
+    const suggested = file ?? source?.replace(/\.[^.\\/]*$/, ".nova") ?? fileName("nova");
+    const path = await save({ filters: [{ name: "NovaScore", extensions: ["nova"] }], defaultPath: suggested });
+    return path ? writeTo(path) : false;
+  };
+  /** Ctrl+S: straight to the file of the score; asks only when it has none yet. */
+  const doSave = async () => {
+    const { file } = origin();
+    return file ? writeTo(file) : saveAs();
   };
   /** Open whatever the file is: a score, audio to transcribe or a printed score to recognise. */
   const openPath = async (path: string) => {
@@ -113,6 +134,7 @@ export function createFiles(ed: Editor) {
     }
     try {
       const r = await api.open(path);
+      cameFrom(path);
       goToStart();
       apply(r.score, false);
       // a MIDI file is a performance turned into a score: it only exists here until it is saved
@@ -200,7 +222,8 @@ export function createFiles(ed: Editor) {
 
   // ---- import ------------------------------------------------------------------
   /** Show an imported score as unsaved work. */
-  const showImported = (s: Parameters<typeof apply>[0], message: string) => {
+  const showImported = (s: Parameters<typeof apply>[0], message: string, source: string | null = null) => {
+    setOrigin({ file: null, source });
     goToStart();
     apply(s, false);
     setDirty(true);
@@ -217,7 +240,7 @@ export function createFiles(ed: Editor) {
     try {
       setStatus("Importando…");
       const r = await (kind === "xml" ? api.importMusicxml(path) : kind === "midi" ? api.importMidi(path) : api.importMscz(path));
-      showImported(r.score, r.warnings.length ? `Importado. ${r.warnings.join(" ")}` : `Importado: ${path}`);
+      showImported(r.score, r.warnings.length ? `Importado. ${r.warnings.join(" ")}` : `Importado: ${path}`, path);
       void remember(path);
     } catch (e) {
       setStatus(String(e));
@@ -292,6 +315,8 @@ export function createFiles(ed: Editor) {
   /** What the app was launched to do: recognise a printed score, export a PDF and quit, or offer the recovery copy. */
   const startup = async () => {
     setRecent(await api.recentFiles().catch(() => []));
+    const given = await api.startupFile().catch(() => null);
+    if (given) cameFrom(given);
     // `novascore.exe partitura.pdf`: the recognition runs while the window opens; wait for it before anything else
     let omr = await api.omrStartup();
     if (omr.state === "running") {
@@ -340,7 +365,7 @@ export function createFiles(ed: Editor) {
 
   return {
     showNew, setShowNew, audioFile, setAudioFile, omrSetup, setOmrSetup, omrBusy, unsaved, recovery, modalOpen,
-    guard, resolveUnsaved, recover, dropRecovery, create, save: doSave, open: doOpen, openPath, recent, clearRecent,
+    guard, resolveUnsaved, recover, dropRecovery, create, save: doSave, saveAs, file: () => origin().file, open: doOpen, openPath, recent, clearRecent,
     exportMuseScore, exportAs, exportPdf, exportParts, importFile, startOmr, chooseAudiveris, pickAudio, importAudio,
     watchClose, startup,
   };

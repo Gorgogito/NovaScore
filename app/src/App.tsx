@@ -88,7 +88,7 @@ export default function App() {
         </Show>
         <div class="document">
           <Show when={ed.score()}>
-            <div class="doc-tabs"><span class="doc-tab" title={ed.dirty() ? "Hay cambios sin guardar" : ""}>{ed.score()!.title || "Sin título"}{ed.dirty() ? " •" : ""}</span></div>
+            <div class="doc-tabs"><span class="doc-tab" title={[files.file() ?? "Todavía sin archivo", ed.dirty() ? "Hay cambios sin guardar" : ""].filter(Boolean).join("\n")}>{ed.score()!.title || "Sin título"}{ed.dirty() ? " •" : ""}</span></div>
           </Show>
           <main class="canvas">
             <Show when={ed.score() && ed.layout()} fallback={<p class="loading">Cargando…</p>}>

@@ -136,7 +136,7 @@ Es la distancia más grande: la maquetación actual (`layout.ts`) son unas 400 l
 | Abrir cualquier formato desde «Abrir», archivos recientes, varias pestañas | 🟡 | Todos los formatos y recientes; sin pestañas |
 | Plantillas y asistente de nueva partitura | ❌ | Un diálogo con 4 opciones |
 | Imprimir directamente | ❌ | |
-| «Guardar» sobre el archivo abierto y «Guardar como» | ❌ | Siempre pregunta la ruta |
+| «Guardar» sobre el archivo abierto y «Guardar como» | ✅ | Solo `.nova`; los demás formatos se exportan |
 
 ### Aplicación
 | Función | Estado |

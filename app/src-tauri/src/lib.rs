@@ -932,7 +932,22 @@ fn redo(state: State<AppState>) -> Score {
 #[tauri::command]
 fn save_score(state: State<AppState>, path: String) -> Result<(), String> {
     let json = serde_json::to_string_pretty(&lock(&state).score).map_err(|e| e.to_string())?;
-    std::fs::write(path, json).map_err(|e| e.to_string())
+    write_whole(std::path::Path::new(&path), json.as_bytes()).map_err(|e| format!("No se pudo guardar {path}: {e}"))
+}
+
+/// Replace a file only once the new content is on disk: a power cut leaves the old one or the new one, never half.
+fn write_whole(path: &std::path::Path, bytes: &[u8]) -> std::io::Result<()> {
+    use std::io::Write;
+    let mut name = path.file_name().unwrap_or_default().to_os_string();
+    name.push(".guardando");
+    let tmp = path.with_file_name(name);
+    let written = std::fs::File::create(&tmp)
+        .and_then(|mut f| f.write_all(bytes).and_then(|()| f.sync_all()))
+        .and_then(|()| std::fs::rename(&tmp, path));
+    if written.is_err() {
+        let _ = std::fs::remove_file(&tmp);
+    }
+    written
 }
 
 /// Folder of the autosaved copy. `NOVASCORE_DATA_DIR` moves it, so that the interface tests (`tests/ui`) never touch
@@ -1013,6 +1028,19 @@ fn clear_recent(app: tauri::AppHandle) -> Result<(), String> {
     recent::clear(&data_dir(&app)?)
 }
 
+/// The score file given on the command line, when it could be read: it is the one on screen. Told only once: after a
+/// reload of the web view another score may be on screen, and saving must not write it over that file.
+#[tauri::command]
+fn startup_file() -> Option<String> {
+    static TOLD: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+    if TOLD.swap(true, std::sync::atomic::Ordering::Relaxed) {
+        return None;
+    }
+    let path = std::env::args().nth(1)?;
+    read_score(&path).ok()?;
+    Some(std::path::absolute(&path).ok()?.to_string_lossy().into_owned())
+}
+
 /// Score to show on start: the file given as first CLI argument (any score format or audio), or a blank one.
 fn initial_score() -> Score {
     if let Some(path) = std::env::args().nth(1) {
@@ -1042,7 +1070,7 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             get_score, toggle_repeat, toggle_marker, set_jump, set_dynamic, set_text, set_lyric, set_lyric_extend, set_string, toggle_articulation, toggle_spanner, remove_spanners, add_part, remove_part, update_part, new_score, enter_note, add_pitch, toggle_tie, get_sounds, export_pdf, export_mscz, startup_export, startup_export_part, quit, export_midi, export_musicxml, import_musicxml, import_midi, import_mscz, import_audio, omr_startup, omr_status, set_omr_path, import_omr, cancel_omr, piano_model_status, download_piano_model, cancel_piano_download, delete_piano_model, enter_rest, make_tuplet, clear_tuplet, delete_event, transpose_event, add_measures, insert_measures, delete_measures, copy_events, cut_events, paste_events, repeat_events, set_duration, set_header, edit_pitch, remove_pitch, delete_events, transpose_events, toggle_articulation_events, set_dynamic_events, toggle_spanners, remove_spanners_spans,
-            set_tech, set_time, set_measure_len, set_barline, set_fifths, set_key, transpose_range, set_tempo_at, remove_tempo, set_joined, set_clef_at, remove_clef, detect_chords, set_chord, add_accompaniment, continue_phrase, harmonize, review_score, clear_chords, undo, redo, save_score, open_score, recent_files, add_recent, clear_recent, autosave, recovery_info, recover_score, discard_recovery
+            set_tech, set_time, set_measure_len, set_barline, set_fifths, set_key, transpose_range, set_tempo_at, remove_tempo, set_joined, set_clef_at, remove_clef, detect_chords, set_chord, add_accompaniment, continue_phrase, harmonize, review_score, clear_chords, undo, redo, save_score, startup_file, open_score, recent_files, add_recent, clear_recent, autosave, recovery_info, recover_score, discard_recovery
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
@@ -1051,6 +1079,21 @@ pub fn run() {
 #[cfg(test)]
 mod open_tests {
     use super::*;
+
+    #[test]
+    fn saving_replaces_the_whole_file_and_a_failure_keeps_the_old_one() {
+        let dir = std::env::temp_dir().join(format!("novascore-save-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("a.nova");
+        write_whole(&file, b"primero, mas largo").unwrap();
+        write_whole(&file, b"segundo").unwrap();
+        assert_eq!(std::fs::read(&file).unwrap(), b"segundo");
+        // the temporary file cannot be created: the old content stays
+        std::fs::create_dir(dir.join("a.nova.guardando")).unwrap();
+        assert!(write_whole(&file, b"tercero").is_err());
+        assert_eq!(std::fs::read(&file).unwrap(), b"segundo");
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
 
     #[test]
     fn reads_every_score_format_and_says_what_it_cannot() {

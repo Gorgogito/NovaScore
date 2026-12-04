@@ -66,6 +66,7 @@ export const api = {
   newScore: (title: string, composer: string, num: number, den: number, fifths: number, measures: number) =>
     invoke<Score>("new_score", { title, composer, num, den, fifths, measures }),
   open: (path: string) => invoke<Imported>("open_score", { path }),
+  startupFile: () => invoke<string | null>("startup_file"),
   recentFiles: () => invoke<string[]>("recent_files"),
   addRecent: (path: string) => invoke<string[]>("add_recent", { path }),
   clearRecent: () => invoke<void>("clear_recent"),

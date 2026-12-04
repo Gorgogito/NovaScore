@@ -385,7 +385,16 @@ El punto 4 va por bloques: **4a** duración y barra por compás (hecho), 4b camb
 - Archivo ▸ «Abrir reciente» (10, sin repetidos; los que no existen no se muestran). Se guarda en `recientes.json` de la carpeta de datos (`src-tauri/src/recent.rs`). Entran los abiertos, importados y guardados como `.nova`.
 - Un `.nova`, MuseScore o MusicXML abierto con «Abrir» queda **sin cambios pendientes**; un MIDI, con ellos. El menú «Importar» sigue igual. Se quitó `load_score`.
 - Comprobado: 19 pruebas del frontend, 16 de `src-tauri` (1 omitida), 17 de la interfaz (13 comprobaciones en `open.test.js`) y un `.mxl` por línea de órdenes exportado a PDF.
-- Límites: Ctrl+S sigue preguntando siempre el nombre y guarda `.nova`; sin arrastrar archivos a la ventana; no se probaron el diálogo de Windows de «Abrir», el guardado con diálogo ni OMR desde «Abrir».
+- Límites: sin arrastrar archivos a la ventana; no se probaron el diálogo de Windows de «Abrir», el guardado con diálogo ni OMR desde «Abrir».
+
+### Guardado directo (2026-12-04)
+
+- **Ctrl+S** escribe en el archivo de la partitura sin preguntar; si no tiene, pregunta. **«Guardar como…»** (Ctrl+Mayús+S) pregunta siempre. La pestaña muestra la ruta al pasar el ratón.
+- Tienen archivo: un `.nova` abierto (con «Abrir», recientes o línea de órdenes) o ya guardado. **Nunca** se sobrescribe otro formato: para un `.mscz`, MusicXML o MIDI propone el mismo nombre con `.nova`. Lo nuevo, importado o recuperado no tiene archivo.
+- La escritura va a `archivo.nova.guardando` y se renombra (`write_whole`), así un apagón no deja el archivo a medias. `startup_file` responde una sola vez, para que recargar la vista no reasigne el archivo.
+- Las pruebas de interfaz abren ahora una **copia** de `fixtures/one-staff.nova` (si no, guardar la modificaría).
+- Comprobado: 19 pruebas del frontend, 17 de `src-tauri` (1 omitida), 18 de la interfaz (16 comprobaciones en `save.test.js`).
+- Sin probar: los diálogos de Windows (modo `NOVA_UI_NATIVE`, cuyo caso en `files.test.js` se ajustó), un apagón real y nada a mano. No se guardan copias anteriores del archivo ni se avisa si otro programa lo cambió.
 
 ### Requisitos de hardware orientativos
 Basic Pitch: CPU, ~1–2 GB RAM. Demucs/MT3/piano de alta precisión: GPU NVIDIA con ≥6–8 GB VRAM recomendable. Audiveris: Java 17+, ~2 GB RAM.

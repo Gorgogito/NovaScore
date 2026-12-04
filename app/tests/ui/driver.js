@@ -50,9 +50,14 @@ export class App {
     this.pending = new Map();
   }
 
-  /** Launch (again), opening `score` or the blank score the application starts with. */
+  /** Launch (again), opening `score` or the blank score the application starts with. The default one is opened from a
+   *  fresh copy: saving writes to the file on screen, and that must never be the fixture of the repository. */
   async start(score = ONE_STAFF) {
     assert.ok(fs.existsSync(EXE), `no está ${EXE}: compila con «npx tauri build --debug --no-bundle»`);
+    if (score === ONE_STAFF) {
+      score = path.join(this.dir, "one-staff.nova");
+      fs.copyFileSync(ONE_STAFF, score);
+    }
     const port = await freePort();
     this.exited = false;
     this.proc = spawn(EXE, score ? [score] : [], {

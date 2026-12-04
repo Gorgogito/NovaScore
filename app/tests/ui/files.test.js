@@ -71,7 +71,7 @@ uiTest("cambios sin guardar y recuperación", async (app, check) => {
   if (!NATIVE) return;
   // Guardar desde el diálogo de cierre
   const out = path.join(app.dir, "guardado.nova");
-  await app.start();
+  await app.start(null);
   await enterNote();
   await app.closeWindow();
   await ev(`setTimeout(() => [...document.querySelectorAll(".dialog button")].find(b => b.textContent === "Guardar").click(), 50)`);
