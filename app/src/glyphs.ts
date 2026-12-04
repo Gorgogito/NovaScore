@@ -24,5 +24,8 @@ export const ARTIC_GLYPH: Record<string, [number, number]> = {
   marcato: [0xe4ac, 0xe4ad],
   portato: [0xe4b2, 0xe4b3],
 };
+// Fermatas: [above, below]; breath marks.
+export const FERMATA_GLYPH = { normal: [0xe4c0, 0xe4c1], short: [0xe4c4, 0xe4c5], long: [0xe4c6, 0xe4c7] } as const;
+export const BREATH_GLYPH = { comma: 0xe4ce, caesura: 0xe4d1 } as const;
 // Ornaments are always drawn above the staff.
 export const ORNAMENT_GLYPH: Record<string, number> = { mordent: 0xe56d, shorttrill: 0xe56c, turn: 0xe567, invertedturn: 0xe568 };

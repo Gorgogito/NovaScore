@@ -46,6 +46,7 @@ export function Palettes(props: { registry: Registry; ctx: AppContext }) {
     { name: "Alteraciones", ids: ["note.doubleFlat", "note.flat", "note.natural", "note.sharp", "note.doubleSharp"] },
     { name: "Dinámicas", ids: [...ids("mark.dynamic."), "mark.crescendo", "mark.decrescendo"] },
     { name: "Articulaciones", ids: [...ids("mark.artic."), "mark.line.trill"] },
+    { name: "Calderones y respiraciones", ids: ids("mark.hold.") },
     { name: "Líneas", ids: ["mark.slur", "mark.crescendo", "mark.decrescendo", "mark.line.pedal", "mark.line.trill", "mark.volta1", "mark.volta2", "mark.remove"] },
     { name: "Texto", ids: ["text.staff", "text.lyrics", "text.chord"] },
     { name: "Grupos irregulares", ids: ids("note.tuplet."), layout: "list" },

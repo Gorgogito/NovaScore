@@ -5,6 +5,7 @@
 //! Everything else (dynamics, slurs, articulations, lyrics, repeats...) is reported in the
 //! import warnings instead of being silently dropped.
 
+use crate::holds::{Breath, Fermata};
 use crate::io::{build_measures, ImportReport, Raw};
 use crate::*;
 use roxmltree::{Document, Node};
@@ -355,6 +356,10 @@ fn ignored_features(score: Node, preserve: bool, first_staff: &str) -> (Vec<&'st
         if (n.has_tag_name("Dynamic") && dynamic_of(n).is_some()) || (n.has_tag_name("Articulation") && (text_of(n, "subtype").is_none() || artic_of(n).is_some())) || (n.has_tag_name("Ornament") && artic_of(n).is_some()) {
             continue;
         }
+        // (a fermata with no chord or rest after it sits on the barline: not shown yet)
+        if (n.has_tag_name("Fermata") && text_of(n, "subtype").is_some_and(|s| Fermata::from_mscx(&s).is_some()) && n.next_siblings().any(|s| s.has_tag_name("Chord") || s.has_tag_name("Rest"))) || (n.has_tag_name("Breath") && text_of(n, "symbol").is_some_and(|s| Breath::from_mscx(&s).is_some())) {
+            continue;
+        }
         let label = match n.tag_name().name() {
             "Dynamic" => "dinámicas",
             "Spanner" => match n.attribute("type") {
@@ -674,6 +679,7 @@ pub fn import_mscx_styled(text: &str, style: Option<String>) -> Result<ImportRep
                 let mut grp_acc: Option<(u32, f64)> = None; // written ticks so far in the current tuplet group
                 let mut raws: Vec<Raw> = Vec::new();
                 let mut pending: Vec<Extra> = Vec::new(); // voice-level markup waiting for the next chord
+                let mut pending_fermata: Option<(Fermata, Option<String>)> = None;
                 let mut pending_dyn: Option<Dynamic> = None;
                 let mut pending_text: Option<String> = None;
                 let mut pending_bend: Option<u8> = None;
@@ -716,7 +722,23 @@ pub fn import_mscx_styled(text: &str, style: Option<String>) -> Result<ImportRep
                     if let Some(k) = native_barline {
                         barline_map.entry(mi).or_insert(k);
                     }
-                    if preserve && !native_dyn && native_text.is_none() && !native_harmony && native_barline.is_none() && !VOICE_SKIP.contains(&el.tag_name().name()) && !el.has_tag_name("voice") {
+                    // a fermata comes before its chord or rest, a breath mark after
+                    let plain = |names: &[&str]| el.children().filter(|c| c.is_element()).all(|c| names.contains(&c.tag_name().name()));
+                    let mut native_hold = false;
+                    if el.has_tag_name("Fermata") {
+                        if let Some(f) = text_of(el, "subtype").and_then(|s| Fermata::from_mscx(&s)) {
+                            // with settings of its own the original is kept and written back as it was
+                            native_hold = plain(&["subtype", "eid"]);
+                            pending_fermata = Some((f, native_hold.then(|| src(el))));
+                        }
+                    }
+                    if el.has_tag_name("Breath") {
+                        if let (Some(b), Some(last)) = (text_of(el, "symbol").and_then(|s| Breath::from_mscx(&s)), raws.last_mut()) {
+                            native_hold = plain(&["symbol", "eid"]);
+                            last.breath = Some(b);
+                        }
+                    }
+                    if preserve && !native_hold && !native_dyn && native_text.is_none() && !native_harmony && native_barline.is_none() && !VOICE_SKIP.contains(&el.tag_name().name()) && !el.has_tag_name("voice") {
                         pending.push(Extra { place: ExtraPlace::Before, xml: src(el) });
                     }
                     match el.tag_name().name() {
@@ -895,12 +917,17 @@ pub fn import_mscx_styled(text: &str, style: Option<String>) -> Result<ImportRep
                                         }
                                     }
                                 }
-                                raws.push(Raw { start: pos.max(0) as u32, ticks: real.max(0) as u32, pitches, rest, tie, tup, extras, dynamic: pending_dyn.take(), articulations, strings: if staves[si].tab { note_strings } else { Vec::new() }, text: pending_text.take(), tech: tech_read, lyrics: if rest { Vec::new() } else { el.children().filter_map(|c| lyric_of(c)).map(|(mut l, ext)| { if ext > 0 { l.extend_to = Some(SpPos { measure: mi, tick: (pos + real + ext as i64).max(0) as u32 }); } l }).collect() } });
+                                raws.push(Raw { start: pos.max(0) as u32, ticks: real.max(0) as u32, pitches, rest, tie, tup, extras, dynamic: pending_dyn.take(), articulations, strings: if staves[si].tab { note_strings } else { Vec::new() }, text: pending_text.take(), tech: tech_read, fermata: pending_fermata.take().map(|f| f.0), breath: None, lyrics: if rest { Vec::new() } else { el.children().filter_map(|c| lyric_of(c)).map(|(mut l, ext)| { if ext > 0 { l.extend_to = Some(SpPos { measure: mi, tick: (pos + real + ext as i64).max(0) as u32 }); } l }).collect() } });
                             }
                             pos += real;
                         }
                         _ => {}
                     }
+                }
+
+                // A fermata with nothing after it belongs to the barline: kept as it was.
+                if let (Some((_, Some(xml))), true) = (pending_fermata.take(), preserve) {
+                    pending.push(Extra { place: ExtraPlace::Before, xml });
                 }
 
                 // Markup after the last chord of the voice.

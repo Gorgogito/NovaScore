@@ -358,6 +358,7 @@ impl Score {
             for (i, (m, start, ticks)) in pieces.into_iter().enumerate() {
                 let mut e = if i == 0 { item.event.clone() } else { Event::new(0, ticks, item.event.content.clone()) };
                 (e.start, e.ticks) = (start, ticks);
+                e.breath = item.event.breath.filter(|_| i + 1 == n);
                 if i > 0 {
                     e.strings = item.event.strings.clone();
                 }
@@ -398,6 +399,7 @@ impl Score {
                     for (i, p) in parts.into_iter().enumerate() {
                         let mut head = if i == 0 { e.clone() } else { Event::new(pos, p, e.content.clone()) };
                         (head.start, head.ticks) = (pos, p);
+                        head.breath = e.breath.filter(|_| i + 1 == n);
                         if let Content::Note { tie, .. } = &mut head.content {
                             *tie = i + 1 < n;
                         }
@@ -410,7 +412,7 @@ impl Score {
             placed.extend(new.iter().map(|e| (m, e.start)));
             kept.extend(new);
             *events = fill_rests(kept, len);
-            if voice > 0 && events.iter().all(|e| e.content == Content::Rest && e.dynamic.is_none() && e.text.is_none() && e.tuplet.is_none() && e.extras.is_empty()) {
+            if voice > 0 && events.iter().all(|e| e.content == Content::Rest && e.dynamic.is_none() && e.text.is_none() && e.fermata.is_none() && e.tuplet.is_none() && e.extras.is_empty()) {
                 meas.voices[voice - 1].clear();
                 placed.retain(|&(pm, _)| pm != m);
             }

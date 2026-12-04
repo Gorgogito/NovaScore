@@ -327,7 +327,7 @@ export function layoutScore(score: Score, pageWidth = PAGE_W, opts: LayoutOption
       const me = p.measures[m];
       if (!me) return true;
       if (me.start_repeat || me.end_repeat || me.markers?.length || me.jump) return false;
-      return [me.events, ...(me.voices ?? [])].every((evs) => evs.every((e) => e.kind === "rest" && !e.text && !e.dynamic && !e.lyrics?.length && !e.articulations?.length));
+      return [me.events, ...(me.voices ?? [])].every((evs) => evs.every((e) => e.kind === "rest" && !e.text && !e.dynamic && !e.lyrics?.length && !e.articulations?.length && !e.fermata && !e.breath));
     }) &&
     !(score.chords ?? []).some((c) => c.measure === m) &&
     !(score.measure_lengths ?? []).some((c) => c.measure === m) &&

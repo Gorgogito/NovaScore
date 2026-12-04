@@ -455,6 +455,9 @@ fn write_event(out: &mut String, evs: &[Event], i: usize, voice: usize, mlen: u3
     for x in e.extras.iter().filter(|x| x.place == ExtraPlace::Before) {
         let _ = writeln!(out, "{indent}{}", x.xml.trim());
     }
+    if let (Some(f), false) = (e.fermata, e.extras.iter().any(|x| x.xml.starts_with("<Fermata"))) {
+        let _ = writeln!(out, "{indent}<Fermata>\n{indent}  <subtype>{}</subtype>\n{indent}  </Fermata>", f.mscx_name(voice % 2 == 1));
+    }
     let (dtype, dots) = duration_type(e.notated_ticks()).unwrap_or(("quarter", 0));
     let dots_xml = if dots > 0 { format!("{indent}  <dots>{dots}</dots>\n") } else { String::new() };
     match &e.content {
@@ -597,6 +600,13 @@ fn write_event(out: &mut String, evs: &[Event], i: usize, voice: usize, mlen: u3
             let _ = writeln!(out, "{indent}  </Chord>");
         }
     }
+    // kept markup of a breath with settings of its own is written instead of ours
+    let kept = |x: &Extra, place: ExtraPlace| x.place == place && x.xml.starts_with("<Breath");
+    if let Some(br) = e.breath {
+        if !e.extras.iter().any(|x| kept(x, ExtraPlace::After)) && !evs.get(i + 1).map(|n| &n.extras).or(next_first.map(|n| &n.extras)).is_some_and(|xs| xs.iter().any(|x| kept(x, ExtraPlace::Before))) {
+            let _ = writeln!(out, "{indent}<Breath>\n{indent}  <symbol>{}</symbol>\n{indent}  </Breath>", br.mscx_name());
+        }
+    }
 }
 
 /// Write the score as a MuseScore 4 `.mscx` document.
@@ -625,6 +635,8 @@ fn with_tab_twins(score: &Score) -> Score {
                     e.extras.clear();
                     e.dynamic = None;
                     e.articulations.clear();
+                    e.fermata = None;
+                    e.breath = None;
                     e.lyrics.clear();
                     e.text = None;
                 }

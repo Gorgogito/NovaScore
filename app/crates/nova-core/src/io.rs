@@ -1,5 +1,6 @@
 //! Playback flattening, MIDI export and MusicXML import/export.
 
+use crate::holds::{Breath, Fermata};
 use crate::chords::{ChordMark, Quality};
 use crate::*;
 use serde::Serialize;
@@ -170,6 +171,15 @@ pub fn sounds(score: &Score) -> Vec<Sound> {
                             };
                             if *tie {
                                 next.push((midi, idx));
+                            }
+                        }
+                        // a breath mark releases early what ends on this note
+                        if let Some(b) = e.breath {
+                            for p in pitches {
+                                let midi = p.midi();
+                                if let Some(sound) = out.iter_mut().rev().find(|s| s.part == pi && s.midi == midi) {
+                                    sound.ticks = sound.ticks - (e.ticks - b.shorten(e.ticks));
+                                }
                             }
                         }
                         open = next;
@@ -442,6 +452,17 @@ pub fn export_midi(score: &Score) -> Vec<u8> {
 
 fn esc(s: &str) -> String {
     s.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;").replace('"', "&quot;")
+}
+
+/// Notations of a fermata and of the breath mark after a note.
+fn xml_holds(e: &Event) -> String {
+    let fermata = e.fermata.map_or(String::new(), |f| format!("<fermata>{}</fermata>", f.xml_name()));
+    let breath = match e.breath {
+        Some(Breath::Comma) => "<articulations><breath-mark>comma</breath-mark></articulations>",
+        Some(Breath::Caesura) => "<articulations><caesura/></articulations>",
+        None => "",
+    };
+    format!("{fermata}{breath}")
 }
 
 fn type_name(base: u32) -> &'static str {
@@ -800,8 +821,10 @@ pub fn export_musicxml(score: &Score) -> String {
                     Content::Rest => {
                         let full = e.start == 0 && e.ticks == mlen;
                         let (base, dot) = base_and_dots(e.notated_ticks());
+                        let tnot = format!("{tnot}{}", xml_holds(e));
                         if full {
-                            let _ = writeln!(x, "      <note><rest measure=\"yes\"/><duration>{}</duration><voice>{}</voice></note>", e.ticks, v + 1);
+                            let marks = if tnot.is_empty() { String::new() } else { format!("<notations>{tnot}</notations>") };
+                            let _ = writeln!(x, "      <note><rest measure=\"yes\"/><duration>{}</duration><voice>{}</voice>{marks}</note>", e.ticks, v + 1);
                         } else {
                             let _ = writeln!(
                                 x,
@@ -862,7 +885,7 @@ pub fn export_musicxml(score: &Score) -> String {
                                 })
                                 .collect();
                             let orn = if k == 0 && (!xm[ei].orn.is_empty() || !signs.is_empty()) { format!("<ornaments>{}{signs}</ornaments>", xm[ei].orn) } else { String::new() };
-                            let tup = if k == 0 { format!("{tnot}{}{orn}{artics}", xm[ei].slur) } else { String::new() };
+                            let tup = if k == 0 { format!("{tnot}{}{orn}{artics}{}", xm[ei].slur, xml_holds(e)) } else { String::new() };
                             // tablature: string and fret of this note
                             let mut tin = tabs.get(&(mi, e.start)).and_then(|v| v.get(k).copied().flatten()).map_or(String::new(), |f| format!("<string>{}</string><fret>{}</fret>", f.string, f.fret));
                             if k == 0 {
@@ -1133,6 +1156,8 @@ fn xml_note_pitch(el: &roxmltree::Node) -> Option<Pitch> {
 }
 
 pub(crate) struct Raw {
+    pub fermata: Option<Fermata>,
+    pub breath: Option<Breath>,
     pub start: u32,
     pub ticks: u32,
     pub pitches: Vec<Pitch>,
@@ -1171,7 +1196,7 @@ pub(crate) fn build_measures(voices: &[Vec<Vec<Raw>>], max_measures: usize, lens
                     let tuplet = r.tup.filter(|&(a, n, _)| tuplet_notated(r.ticks, a, n).map_or(false, valid_duration) && r.start + r.ticks <= mlen);
                     if let Some((a, n, gs)) = tuplet {
                         let content = if r.rest { Content::Rest } else { Content::note(r.pitches.clone(), r.tie) };
-                        events.push(Event { start: r.start, ticks: r.ticks, content, tuplet: Some(Tuplet { actual: a, normal: n, start: gs }), extras: r.extras.clone(), dynamic: r.dynamic, articulations: r.articulations.clone(), lyrics: r.lyrics.clone(), text: r.text.clone(), strings: r.strings.clone(), tech: r.tech });
+                        events.push(Event { start: r.start, ticks: r.ticks, content, tuplet: Some(Tuplet { actual: a, normal: n, start: gs }), fermata: r.fermata, breath: r.breath, extras: r.extras.clone(), dynamic: r.dynamic, articulations: r.articulations.clone(), lyrics: r.lyrics.clone(), text: r.text.clone(), strings: r.strings.clone(), tech: r.tech });
                         pos = r.start + r.ticks;
                         continue;
                     }
@@ -1191,6 +1216,8 @@ pub(crate) fn build_measures(voices: &[Vec<Vec<Raw>>], max_measures: usize, lens
                     ev.text = r.text.clone();
                     ev.strings = r.strings.clone();
                     ev.tech = r.tech;
+                    ev.fermata = r.fermata;
+                    ev.breath = r.breath;
                     events.push(ev);
                     pos = r.start + t;
                 }
@@ -1762,7 +1789,7 @@ pub fn import_musicxml(text: &str) -> Result<ImportReport, String> {
                         };
                         let (lyrics, lyric_exts) = xml_lyrics(&el);
                         let raw_idx = ms[mi].len();
-                        ms[mi].push(Raw { start: start.max(0) as u32, ticks: dur.max(0) as u32, pitches: pitch.into_iter().collect(), rest: rest || pitch.is_none(), tie, tup, extras: Vec::new(), dynamic: pending_dyn.remove(&staff), articulations, lyrics, text: pending_text.remove(&staff), strings: Vec::new(), tech: xml_tech_of(&el) });
+                        ms[mi].push(Raw { start: start.max(0) as u32, ticks: dur.max(0) as u32, pitches: pitch.into_iter().collect(), rest: rest || pitch.is_none(), tie, tup, extras: Vec::new(), dynamic: pending_dyn.remove(&staff), articulations, lyrics, text: pending_text.remove(&staff), strings: Vec::new(), tech: xml_tech_of(&el), fermata: el.descendants().find(|c| c.has_tag_name("fermata")).and_then(|f| Fermata::from_xml(f.text().unwrap_or("").trim())), breath: el.descendants().find_map(|c| if c.has_tag_name("breath-mark") { Some(Breath::Comma) } else if c.has_tag_name("caesura") { Some(Breath::Caesura) } else { None }) });
                         for (verse, kind) in lyric_exts {
                             let key = (staff, vi, verse);
                             if kind == "start" {

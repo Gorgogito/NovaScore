@@ -23,11 +23,11 @@ pub struct VoiceSpan {
 }
 
 impl Score {
-    fn event(&self, r: EventRef) -> Option<&Event> {
+    pub(crate) fn event(&self, r: EventRef) -> Option<&Event> {
         self.parts.get(r.part)?.measures.get(r.measure)?.voice(r.voice)?.iter().find(|e| e.start == r.start)
     }
 
-    fn event_mut(&mut self, r: EventRef) -> Option<&mut Event> {
+    pub(crate) fn event_mut(&mut self, r: EventRef) -> Option<&mut Event> {
         self.parts.get_mut(r.part)?.measures.get_mut(r.measure)?.voice_mut(r.voice)?.iter_mut().find(|e| e.start == r.start)
     }
 

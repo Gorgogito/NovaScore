@@ -411,6 +411,13 @@ El punto 4 va por bloques: **4a** duración y barra por compás (hecho), 4b camb
 
 Con esto están hechos todos los bloques de la fase 1. **Falta comprobar su criterio de cierre**: copiar a mano una partitura impresa de 2–3 páginas sin salir a MuseScore.
 
+### Paridad con MuseScore, fase 2 (a): calderones, respiraciones y cesuras (2026-12-04)
+- Modelo: `Event.fermata` (normal, corto, largo) y `Event.breath` (coma, cesura), en `nova-core/src/holds.rs`. Comando `toggle_hold`; menú Añadir ▸ «Calderones y respiraciones» y paleta del mismo nombre. Funcionan sobre notas y silencios, también con varias seleccionadas.
+- Sonido: el calderón ralentiza todo el conjunto mientras dura la nota (×1,5, ×2, ×3; `Score::tempo_map`, así que el MIDI exportado lleva esos cambios de tempo). La respiración acorta la nota (hasta una semicorchea; la cesura, hasta una corchea) sin añadir tiempo. Los factores son elección propia, no los de MuseScore.
+- Formatos: MusicXML y `.mscz` en ambos sentidos. Un calderón de MuseScore con ajustes propios se conserva literal; uno sobre la barra de compás (sin nota detrás) se conserva pero no se muestra.
+- Verificado: pruebas del núcleo y `tests/ui/holds.test.js`; PDF de `samples/calderones.musicxml`; MuseScore 4.6 lee el `.mscz` con los 5 calderones, la respiración y la cesura. No se ha escuchado a oído.
+- Límites: no se dibujan en la vista de solo tablatura; el calderón alto puede chocar con cifrados o textos.
+
 ### Requisitos de hardware orientativos
 Basic Pitch: CPU, ~1–2 GB RAM. Demucs/MT3/piano de alta precisión: GPU NVIDIA con ≥6–8 GB VRAM recomendable. Audiveris: Java 17+, ~2 GB RAM.
 

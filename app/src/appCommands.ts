@@ -4,7 +4,7 @@ import { MIDI_MAX, type MidiInput } from "./state/midiTypes";
 import { api } from "./api";
 import { Command, createRegistry } from "./commands";
 import { BASE, DUR_LABEL, KEY_NAMES, LETTER_STEP, TIME_SIGS } from "./constants";
-import { clefAt, ArticKind, BarlineKind, DYNAMICS, Jump, JUMP_TEXT, keyAt, SpannerKind, tempoMarkAt, timeAt } from "./types";
+import { clefAt, ArticKind, BarlineKind, BreathKind, FermataKind, HoldKind, DYNAMICS, Jump, JUMP_TEXT, keyAt, SpannerKind, tempoMarkAt, timeAt } from "./types";
 import type { Assistant } from "./state/assistant";
 import type { Editor } from "./state/editor";
 import type { Files } from "./state/files";
@@ -62,6 +62,14 @@ const ARTICULATIONS: [ArticKind, button: string, label: string, title: string, k
   ["accent", ">", "Acento", "Acento"], ["marcato", "^", "Marcato", "Marcato (Mayús+M)", "Shift+M"], ["portato", "–•", "Portato", "Portato (tenuto con staccato)"],
   ["mordent", "mord", "Mordente", "Mordente: nota, la de abajo, nota"], ["shorttrill", "prall", "Mordente superior", "Mordente superior (pralltriller): nota, la de arriba, nota"],
   ["turn", "grup", "Grupeto", "Grupeto: arriba, nota, abajo, nota"], ["invertedturn", "grup↺", "Grupeto invertido", "Grupeto invertido: abajo, nota, arriba, nota"],
+];
+// [name of the command, kind sent to the core, value stored in the event, button, label, title]
+const HOLDS: [HoldKind, FermataKind | BreathKind, button: string, label: string, title: string][] = [
+  ["normal", "normal", "𝄐", "Calderón", "Calderón: la nota o el silencio dura el doble al reproducir"],
+  ["angled", "short", "𝄐c", "Calderón corto", "Calderón corto (angular): dura una vez y media"],
+  ["square", "long", "𝄐l", "Calderón largo", "Calderón largo (cuadrado): dura el triple"],
+  ["comma", "comma", "’", "Respiración", "Respiración después de la nota: la acorta un poco"],
+  ["caesura", "caesura", "//", "Cesura", "Cesura después de la nota: un corte más largo"],
 ];
 const LINES: [SpannerKind, button: string, label: string, title: string][] = [
   ["ottava8va", "8va", "Octava alta (8va)", "8va: suena una octava más alta que lo escrito"], ["ottava8vb", "8vb", "Octava baja (8vb)", "8vb: suena una octava más baja que lo escrito"],
@@ -184,6 +192,7 @@ export function createAppCommands({ ed, files, assistant, fret, text, playback, 
     { id: "mark.remove", label: "Quitar expresión", title: "Quitar ligaduras de expresión y reguladores de la selección", run: ed.removeSpanners },
     ...[...DYNAMICS].map((d): Command => ({ id: `mark.dynamic.${d}`, label: d, title: `Dinámica ${d} en la nota seleccionada`, checked: () => ed.cursorEvent()?.dynamic === d, run: () => ed.setDynamic(d) })),
     ...ARTICULATIONS.map(([kind, button, label, title, key]): Command => ({ id: `mark.artic.${kind}`, label, button, title, keys: key ? [key] : undefined, run: () => ed.toggleArtic(kind) })),
+    ...HOLDS.map(([kind, stored, button, label, title]): Command => ({ id: `mark.hold.${kind}`, label, button, title, checked: () => ed.cursorEvent()?.fermata === stored || ed.cursorEvent()?.breath === stored, run: () => ed.toggleHold(kind) })),
     ...LINES.map(([kind, button, label, title]): Command => ({ id: `mark.line.${kind}`, label, button, title, run: () => ed.addSpanner(kind) })),
     { id: "mark.repeatStart", label: "Repetición al inicio", button: "|:", title: "Signo de repetición al inicio del compás seleccionado", run: () => ed.toggleRepeat(true) },
     { id: "mark.repeatEnd", label: "Repetición al final", button: ":|", title: "Signo de repetición al final del compás seleccionado", run: () => ed.toggleRepeat(false) },

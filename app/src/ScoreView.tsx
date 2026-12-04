@@ -1,6 +1,6 @@
 import { createEffect, createMemo, createSignal, For, on, onCleanup, onMount, Show, Match, Switch, untrack } from "solid-js";
 import { DRUM_X } from "./drum";
-import { ACC_GLYPH, ARTIC_GLYPH, CLEFS, dynamicText, ORNAMENT_GLYPH } from "./glyphs";
+import { ACC_GLYPH, ARTIC_GLYPH, CLEFS, dynamicText, ORNAMENT_GLYPH, BREATH_GLYPH, FERMATA_GLYPH } from "./glyphs";
 import { JOINED_GAP, baseOf, bottomLineIndex, cancelledSigns, LayoutResult, LBeam, LEvent, LLane, LMeasure, LSystem, LYRIC_CHAR_W, LYRIC_LINE, SP, TAB_LYRIC_DY, TAB_SP, tabHeight, staffIdx, STAFF_H } from "./layout";
 import { tabPositions } from "./tab";
 import { instruments, ClefKind, clefAt, chordName, ChordMark, Cursor, EventData, JUMP_TEXT, keyAt, lyricCovers, measureLen, measureNumber, notatedTicks, partKeyAt, Pitch, PPQ, pitchMidi, Score, Spanner, SpPos, voiceEvents } from "./types";
@@ -260,6 +260,27 @@ export function ScoreView(props: Props) {
     />
   );
 
+  /** Fermata over (or under, in the lower voices) a note or rest, and the breath mark after it.
+   *  `high` and `low` are the highest and lowest points already taken by the event. */
+  const holdMarks = (lane: LLane, le: LEvent, x: number, top: number, high: number, low: number, color: string) => {
+    const { fermata, breath } = le.ev;
+    const below = lane.voice % 2 === 1;
+    return (
+      <>
+        <Show when={fermata}>
+          <text class="fermata" x={x} y={below ? Math.max(low, top + STAFF_H) + 14 : Math.min(high, top) - 7} text-anchor="middle" font-family="Bravura" font-size={FONT} fill={color}>
+            {g(FERMATA_GLYPH[fermata!][below ? 1 : 0])}
+          </text>
+        </Show>
+        <Show when={breath}>
+          <text class="breath" x={le.slotX + le.slotW - (breath === "caesura" ? 8 : 4)} y={breath === "caesura" ? top + SP : top - 5} text-anchor="middle" font-family="Bravura" font-size={FONT} fill={color}>
+            {g(BREATH_GLYPH[breath!])}
+          </text>
+        </Show>
+      </>
+    );
+  };
+
   const renderEvent = (lane: LLane, le: LEvent, k: number, top: number, m: LMeasure, sys: LSystem, geo: BeamGeo) => {
     const partIdx = lane.part;
     const ev = le.ev;
@@ -306,6 +327,7 @@ export function ScoreView(props: Props) {
           <For each={fullMeasure ? [] : [...Array(dots).keys()]}>
             {(i) => <text x={cx + 14 + i * 5} y={top + 1.5 * SP + voiceShift} font-family="Bravura" font-size={FONT} fill={color()}>{g(0xe1e7)}</text>}
           </For>
+          {holdMarks(lane, le, cx + 6, top, y - SP, y + SP, color())}
         </g>
       );
     }
@@ -463,6 +485,16 @@ export function ScoreView(props: Props) {
             );
           }}
         </For>
+        {(() => {
+          // above the stem, the articulations and the ornaments that are already there
+          const marks = ev.articulations ?? [];
+          const signs = marks.filter((a) => !ORNAMENT_GLYPH[a]).length;
+          const stemTop = hasStem && up ? Math.min(tipY, topY) : topY;
+          const stemBottom = hasStem && !up ? Math.max(tipY, botY) : botY;
+          const high = marks.some((a) => ORNAMENT_GLYPH[a]) ? Math.min(topY, bottomY - STAFF_H) - 20 : !up && signs ? topY - 9 - signs * 7 : stemTop;
+          const low = up && signs ? botY + 9 + signs * 7 : stemBottom;
+          return holdMarks(lane, le, le.x + headW / 2, top, high, low, color());
+        })()}
         <For each={lyricCovers(props.score, partIdx, lane.voice).covered.get(`${m.index}:${ev.start}`) ?? []}>
           {([verse, last]) => (
             <line x1={le.slotX} x2={last ? le.x + headW + 2 : le.slotX + le.slotW} y1={bottomY + 47.5 + verse * LYRIC_LINE} y2={bottomY + 47.5 + verse * LYRIC_LINE} stroke="var(--ink)" stroke-width={0.8} />

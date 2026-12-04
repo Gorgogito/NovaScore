@@ -64,9 +64,25 @@ impl Score {
                     map.push((tick, bpm));
                 }
             };
-            push(pos, self.tempo_at(m, 0));
-            for c in self.tempo_changes.iter().filter(|c| c.measure == m && c.tick > 0) {
-                push(pos + c.tick, c.bpm);
+            // fermatas slow everything down while they last, whichever part carries them
+            let holds: Vec<(u32, u32, f64)> = self
+                .parts
+                .iter()
+                .filter_map(|p| p.measures.get(m))
+                .flat_map(|me| me.events.iter().chain(me.voices.iter().flatten()))
+                .filter_map(|e| e.fermata.map(|f| (e.start, e.start + e.ticks, f.stretch())))
+                .collect();
+            let len = self.measure_len(m);
+            let mut ticks: Vec<u32> = std::iter::once(0)
+                .chain(self.tempo_changes.iter().filter(|c| c.measure == m).map(|c| c.tick))
+                .chain(holds.iter().flat_map(|&(from, to, _)| [from, to]))
+                .filter(|&t| t < len)
+                .collect();
+            ticks.sort_unstable();
+            ticks.dedup();
+            for t in ticks {
+                let stretch = holds.iter().filter(|h| h.0 <= t && t < h.1).map(|h| h.2).fold(1.0, f64::max);
+                push(pos + t, ((self.tempo_at(m, t) as f64 / stretch).round() as u32).max(1));
             }
             pos += self.measure_len(m);
         }

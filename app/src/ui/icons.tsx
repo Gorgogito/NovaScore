@@ -1,6 +1,6 @@
 /** What each command shows on a button of the toolbars and palettes: music symbols as MuseScore does. */
 import { For, JSX } from "solid-js";
-import { ARTIC_GLYPH, dynamicText, FLAT_POS, ORNAMENT_GLYPH, SHARP_POS } from "../glyphs";
+import { ARTIC_GLYPH, dynamicText, FLAT_POS, ORNAMENT_GLYPH, BREATH_GLYPH, FERMATA_GLYPH, SHARP_POS } from "../glyphs";
 
 const g = (code: number) => String.fromCodePoint(code);
 const Svg = (props: { w?: number; h?: number; children: JSX.Element }) => (
@@ -118,6 +118,10 @@ export function commandIcon(id: string): JSX.Element | null {
   if (group === "mark" && kind === "artic") {
     const code = ARTIC_GLYPH[value]?.[0] ?? ORNAMENT_GLYPH[value];
     return code ? <Svg><Glyph code={code} y={ORNAMENT_GLYPH[value] ? 18 : 16} size={ORNAMENT_GLYPH[value] ? 22 : 30} /></Svg> : null;
+  }
+  if (group === "mark" && kind === "hold") {
+    const code = value === "comma" || value === "caesura" ? BREATH_GLYPH[value] : FERMATA_GLYPH[value === "angled" ? "short" : value === "square" ? "long" : "normal"][0];
+    return <Svg><Glyph code={code} y={value === "caesura" ? 22 : value === "comma" ? 20 : 18} size={26} /></Svg>;
   }
   if (group === "key" && kind === "set") return keyIcon(Number(value))();
   if (group === "time" && kind === "set") {

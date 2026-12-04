@@ -52,7 +52,7 @@ Leyenda: ✅ está · 🟡 parcial · ❌ falta
 | Ligaduras de prolongación y expresión | ✅ | Sin *laissez vibrer*, sin ajustar su forma |
 | Dinámicas y reguladores | ✅ | Lista fija de 12 |
 | Articulaciones y ornamentos | 🟡 | 6 + 4 y trino; sin alteraciones en el adorno |
-| Calderones, respiraciones, cesuras | ❌ | |
+| Calderones, respiraciones, cesuras | ✅ | Calderón normal, corto y largo (se oyen), coma y cesura; MusicXML y `.mscz`. No: calderón sobre la barra de compás, ajuste de la duración |
 | Notas de adorno (apoyaturas, mordentes escritos) | ❌ | |
 | Trémolos, arpegios, glissandos | ❌ | Solo el deslizamiento de guitarra |
 | Cabezas de nota y notas pequeñas | ❌ | Solo la cruz de percusión |

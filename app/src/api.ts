@@ -16,7 +16,7 @@ export interface Pasted {
   first: EventRef;
   last: EventRef;
 }
-import type { ClefKind, BarlineKind, Jump, Marker, Pitch, Score, Spanner, SpannerKind, SpPos, Tech, Transpose } from "./types";
+import type { HoldKind, ClefKind, BarlineKind, Jump, Marker, Pitch, Score, Spanner, SpannerKind, SpPos, Tech, Transpose } from "./types";
 
 export interface Entered {
   score: Score;
@@ -123,6 +123,7 @@ export const api = {
   deleteEvents: (events: EventRef[]) => invoke<Score>("delete_events", { events }),
   transposeEvents: (events: EventRef[], semitones: number) => invoke<Score>("transpose_events", { events, semitones }),
   toggleArticulationEvents: (events: EventRef[], kind: string) => invoke<Score>("toggle_articulation_events", { events, kind }),
+  toggleHold: (events: EventRef[], kind: HoldKind) => invoke<Score>("toggle_hold", { events, kind }),
   setDynamicEvents: (events: EventRef[], dynamic: string) => invoke<Score>("set_dynamic_events", { events, dynamic }),
   toggleSpanners: (spanners: { part: number; spanner: Spanner }[]) => invoke<Score>("toggle_spanners", { spanners }),
   removeSpannersSpans: (spans: { part: number; voice: number; from: SpPos; to: SpPos }[]) => invoke<Score>("remove_spanners_spans", { spans }),
