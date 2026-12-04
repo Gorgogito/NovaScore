@@ -35,7 +35,9 @@ export function createPlayback(ed: Editor) {
     }
   };
 
-  return { playing, isPlaying, init, toggle };
+    const key = (midi: number, velocity: number, program: number, percussion: boolean) => player.key(midi, velocity, program, percussion);
+
+  return { playing, isPlaying, init, toggle, key };
 }
 
 export type Playback = ReturnType<typeof createPlayback>;

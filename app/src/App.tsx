@@ -17,6 +17,7 @@ import { MenuBar } from "./ui/MenuBar";
 import { HelpDialog } from "./ui/HelpDialog";
 import { MeasureDialog } from "./ui/MeasureDialog";
 import { ScoreDialog } from "./ui/ScoreDialog";
+import { createMidi } from "./state/midi";
 import { LeftPanel } from "./ui/LeftPanel";
 import { TextEditors } from "./ui/TextEditors";
 import { Toolbars } from "./ui/Toolbars";
@@ -34,7 +35,10 @@ export default function App() {
   const [help, setHelp] = createSignal<Help | null>(null);
   const [measureDialog, setMeasureDialog] = createSignal(false);
   const [scoreDialog, setScoreDialog] = createSignal(false);
-  const ctx: AppContext = { ed, files, assistant, fret, text, playback, zoom, setZoom, panel, setPanel, help, setHelp, measureDialog, setMeasureDialog, scoreDialog, setScoreDialog };
+  /** Something else has the focus: what is played must not end up in the score. */
+  const busy = () => !!(measureDialog() || scoreDialog() || help() || !ed.score() || files.modalOpen() || assistant.issues() || ["INPUT", "SELECT"].includes(document.activeElement?.tagName ?? ""));
+  const midi = createMidi(ed, playback, busy);
+  const ctx: AppContext = { midi, ed, files, assistant, fret, text, playback, zoom, setZoom, panel, setPanel, help, setHelp, measureDialog, setMeasureDialog, scoreDialog, setScoreDialog };
   const registry = createAppCommands(ctx);
   const menus = buildMenus(registry);
   const { Cell } = createCommandControls(registry);
@@ -74,6 +78,7 @@ export default function App() {
     window.addEventListener("keydown", onKey);
     await files.watchClose();
     await files.startup();
+    await midi.start();
   });
   onCleanup(() => window.removeEventListener("keydown", onKey));
 

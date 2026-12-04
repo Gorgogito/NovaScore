@@ -46,6 +46,7 @@ export function buildMenus(registry: Registry): Menu[] {
         { label: "Transponer", items: ["edit.scope.all", "edit.scope.from", S, ...group("edit.transpose.")] },
         "edit.semitoneUp", "edit.semitoneDown", "edit.octaveUp", "edit.octaveDown", "note.enharmonic", "note.chordUp", "note.chordDown", S,
         { label: "Voz", items: group("note.voice.") }, S,
+        { label: "Entrada MIDI", items: group("midi.") }, S,
         "mark.remove",
       ],
     },

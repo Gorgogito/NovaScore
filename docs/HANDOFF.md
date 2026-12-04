@@ -402,6 +402,15 @@ El punto 4 va por bloques: **4a** duración y barra por compás (hecho), 4b camb
 - Comprobado: 224 pruebas del núcleo, 19 del frontend, 19 de la interfaz (14 comprobaciones en `drag.test.js`) y captura de la guía.
 - Límites: no cambia el ritmo ni mueve en horizontal; no tiene en cuenta alteraciones anteriores del compás; ni percusión ni tablatura; una sola nota aunque haya varias seleccionadas; no suena al arrastrar; ratón simulado, sin probar a mano.
 
+### Paridad con MuseScore, fase 1 (h): entrada con teclado MIDI (2026-12-04)
+
+- Con la entrada de notas activa (N), lo que se toca se escribe con la figura elegida. Las teclas pulsadas a la vez forman un acorde, que se escribe **al soltar la primera** (un paso de deshacer; `enter_chord`). La tecla es la nota **escrita**, como las letras; la grafía sigue la armadura (`src/spell.ts`). Suena al pulsar.
+- Lectura en Rust con `midir` 0.11 (MIT): `src-tauri/src/midi_in.rs`. Herramientas ▸ «Entrada MIDI» elige el dispositivo (se recuerda en `midi.json`; por defecto, el primero) o lo desactiva. Con un diálogo o un cuadro de texto abierto no escribe.
+- Comprobado: 224 pruebas del núcleo, 20 del frontend, 20 de `src-tauri` (1 omitida), 20 de la interfaz (11 comprobaciones en `midi.test.js`, que inyecta bytes con `midi_simulate`, solo activo en las pruebas).
+- **Sin probar con un dispositivo real** (el equipo de desarrollo no tiene ninguno): detección, apertura del puerto, reconexión, sonido al pulsar y comodidad. Límites: no detecta el enchufe en caliente («Buscar dispositivos»); tocar ligado puede juntar notas en un acorde; sin pedal, velocidad ni entrada en tiempo real.
+
+Con esto están hechos todos los bloques de la fase 1. **Falta comprobar su criterio de cierre**: copiar a mano una partitura impresa de 2–3 páginas sin salir a MuseScore.
+
 ### Requisitos de hardware orientativos
 Basic Pitch: CPU, ~1–2 GB RAM. Demucs/MT3/piano de alta precisión: GPU NVIDIA con ≥6–8 GB VRAM recomendable. Audiveris: Java 17+, ~2 GB RAM.
 

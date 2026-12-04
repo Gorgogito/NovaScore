@@ -1,5 +1,6 @@
 /** Every command of NovaScore. To add one: define it here and name its id in `menus.ts` (menu, toolbar). */
 import { RECENT_MAX, recentLabel } from "./fileTypes";
+import { MIDI_MAX, type MidiInput } from "./state/midiTypes";
 import { api } from "./api";
 import { Command, createRegistry } from "./commands";
 import { BASE, DUR_LABEL, KEY_NAMES, LETTER_STEP, TIME_SIGS } from "./constants";
@@ -23,6 +24,7 @@ export interface AppContext {
   /** «Propiedades del compás» open. */
   measureDialog: () => boolean;
   setMeasureDialog: (open: boolean) => void;
+  midi: MidiInput;
   scoreDialog: () => boolean;
   setScoreDialog: (open: boolean) => void;
   ed: Editor;
@@ -69,7 +71,7 @@ const LINES: [SpannerKind, button: string, label: string, title: string][] = [
 const BARLINES: [BarlineKind, string][] = [["double", "Barra doble"], ["final", "Barra final"], ["dashed", "Barra discontinua"], ["dotted", "Barra punteada"]];
 const BENDS = ["", "medio tono", "un tono", "tono y medio", "dos tonos"];
 
-export function createAppCommands({ ed, files, assistant, fret, text, playback, zoom, setZoom, panel, setPanel, setHelp, setMeasureDialog, setScoreDialog }: AppContext) {
+export function createAppCommands({ ed, files, assistant, fret, text, playback, zoom, setZoom, panel, setPanel, setHelp, setMeasureDialog, setScoreDialog, midi }: AppContext) {
   const hasScore = () => !!ed.score();
   const guarded = (action: () => unknown) => () => files.guard(action);
   const curBend = () => {
@@ -219,6 +221,16 @@ export function createAppCommands({ ed, files, assistant, fret, text, playback, 
     return [...here].reverse().find((c) => c.tick <= start) ?? here[0];
   };
   const scoreCommands: Command[] = [
+    ...Array.from({ length: MIDI_MAX }, (_, i): Command => ({
+      id: `midi.device.${i}`,
+      label: () => midi.devices()[i] ?? "",
+      visible: () => i < midi.devices().length,
+      checked: () => midi.current() === midi.devices()[i],
+      run: () => midi.select(midi.devices()[i]),
+    })),
+    { id: "midi.none", label: "No hay dispositivos MIDI", visible: () => midi.devices().length === 0, enabled: () => false, run: () => {} },
+    { id: "midi.off", label: "Desactivada", visible: () => midi.devices().length > 0, checked: () => midi.current() === null, run: () => midi.select(null) },
+    { id: "midi.refresh", label: "Buscar dispositivos", run: () => midi.refresh(true) },
     { id: "file.properties", label: "Propiedades de la partitura…", title: "Título y compositor (o doble clic sobre ellos)", run: () => setScoreDialog(true) },
     { id: "measure.properties", label: "Propiedades del compás…", title: "Duración del compás seleccionado: anacrusa o compás irregular", run: () => setMeasureDialog(true) },
     ...BARLINES.map(([kind, name]): Command => {

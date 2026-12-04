@@ -3,6 +3,12 @@ import { invoke } from "@tauri-apps/api/core";
 import type { EventRef } from "./selection";
 
 /** The score after a paste, with the first and last events written. */
+export interface MidiStatus {
+  devices: string[];
+  current: string | null;
+  error: string | null;
+}
+
 export type PitchEdit = { alter: number } | "enharmonic" | { move: number } | { set: Pitch };
 
 export interface Pasted {
@@ -74,6 +80,10 @@ export const api = {
 
   enterNote: (part: number, voice: number, measure: number, start: number, ticks: number, p: Pitch) =>
     invoke<Entered>("enter_note", { part, voice, measure, start, ticks, step: p.step, alter: p.alter, octave: p.octave }),
+  enterChord: (part: number, voice: number, measure: number, start: number, ticks: number, pitches: Pitch[]) =>
+    invoke<Entered>("enter_chord", { part, voice, measure, start, ticks, pitches }),
+  midiRefresh: () => invoke<MidiStatus>("midi_refresh"),
+  midiSelect: (device: string | null) => invoke<MidiStatus>("midi_select", { device }),
   addPitch: (part: number, voice: number, measure: number, start: number, p: Pitch) =>
     invoke<Score>("add_pitch", { part, voice, measure, start, step: p.step, alter: p.alter, octave: p.octave }),
   toggleTie: (part: number, voice: number, measure: number, start: number) => invoke<Score>("toggle_tie", { part, voice, measure, start }),

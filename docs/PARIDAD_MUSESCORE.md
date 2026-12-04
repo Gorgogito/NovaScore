@@ -33,7 +33,7 @@ Leyenda: ✅ está · 🟡 parcial · ❌ falta
 | Alteraciones | 🟡 | De 𝄫 a 𝄪 y cambio enarmónico; sin alteraciones de cortesía |
 | Quitar una nota de un acorde | ✅ | Clic en la cabeza o Alt+↑↓, y Supr |
 | Modos de entrada (inserción, por duración, repitch, tiempo real) | ❌ | |
-| Entrada con teclado MIDI | ❌ | |
+| Entrada con teclado MIDI | 🟡 | Paso a paso con acordes; sin probar con un dispositivo real; sin entrada en tiempo real |
 | Arrastrar notas y elementos con el ratón | 🟡 | Notas en vertical; otros elementos no |
 | Editar título, compositor y datos del proyecto | 🟡 | Título y compositor; sin subtítulo, letrista ni derechos |
 | Buscar / ir a compás, línea de tiempo, navegador | ❌ | |

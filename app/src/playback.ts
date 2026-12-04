@@ -137,6 +137,20 @@ export class Player {
     this.raf = requestAnimationFrame(loop);
   }
 
+  /** Sound one key of a MIDI keyboard (velocity 0 releases it). Silent until the SoundFont is loaded. */
+  key(midi: number, velocity: number, program: number, percussion: boolean) {
+    const synth = this.synth;
+    if (!synth) return;
+    const channel = percussion ? 9 : 15;
+    if (!velocity) {
+      synth.noteOff(channel, midi);
+      return;
+    }
+    void this.ctx?.resume();
+    if (!percussion) synth.programChange(channel, program);
+    synth.noteOn(channel, midi, velocity);
+  }
+
   stop() {
     cancelAnimationFrame(this.raf);
     clearInterval(this.timer);

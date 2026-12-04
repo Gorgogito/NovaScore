@@ -3,6 +3,7 @@ import { batch, createMemo, createSignal } from "solid-js";
 import { api, type Pasted, type PitchEdit } from "../api";
 import { BASE, dotsFit, dottedTicks, KEY_NAMES, LETTER_STEP, pitchFromMidi } from "../constants";
 import { drumFromPos, DRUM_KEYS } from "../drum";
+import { spellMidi } from "../spell";
 import { INSTRUMENTS, stavesOf } from "../instruments";
 import { baseOf, bottomLineIndex, diatonic, keyAlter, layoutScore } from "../layout";
 import { existingRefs, eventsOf, findEvent, firstOfParts, lanesOf, mainLanes, makeSelection, Mark, rangeRefs, refKey, Selection, sortRefs, toRef, type EventRef } from "../selection";
@@ -299,6 +300,32 @@ export function createEditor() {
     }
   };
   const enter = (written: Pitch) => enterSounding(toSounding(cursor().part, written));
+
+  /** Notes played on a MIDI keyboard. As with the letters, what is played is the note to be written. */
+  const enterMidi = async (notes: number[]) => {
+    const s = score();
+    if (!s || !notes.length) return;
+    if (!inputMode()) {
+      setStatus("Pulsa N para escribir con el teclado MIDI.");
+      return;
+    }
+    const c = cursor();
+    const part = s.parts[c.part];
+    const pitches = notes.map((n) => (part.percussion ? pitchFromMidi(n) : toSounding(c.part, spellMidi(n, keyFifths(c.part, c.m)))));
+    try {
+      const r = await api.enterChord(c.part, c.voice, c.m, c.start, ticks(), pitches);
+      batch(() => {
+        setScore(r.score);
+        setDirty(true);
+        setLastEntered(c);
+        setCursor({ ...c, m: r.measure, start: r.start });
+      });
+      setLastMidi(pitchMidi(pitches[pitches.length - 1]));
+      setPendingAlter(null);
+    } catch (e) {
+      setStatus(String(e));
+    }
+  };
 
   /** A note letter typed in input mode (a drum on percussion staves). */
   const enterLetter = async (letter: string) => {
@@ -776,7 +803,7 @@ export function createEditor() {
     score, cursor, setCursor, dur, setDur, dots, chooseDuration, chooseDots, pendingAlter, setPendingAlter, inputMode, setInputMode,
     setLastMidi, status, setStatus, dirty, setDirty, newInstrument, setNewInstrument, transposeScope, setTransposeScope,
     shown, layout, ticks, selection, mark, clearSelection, selectMeasure, selectAll, extendStaff, extendToEnd, selectMark, apply, run, goToStart, cursorEvent, positions, move, moveWithSelection,
-    enterSounding, enterLetter, dragPitch, enterRest, toggleInputMode, toggleInputModeByKey, toggleAlter, enharmonic, chosenPitch, chosenIndex, stepInChord, targetNote, addToChord, toggleTie,
+    enterSounding, enterLetter, enterMidi, dragPitch, enterRest, toggleInputMode, toggleInputModeByKey, toggleAlter, enharmonic, chosenPitch, chosenIndex, stepInChord, targetNote, addToChord, toggleTie,
     deleteAtCursor, deleteBackwards, addSpanner, setDynamic, toggleArtic, addVolta, toggleRepeat, toggleMarker, setJump, removeSpanners,
     copy, cut, paste, repeatSelection, insertMeasure, deleteMeasures, setVoice, makeTuplet, clearTuplet, transpose, transposeRange, onPick, cycleString, selectPart, addInstrument,
   };
