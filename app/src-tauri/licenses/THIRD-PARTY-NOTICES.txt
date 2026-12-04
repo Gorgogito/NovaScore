@@ -33,8 +33,11 @@ siguientes, que mantienen sus propias licencias.
 7. SpessaSynth (spessasynth_core, spessasynth_lib) - sintetizador SoundFont
    Licencia Apache-2.0.
 
-8. Tauri y sus complementos (MIT o Apache-2.0), SolidJS (MIT) y otras bibliotecas de Rust y npm
+8. midir - lectura del teclado MIDI
+   Licencia MIT, (c) 2015 Patrick Reisert and the RtMidi contributors (ver licenses\midir-LICENSE.txt).
+
+9. Tauri y sus complementos (MIT o Apache-2.0), SolidJS (MIT) y otras bibliotecas de Rust y npm
    de las que depende el programa, bajo licencias permisivas (MIT, Apache-2.0 y similares).
 
-Las licencias de los puntos 2, 3, 4, 6 y 8 se indican segun la documentacion de cada proyecto
+Las licencias de los puntos 2, 3, 4, 6 y 9 se indican segun la documentacion de cada proyecto
 (docs\MODELOS.md y docs\HANDOFF.md del repositorio); sus textos no se copian aqui.
