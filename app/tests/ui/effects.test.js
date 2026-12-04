@@ -1,0 +1,42 @@
+// Arpeggios, tremolos and glissandos: put, draw, hear and remove.
+import { uiTest } from "./driver.js";
+
+uiTest("arpegios, trémolos y glissandos", async (app, check) => {
+  const { ev, score, invoke, key } = app;
+  const events = async () => (await score()).parts[0].measures[0].events;
+  const count = (selector) => ev(`document.querySelectorAll("svg.score ${selector}").length`);
+  const sounds = async () => (await invoke("get_sounds")).sounds.length;
+  const status = () => ev(`document.querySelector(".status .grow").textContent`);
+  await app.start();
+  await app.openPalettes(["Arpegios, trémolos y glissandos"]);
+  await key("n"); await key("5"); await key("c"); await key("e", { shiftKey: true }); await key("g", { shiftKey: true });
+  await key("d"); await key("f"); await key("a"); await key("Escape"); await key("Home");
+  const plain = await sounds();
+  await app.palette("fx.arpeggio");
+  check("arpegio en el acorde", (await events())[0].arpeggio === "normal" && (await count(".arpeggio")) === 1, (await events())[0]);
+  await app.palette("fx.arpeggiodown");
+  check("otro tipo lo sustituye", (await events())[0].arpeggio === "down" && (await count(".arpeggio path")) === 2);
+  await app.palette("fx.arpeggiodown");
+  check("repetirlo lo quita", !(await events())[0].arpeggio && (await count(".arpeggio")) === 0);
+  await key("ArrowRight");
+  await app.palette("fx.arpeggio");
+  check("una nota sola no admite arpegio y se explica", (await status()).includes("necesita un acorde"), await status());
+  await app.palette("fx.tremolo2");
+  check("trémolo de dos barras", (await events())[1].tremolo?.single === 2 && (await count("line.tremolo")) === 2);
+  check("suena repetido", (await sounds()) === plain + 3, `${plain} -> ${await sounds()}`);
+  await app.palette("fx.tremolo2");
+  await app.palette("fx.pair3");
+  check("trémolo entre dos notas", (await events())[1].tremolo?.pair === 3 && (await count("line.tremolo-beam")) === 3, (await events())[1]);
+  check("alterna las dos", (await sounds()) === plain - 2 + 16, await sounds());
+  await app.palette("fx.pair3");
+  check("y se quita", (await count("line.tremolo-beam")) === 0 && (await sounds()) === plain);
+  await app.palette("fx.gliss");
+  check("glissando hasta la nota siguiente", (await events())[1].gliss === "straight" && (await count("path.gliss")) === 1);
+  check("suena de paso", (await sounds()) > plain, await sounds());
+  await app.palette("fx.glisswavy");
+  check("ondulado", (await events())[1].gliss === "wavy" && (await count("path.gliss")) === 1);
+  await key("z", { ctrlKey: true });
+  check("deshacer en un paso", (await events())[1].gliss === "straight");
+  await key("Delete");
+  check("borrar la nota lo quita", !(await events())[1].gliss && (await count("path.gliss")) === 0);
+});

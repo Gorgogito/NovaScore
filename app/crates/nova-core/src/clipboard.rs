@@ -359,6 +359,7 @@ impl Score {
                 let mut e = if i == 0 { item.event.clone() } else { Event::new(0, ticks, item.event.content.clone()) };
                 (e.start, e.ticks) = (start, ticks);
                 e.breath = item.event.breath.filter(|_| i + 1 == n);
+                e.gliss = item.event.gliss.filter(|_| i + 1 == n);
                 if i > 0 {
                     e.strings = item.event.strings.clone();
                 }
@@ -400,6 +401,7 @@ impl Score {
                         let mut head = if i == 0 { e.clone() } else { Event::new(pos, p, e.content.clone()) };
                         (head.start, head.ticks) = (pos, p);
                         head.breath = e.breath.filter(|_| i + 1 == n);
+                        head.gliss = e.gliss.filter(|_| i + 1 == n);
                         if let Content::Note { tie, .. } = &mut head.content {
                             *tie = i + 1 < n;
                         }

@@ -4,7 +4,7 @@ import { MIDI_MAX, type MidiInput } from "./state/midiTypes";
 import { api } from "./api";
 import { Command, createRegistry } from "./commands";
 import { BASE, DUR_LABEL, KEY_NAMES, LETTER_STEP, TIME_SIGS } from "./constants";
-import { clefAt, ArticKind, BarlineKind, BreathKind, FermataKind, GraceKind, HoldKind, DYNAMICS, Jump, JUMP_TEXT, keyAt, SpannerKind, tempoMarkAt, timeAt } from "./types";
+import { clefAt, ArticKind, BarlineKind, BreathKind, EffectKind, EventData, FermataKind, GraceKind, HoldKind, DYNAMICS, Jump, JUMP_TEXT, keyAt, SpannerKind, tempoMarkAt, timeAt } from "./types";
 import type { Assistant } from "./state/assistant";
 import type { Editor } from "./state/editor";
 import type { Files } from "./state/files";
@@ -78,6 +78,27 @@ const GRACES: [GraceKind, button: string, label: string, title: string, key?: st
   ["grace16", "16", "Adorno de semicorchea", "Nota de adorno de semicorchea (repite para un grupo)"],
   ["grace32", "32", "Adorno de fusa", "Nota de adorno de fusa (repite para un grupo)"],
 ];
+const EFFECTS: [EffectKind, button: string, label: string, title: string][] = [
+  ["arpeggio", "arp", "Arpegio", "Arpegio: las notas del acorde entran una tras otra, de abajo arriba"],
+  ["arpeggioup", "arp↑", "Arpegio hacia arriba", "Arpegio con flecha hacia arriba"],
+  ["arpeggiodown", "arp↓", "Arpegio hacia abajo", "Arpegio de arriba abajo"],
+  ["tremolo1", "trem 1", "Trémolo de corcheas", "Trémolo de una barra: la nota se repite en corcheas"],
+  ["tremolo2", "trem 2", "Trémolo de semicorcheas", "Trémolo de dos barras: semicorcheas"],
+  ["tremolo3", "trem 3", "Trémolo de fusas", "Trémolo de tres barras: fusas"],
+  ["pair1", "1‖", "Trémolo entre dos notas (corcheas)", "Alterna la nota con la siguiente, de la misma figura"],
+  ["pair2", "2‖", "Trémolo entre dos notas (semicorcheas)", "Alterna la nota con la siguiente en semicorcheas"],
+  ["pair3", "3‖", "Trémolo entre dos notas (fusas)", "Alterna la nota con la siguiente en fusas"],
+  ["gliss", "gliss", "Glissando", "Glissando recto hasta la nota siguiente"],
+  ["glisswavy", "gliss~", "Glissando ondulado", "Glissando ondulado hasta la nota siguiente"],
+];
+/** Whether the event under the cursor carries this sign. */
+const hasEffect = (e: EventData | undefined, kind: EffectKind): boolean => {
+  if (!e) return false;
+  if (kind.startsWith("arpeggio")) return e.arpeggio === (kind.slice(8) || "normal");
+  if (kind.startsWith("gliss")) return e.gliss === (kind === "gliss" ? "straight" : "wavy");
+  const n = Number(kind.slice(-1));
+  return !!e.tremolo && (kind.startsWith("pair") ? "pair" in e.tremolo && e.tremolo.pair === n : "single" in e.tremolo && e.tremolo.single === n);
+};
 const LINES: [SpannerKind, button: string, label: string, title: string][] = [
   ["ottava8va", "8va", "Octava alta (8va)", "8va: suena una octava más alta que lo escrito"], ["ottava8vb", "8vb", "Octava baja (8vb)", "8vb: suena una octava más baja que lo escrito"],
   ["ottava15ma", "15ma", "Dos octavas altas (15ma)", "15ma: dos octavas más alto"], ["ottava15mb", "15mb", "Dos octavas bajas (15mb)", "15mb: dos octavas más bajo"],
@@ -204,6 +225,7 @@ export function createAppCommands({ ed, files, assistant, fret, text, playback, 
     { id: "grace.slur", label: "Ligadura del adorno", button: "⌒ad", title: "Pone o quita la ligadura entre las notas de adorno y la nota", checked: () => !!ed.cursorEvent()?.grace?.some((x) => x.slur), run: ed.toggleGraceSlur },
     { id: "grace.previous", label: "Adorno anterior", keys: ["Alt+ArrowLeft"], run: () => ed.stepGrace(-1) },
     { id: "grace.next", label: "Adorno siguiente", keys: ["Alt+ArrowRight"], run: () => ed.stepGrace(1) },
+    ...EFFECTS.map(([kind, button, label, title]): Command => ({ id: `fx.${kind}`, label, button, title, checked: () => hasEffect(ed.cursorEvent(), kind), run: () => ed.toggleEffect(kind) })),
     ...LINES.map(([kind, button, label, title]): Command => ({ id: `mark.line.${kind}`, label, button, title, run: () => ed.addSpanner(kind) })),
     { id: "mark.repeatStart", label: "Repetición al inicio", button: "|:", title: "Signo de repetición al inicio del compás seleccionado", run: () => ed.toggleRepeat(true) },
     { id: "mark.repeatEnd", label: "Repetición al final", button: ":|", title: "Signo de repetición al final del compás seleccionado", run: () => ed.toggleRepeat(false) },

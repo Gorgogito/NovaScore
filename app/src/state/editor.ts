@@ -8,7 +8,7 @@ import { INSTRUMENTS, stavesOf } from "../instruments";
 import { baseOf, bottomLineIndex, diatonic, keyAlter, layoutScore } from "../layout";
 import { existingRefs, eventsOf, findEvent, firstOfParts, lanesOf, mainLanes, makeSelection, Mark, rangeRefs, refKey, Selection, sortRefs, toRef, type EventRef } from "../selection";
 import { playableStrings, tabPositions } from "../tab";
-import { ArticKind, GraceKind, HoldKind, clefAt, Cursor, displayScore, Jump, Marker, measureLen, measureNumber, notatedTicks, ottavaShiftAt, partKeyAt, Pitch, pitchMidi, Score, soundingPitch, SpannerKind, voiceEvents, keyAt, writtenPitch } from "../types";
+import { ArticKind, EffectKind, GraceKind, HoldKind, clefAt, Cursor, displayScore, Jump, Marker, measureLen, measureNumber, notatedTicks, ottavaShiftAt, partKeyAt, Pitch, pitchMidi, Score, soundingPitch, SpannerKind, voiceEvents, keyAt, writtenPitch } from "../types";
 
 export function createEditor() {
   const [score, setScore] = createSignal<Score | null>(null);
@@ -650,6 +650,15 @@ export function createEditor() {
   const toggleHold = async (kind: HoldKind) => {
     await run(api.toggleHold(many()?.refs ?? [toRef(cursor())], kind));
   };
+  /** Arpeggio, tremolo or glissando on the selected notes (a two-note tremolo, on the first one). */
+  const toggleEffect = async (kind: EffectKind) => {
+    if (await run(api.toggleEffect(many()?.refs ?? [toRef(cursor())], kind))) return;
+    setStatus(
+      kind.startsWith("arpeggio") ? "El arpegio necesita un acorde (dos notas o más)."
+        : kind.startsWith("pair") ? "El trémolo entre dos notas necesita dos notas seguidas de la misma figura en el compás: elige la primera."
+          : "Elige primero una nota.",
+    );
+  };
   /** First (mask 1) or second (mask 2) ending over the measures of the selection. */
   const addVolta = async (mask: number) => {
     const measures = selection()?.refs.map((r) => r.measure) ?? [cursor().m];
@@ -887,7 +896,7 @@ export function createEditor() {
     setLastMidi, status, setStatus, dirty, setDirty, newInstrument, setNewInstrument, transposeScope, setTransposeScope,
     shown, layout, ticks, selection, mark, clearSelection, selectMeasure, selectAll, extendStaff, extendToEnd, selectMark, apply, run, goToStart, cursorEvent, positions, move, moveWithSelection,
     enterSounding, enterLetter, enterMidi, dragPitch, enterRest, toggleInputMode, toggleInputModeByKey, toggleAlter, enharmonic, chosenPitch, chosenIndex, stepInChord, targetNote, addToChord, toggleTie,
-    deleteAtCursor, deleteBackwards, addSpanner, setDynamic, toggleArtic, toggleHold, addGrace, toggleGraceSlur, chooseGrace, chosenGrace, stepGrace, addVolta, toggleRepeat, toggleMarker, setJump, removeSpanners,
+    deleteAtCursor, deleteBackwards, addSpanner, setDynamic, toggleArtic, toggleHold, toggleEffect, addGrace, toggleGraceSlur, chooseGrace, chosenGrace, stepGrace, addVolta, toggleRepeat, toggleMarker, setJump, removeSpanners,
     copy, cut, paste, repeatSelection, insertMeasure, deleteMeasures, setVoice, makeTuplet, clearTuplet, transpose, transposeRange, onPick, cycleString, selectPart, addInstrument,
   };
 }

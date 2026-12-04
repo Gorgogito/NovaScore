@@ -17,6 +17,18 @@ export const DYNAMICS = ["ppp", "pp", "p", "mp", "mf", "f", "ff", "fff", "fp", "
 export type ArticKind = "staccato" | "staccatissimo" | "tenuto" | "accent" | "marcato" | "portato" | "mordent" | "shorttrill" | "turn" | "invertedturn";
 
 export type Lyric = { verse: number; text: string; syllabic: "single" | "begin" | "middle" | "end"; extend_to?: { measure: number; tick: number } };
+/** Name of an arpeggio, tremolo or glissando in the `toggle_effect` command. */
+export type EffectKind = "arpeggio" | "arpeggioup" | "arpeggiodown" | "tremolo1" | "tremolo2" | "tremolo3" | "pair1" | "pair2" | "pair3" | "gliss" | "glisswavy";
+
+/** Strokes of the two-note tremolo `a` and `b` form, if they still can (as in `nova_core::effects::pair`). */
+export const tremoloPair = (a: EventData | undefined, b: EventData | undefined): number | null => {
+  if (!a || !b || a.kind !== "note" || b.kind !== "note" || a.tuplet || b.tuplet || !a.tremolo || !("pair" in a.tremolo)) return null;
+  const doubled = 2 * a.ticks;
+  // a value that exists: plain, dotted or double dotted, up to the breve
+  const valid = [30, 60, 120, 240, 480, 960, 1920, 3840].some((v) => doubled === v || doubled === v * 1.5 || doubled === v * 1.75);
+  return a.ticks === b.ticks && b.start === a.start + a.ticks && valid && doubled <= 3840 ? a.tremolo.pair : null;
+};
+
 /** A small note before a note; `ticks` is its written value. */
 export interface Grace {
   pitches: Pitch[];
@@ -33,7 +45,7 @@ export type BreathKind = "comma" | "caesura";
 export type HoldKind = "normal" | "angled" | "square" | "comma" | "caesura";
 /** Guitar technique on a tablature note: hammer-on or pull-off, slide towards the next note, or a bend of this many semitones. */
 export type Tech = "hammer" | "slide" | { bend: number };
-export type EventData = { start: number; ticks: number; tuplet?: Tuplet; dynamic?: string; articulations?: ArticKind[]; lyrics?: Lyric[]; text?: string; strings?: number[]; tech?: Tech; fermata?: FermataKind; breath?: BreathKind; grace?: Grace[]; /** Set by `displayScore` on tablature parts: the sounding MIDI pitches (the drawn ones are shifted). */ snd?: number[] } & (
+export type EventData = { start: number; ticks: number; tuplet?: Tuplet; dynamic?: string; articulations?: ArticKind[]; lyrics?: Lyric[]; text?: string; strings?: number[]; tech?: Tech; fermata?: FermataKind; breath?: BreathKind; grace?: Grace[]; arpeggio?: "normal" | "up" | "down"; tremolo?: { single: number } | { pair: number }; gliss?: "straight" | "wavy"; /** Set by `displayScore` on tablature parts: the sounding MIDI pitches (the drawn ones are shifted). */ snd?: number[] } & (
   | { kind: "note"; pitches: Pitch[]; tie: boolean }
   | { kind: "rest" }
 );

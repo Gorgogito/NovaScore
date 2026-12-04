@@ -1,5 +1,5 @@
 import { drumPos } from "./drum";
-import { ClefKind, clefAt, EventData, measureLen, PPQ, notatedTicks, partKeyAt, PartKey, Pitch, pitchMidi, Score, timeAt, TimeSig, Transpose, voiceCount, voiceEvents } from "./types";
+import { tremoloPair, ClefKind, clefAt, EventData, measureLen, PPQ, notatedTicks, partKeyAt, PartKey, Pitch, pitchMidi, Score, timeAt, TimeSig, Transpose, voiceCount, voiceEvents } from "./types";
 
 export const SP = 10; // staff space in px
 export const STAFF_H = SP * 4;
@@ -39,7 +39,14 @@ const GRACE_W = 11;
 const GRACE_ACC_W = 7;
 const graceWidth = (graces: LGrace[]) => (graces.length ? graces.reduce((a, g) => a + GRACE_W + (g.accs.length ? GRACE_ACC_W : 0), 3) : 0);
 
+/** Room taken by the wavy line of an arpeggio. */
+const ARP_W = 9;
+
 export interface LEvent {
+  /** First or second note of a two-note tremolo. */
+  pair?: "first" | "second";
+  /** Where the arpeggio line goes, relative to the notehead. */
+  arpDx?: number;
   graces: LGrace[];
   ev: EventData;
   voice: number;
@@ -244,6 +251,13 @@ export function layoutScore(score: Score, pageWidth = PAGE_W, opts: LayoutOption
           const stemUp = multi ? v % 2 === 0 : mid !== null ? mid - bottom < 4 : false;
           return { ev, voice: v, x: 0, slotX: 0, slotW: 0, accs: [], accCols: 0, stemUp, bottom, graces: [] };
         });
+        // the two notes of a tremolo are drawn as one figure: same stem direction
+        events.forEach((le, i) => {
+          if (tremoloPair(le.ev, events[i + 1]?.ev) === null) return;
+          le.pair = "first";
+          events[i + 1].pair = "second";
+          events[i + 1].stemUp = le.stemUp;
+        });
         partLanes.push({ part: pi, voice: v, multi, events, beams: [] });
       }
 
@@ -308,7 +322,7 @@ export function layoutScore(score: Score, pageWidth = PAGE_W, opts: LayoutOption
           startIdx = -1;
         };
         evs.forEach((le, k) => {
-          const eligible = le.ev.kind === "note" && baseOf(notatedTicks(le.ev)).base <= 240;
+          const eligible = le.ev.kind === "note" && !le.pair && baseOf(notatedTicks(le.ev)).base <= 240;
           if (!eligible) return close(k - 1);
           const same = startIdx >= 0 && Math.floor((evs[startIdx].ev.start + beatOffset) / span) === Math.floor((le.ev.start + beatOffset) / span);
           const contiguous = startIdx >= 0 && evs[k - 1].ev.start + evs[k - 1].ev.ticks === le.ev.start;
@@ -331,7 +345,7 @@ export function layoutScore(score: Score, pageWidth = PAGE_W, opts: LayoutOption
     const graceW = onsets.map(() => 0);
     for (const l of lanes) for (const le of l.events) {
       const oi = onsets.indexOf(le.ev.start);
-      graceW[oi] = Math.max(graceW[oi], graceWidth(le.graces));
+      graceW[oi] = Math.max(graceW[oi], graceWidth(le.graces) + (le.ev.arpeggio ? ARP_W : 0));
     }
     // A syllable must fit under its note: widen the slot when the text is longer than the note.
     const lyricW = onsets.map(() => 0);
@@ -440,12 +454,14 @@ export function layoutScore(score: Score, pageWidth = PAGE_W, opts: LayoutOption
           const pad = (p.accCols[k] ? 3 + 10 * p.accCols[k] : 4) + (p.clefs.some((c) => c.onset === k) ? SMALL_CLEF_W : 0);
           // grace notes sit right before the accidentals of their note
           let right = -(le.accCols ? 3 + 10 * le.accCols : 2);
+          const arpDx = le.ev.arpeggio ? right - 5 : undefined;
+          if (arpDx !== undefined) right -= ARP_W;
           const graces = [...le.graces].reverse().map((g) => {
             const dx = right - GRACE_W + 2;
             right -= GRACE_W + (g.accs.length ? GRACE_ACC_W : 0);
             return { ...g, dx };
           }).reverse();
-          return { ...le, graces, slotX: sxx, slotW: sw, x: sxx + pad + p.graceW[k] };
+          return { ...le, graces, arpDx, slotX: sxx, slotW: sw, x: sxx + pad + p.graceW[k] };
         }),
       }));
       applyVoiceOffsets(lanes, score.parts.map((q) => q.percussion));

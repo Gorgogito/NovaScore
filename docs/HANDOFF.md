@@ -426,6 +426,13 @@ Con esto están hechos todos los bloques de la fase 1. **Falta comprobar su crit
 - Verificado: pruebas del núcleo, `tests/ui/grace.test.js`, PDF de `samples/adornos.musicxml`; MuseScore 4.6 conserva tipos y ligadura al leer el `.mscz`. No se ha escuchado a oído.
 - Límites: los adornos posteriores de MuseScore se pierden (con aviso); articulaciones u otros ajustes de un adorno no se conservan; no se dibujan en tablatura.
 
+### Paridad con MuseScore, fase 2 (c): arpegios, trémolos y glissandos (2026-12-04)
+- Modelo: `Event.arpeggio`, `Event.tremolo` (`single(n)` o `pair(n)`, n = 1–3 barras) y `Event.gliss`, en `nova-core/src/effects.rs`. Comando único `toggle_effect`; menú Añadir ▸ «Arpegios, trémolos y glissandos» y paleta.
+- Trémolo entre dos notas: se marca la primera; la siguiente debe estar en el mismo compás y tener la misma figura. Cada una dura lo suyo y se escribe con el doble de valor. Si deja de cumplirse (se cambia una), se ignora sin borrarse (`effects::pair`, réplica `tremoloPair` en `types.ts`).
+- Sonido: arpegio escalonado (hasta 30 ticks por nota); trémolo como notas repetidas o alternadas; glissando por semitonos en la segunda mitad de la nota. Criterios propios.
+- Verificado: pruebas del núcleo, `tests/ui/effects.test.js`, PDF de `samples/arpegios.musicxml`; MuseScore 4.6 conserva todo al leer el `.mscz`. No se ha escuchado a oído.
+- Límites: un glissando que cruza de sistema solo dibuja el primer tramo; el arpegio no abarca dos pentagramas; un trémolo no sigue una ligadura.
+
 ### Requisitos de hardware orientativos
 Basic Pitch: CPU, ~1–2 GB RAM. Demucs/MT3/piano de alta precisión: GPU NVIDIA con ≥6–8 GB VRAM recomendable. Audiveris: Java 17+, ~2 GB RAM.
 

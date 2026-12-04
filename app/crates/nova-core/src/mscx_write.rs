@@ -4,6 +4,7 @@
 //! (`Event::extras`, `Measure::extras`, `Part::ms`, `Score::ms_style`) is copied back so that
 //! dynamics, articulations, lyrics, repeats, instruments and style survive a round trip.
 
+use crate::effects::{Gliss, Tremolo};
 use crate::*;
 use std::fmt::Write as _;
 use std::io::Write as _;
@@ -458,7 +459,10 @@ fn write_event(out: &mut String, evs: &[Event], i: usize, voice: usize, mlen: u3
     if let (Some(f), false) = (e.fermata, e.extras.iter().any(|x| x.xml.starts_with("<Fermata"))) {
         let _ = writeln!(out, "{indent}<Fermata>\n{indent}  <subtype>{}</subtype>\n{indent}  </Fermata>", f.mscx_name(voice % 2 == 1));
     }
-    let (dtype, dots) = duration_type(e.notated_ticks()).unwrap_or(("quarter", 0));
+    // the two notes of a tremolo are written with twice their length, and say how long they really are
+    let starts_pair = evs.get(i + 1).and_then(|n| crate::effects::pair(e, n));
+    let in_pair = starts_pair.is_some() || (i > 0 && crate::effects::pair(&evs[i - 1], e).is_some());
+    let (dtype, dots) = duration_type(if in_pair { 2 * e.ticks } else { e.notated_ticks() }).unwrap_or(("quarter", 0));
     let dots_xml = if dots > 0 { format!("{indent}  <dots>{dots}</dots>\n") } else { String::new() };
     match &e.content {
         Content::Rest => {
@@ -491,6 +495,9 @@ fn write_event(out: &mut String, evs: &[Event], i: usize, voice: usize, mlen: u3
             }
             let _ = writeln!(out, "{indent}<Chord>");
             let _ = write!(out, "{dots_xml}{indent}  <durationType>{dtype}</durationType>\n");
+            if in_pair {
+                let _ = writeln!(out, "{indent}  <duration>{}</duration>", frac(e.ticks as i64));
+            }
             for a in &e.articulations {
                 let tag = if a.is_ornament() { "Ornament" } else { "Articulation" };
                 let _ = writeln!(out, "{indent}  <{tag}>\n{indent}    <subtype>{}</subtype>\n{indent}    </{tag}>", artic_subtype(*a));
@@ -584,6 +591,24 @@ fn write_event(out: &mut String, evs: &[Event], i: usize, voice: usize, mlen: u3
                     }
                     let _ = writeln!(out, "{indent}      </Spanner>");
                 }
+                // Glissando to the next note, a spanner of the highest note like the slide below
+                if pk + 1 == pitches.len() && !mk.tab_staff {
+                    let is_note = |x: Option<&Event>| matches!(x.map(|x| &x.content), Some(Content::Note { .. }));
+                    if let Some(g) = e.gliss.filter(|_| is_note(next)) {
+                        let subtype = if g == Gliss::Wavy { "<subtype>1</subtype>" } else { "" };
+                        let (m, t) = if next_in_measure { (0, next.map_or(0, |x| x.start as i64) - e.start as i64) } else { (1, -(e.start as i64)) };
+                        let _ = write!(out, "{indent}    <Spanner type=\"Glissando\">\n{indent}      <Glissando>{subtype}</Glissando>\n{indent}      <next>\n{indent}        ");
+                        write_location(out, m, t);
+                        let _ = writeln!(out, "\n{indent}        </next>\n{indent}      </Spanner>");
+                    }
+                    if prev.and_then(|p| p.gliss).is_some() && is_note(prev) {
+                        let pstart = prev.map_or(0, |x| x.start as i64);
+                        let (m, t) = if i > 0 { (0, pstart - e.start as i64) } else { (-1, pstart - e.start as i64) };
+                        let _ = write!(out, "{indent}    <Spanner type=\"Glissando\">\n{indent}      <prev>\n{indent}        ");
+                        write_location(out, m, t);
+                        let _ = writeln!(out, "\n{indent}        </prev>\n{indent}      </Spanner>");
+                    }
+                }
                 // Slide: a glissando from the highest note of this chord to the highest of the next (tablature staff only),
                 // written like a tie (a note-level spanner).
                 if pk + 1 == pitches.len() && mk.tab_staff {
@@ -612,6 +637,19 @@ fn write_event(out: &mut String, evs: &[Event], i: usize, voice: usize, mlen: u3
                 let tpc2 = mk.transpose.map_or(String::new(), |t| format!("\n{indent}    <tpc2>{}</tpc2>", tpc(&t.to_written(*p))));
                 let fret = mk.tab.get(pk).copied().flatten().map_or(String::new(), |(string, fret)| format!("\n{indent}    <fret>{fret}</fret>\n{indent}    <string>{string}</string>"));
                 let _ = writeln!(out, "{indent}    <pitch>{written}</pitch>\n{indent}    <tpc>{}</tpc>{tpc2}{fret}\n{indent}    </Note>", tpc(p));
+            }
+            // an arpeggio or tremolo MuseScore had with settings of its own is written as it was
+            let kept = |tag: &str| e.extras.iter().any(|x| x.xml.starts_with(tag));
+            if let Some(a) = e.arpeggio.filter(|_| !kept("<Arpeggio")) {
+                let _ = writeln!(out, "{indent}  <Arpeggio>\n{indent}    <subtype>{}</subtype>\n{indent}    </Arpeggio>", a.mscx());
+            }
+            let tremolo = match (starts_pair, e.tremolo) {
+                (Some(n), _) => Some(("TremoloTwoChord", 'c', n)),
+                (None, Some(Tremolo::Single(n))) => Some(("TremoloSingleChord", 'r', n)),
+                _ => None,
+            };
+            if let Some((tag, letter, n)) = tremolo.filter(|_| !kept("<Tremolo")) {
+                let _ = writeln!(out, "{indent}  <{tag}>\n{indent}    <subtype>{letter}{}</subtype>\n{indent}    </{tag}>", 4u32 << n);
             }
             let _ = writeln!(out, "{indent}  </Chord>");
         }
@@ -654,6 +692,9 @@ fn with_tab_twins(score: &Score) -> Score {
                     e.fermata = None;
                     e.breath = None;
                     e.grace.clear();
+                    e.arpeggio = None;
+                    e.tremolo = None;
+                    e.gliss = None;
                     e.lyrics.clear();
                     e.text = None;
                 }

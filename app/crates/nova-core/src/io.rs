@@ -2,6 +2,7 @@
 
 use crate::holds::{Breath, Fermata};
 use crate::grace::{Grace, MAX_GRACES};
+use crate::effects::{Arpeggio, Gliss, Tremolo};
 use crate::chords::{ChordMark, Quality};
 use crate::*;
 use serde::Serialize;
@@ -141,9 +142,39 @@ pub fn sounds(score: &Score) -> Vec<Sound> {
                 open.clear();
                 continue;
             };
-            for e in evs {
+            for (ei, e) in evs.iter().enumerate() {
                 let abs = starts[mi] + e.start;
                 let play = offsets[k] + e.start;
+                // the second note of a two-note tremolo was played with the first
+                if ei > 0 && crate::effects::pair(&evs[ei - 1], e).is_some() {
+                    open.clear();
+                    continue;
+                }
+                // tremolos are written out as the notes they play
+                if let (Content::Note { pitches, .. }, Some(tremolo)) = (&e.content, e.tremolo) {
+                    let other = evs.get(ei + 1).filter(|n| crate::effects::pair(e, n).is_some());
+                    let (strokes, total) = match (tremolo, other) {
+                        (Tremolo::Single(n), _) => (Some(n), e.ticks),
+                        (Tremolo::Pair(n), Some(o)) => (Some(n), e.ticks + o.ticks),
+                        (Tremolo::Pair(_), None) => (None, 0),
+                    };
+                    if let Some(strokes) = strokes {
+                        let unit = Tremolo::unit(strokes);
+                        let vel = (velocity.at(abs) as i32 + e.articulations.iter().map(|a| a.velocity_boost()).max().unwrap_or(0) as i32).clamp(1, 127) as u8;
+                        for step in 0..(total / unit).max(1) {
+                            let chord = match other.map(|o| &o.content) {
+                                Some(Content::Note { pitches: second, .. }) if step % 2 == 1 => second,
+                                _ => pitches,
+                            };
+                            for p in chord {
+                                out.push(Sound { part: pi, channel: chans[pi], start: play + step * unit, ticks: unit.min(total - step * unit), midi: p.midi(), velocity: vel });
+                                written_at.push((abs, usize::MAX));
+                            }
+                        }
+                        open.clear();
+                        continue;
+                    }
+                }
                 match &e.content {
                     Content::Rest => open.clear(),
                     Content::Note { pitches, tie } => {
@@ -184,6 +215,46 @@ pub fn sounds(score: &Score) -> Vec<Sound> {
                             };
                             if *tie {
                                 next.push((midi, idx));
+                            }
+                        }
+                        // a rolled chord: each note a little after the one before it
+                        if let (Some(a), true) = (e.arpeggio, pitches.len() > 1 && !tied_in) {
+                            let mut rolled: Vec<i32> = pitches.iter().map(|p| p.midi()).collect();
+                            rolled.sort_unstable();
+                            if a == Arpeggio::Down {
+                                rolled.reverse();
+                            }
+                            let step = (e.ticks / (2 * rolled.len() as u32)).min(30);
+                            for (i, midi) in rolled.into_iter().enumerate() {
+                                if let Some(sound) = out.iter_mut().rev().find(|s| s.part == pi && s.midi == midi) {
+                                    let late = (i as u32 * step).min(sound.ticks.saturating_sub(1));
+                                    sound.start += late;
+                                    sound.ticks -= late;
+                                }
+                            }
+                        }
+                        // a glissando: the second half of the note runs by semitones towards the next one
+                        if e.gliss.is_some() {
+                            let next = evs.get(ei + 1).or_else(|| order.get(k + 1).filter(|&&n| n == mi + 1).and_then(|&n| part.measures.get(n)?.voice(voice)?.first()));
+                            let top = |x: &Event| match &x.content {
+                                Content::Note { pitches, .. } => pitches.iter().map(|p| p.midi()).max(),
+                                Content::Rest => None,
+                            };
+                            if let (Some(from), Some(to)) = (top(e), next.and_then(top)) {
+                                let steps = (to - from).unsigned_abs().saturating_sub(1);
+                                let run = e.ticks / 2;
+                                if steps > 0 && run >= steps {
+                                    let each = run / steps;
+                                    if let Some(sound) = out.iter_mut().rev().find(|s| s.part == pi && s.midi == from) {
+                                        sound.ticks = sound.ticks.saturating_sub(each * steps).max(1);
+                                        let vel = sound.velocity;
+                                        for i in 0..steps {
+                                            let midi = from + (to - from).signum() * (i as i32 + 1);
+                                            out.push(Sound { part: pi, channel: chans[pi], start: play + e.ticks - each * (steps - i), ticks: each, midi, velocity: vel });
+                                            written_at.push((abs, usize::MAX));
+                                        }
+                                    }
+                                }
                             }
                         }
                         // a breath mark releases early what ends on this note
@@ -465,6 +536,15 @@ pub fn export_midi(score: &Score) -> Vec<u8> {
 
 fn esc(s: &str) -> String {
     s.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;").replace('"', "&quot;")
+}
+
+fn xml_arpeggio(el: &roxmltree::Node) -> Option<Arpeggio> {
+    let a = el.descendants().find(|c| c.has_tag_name("arpeggiate"))?;
+    Some(match a.attribute("direction") {
+        Some("up") => Arpeggio::Up,
+        Some("down") => Arpeggio::Down,
+        _ => Arpeggio::Normal,
+    })
 }
 
 /// Ticks of a MusicXML note type name.
@@ -860,7 +940,28 @@ pub fn export_musicxml(score: &Score) -> String {
                         }
                     }
                     Content::Note { pitches, tie } => {
-                        let (base, dot) = base_and_dots(e.notated_ticks());
+                        // the two notes of a tremolo are written with twice their length
+                        let starts_pair = evs.get(ei + 1).and_then(|n| crate::effects::pair(e, n));
+                        let ends_pair = (ei > 0).then(|| crate::effects::pair(&evs[ei - 1], e)).flatten();
+                        let in_pair = starts_pair.is_some() || ends_pair.is_some();
+                        let (base, dot) = base_and_dots(if in_pair { 2 * e.ticks } else { e.notated_ticks() });
+                        let tmod = if in_pair { "<time-modification><actual-notes>2</actual-notes><normal-notes>1</normal-notes></time-modification>".to_string() } else { tmod.clone() };
+                        let tremolo = match (starts_pair, ends_pair, e.tremolo) {
+                            (Some(n), _, _) => format!("<tremolo type=\"start\">{n}</tremolo>"),
+                            (_, Some(n), _) => format!("<tremolo type=\"stop\">{n}</tremolo>"),
+                            (_, _, Some(Tremolo::Single(n))) => format!("<tremolo type=\"single\">{n}</tremolo>"),
+                            _ => String::new(),
+                        };
+                        let gliss_kind = |g: Gliss| if g == Gliss::Wavy { "wavy" } else { "solid" };
+                        let is_note = |x: Option<&Event>| matches!(x.map(|x| &x.content), Some(Content::Note { .. }));
+                        let mut gliss = String::new();
+                        if let Some(g) = prev.and_then(|p| p.gliss).filter(|_| is_note(prev)) {
+                            let _ = write!(gliss, "<glissando type=\"stop\" number=\"1\" line-type=\"{}\"/>", gliss_kind(g));
+                        }
+                        if let Some(g) = e.gliss.filter(|_| is_note(next)) {
+                            let _ = write!(gliss, "<glissando type=\"start\" number=\"1\" line-type=\"{}\"/>", gliss_kind(g));
+                        }
+                        let roll = e.arpeggio.filter(|_| pitches.len() > 1).map_or("", |a| a.xml());
                         for g in &e.grace {
                             for (k, p) in g.pitches.iter().enumerate() {
                                 let p = &part.transpose.map_or(*p, |t| t.to_written(*p));
@@ -920,7 +1021,7 @@ pub fn export_musicxml(score: &Score) -> String {
                                     _ => "",
                                 })
                                 .collect();
-                            let orn = if k == 0 && (!xm[ei].orn.is_empty() || !signs.is_empty()) { format!("<ornaments>{}{signs}</ornaments>", xm[ei].orn) } else { String::new() };
+                            let orn = if k == 0 && (!xm[ei].orn.is_empty() || !signs.is_empty() || !tremolo.is_empty()) { format!("<ornaments>{}{signs}{tremolo}</ornaments>", xm[ei].orn) } else { String::new() };
                             let tup = if k == 0 { format!("{tnot}{}{grace_end}{orn}{artics}{}", xm[ei].slur, xml_holds(e)) } else { String::new() };
                             // tablature: string and fret of this note
                             let mut tin = tabs.get(&(mi, e.start)).and_then(|v| v.get(k).copied().flatten()).map_or(String::new(), |f| format!("<string>{}</string><fret>{}</fret>", f.string, f.fret));
@@ -928,7 +1029,7 @@ pub fn export_musicxml(score: &Score) -> String {
                                 tin.push_str(&xml_tech(e, prev, next));
                             }
                             let tech = if tin.is_empty() { String::new() } else { format!("<technical>{tin}</technical>") };
-                            let tup = format!("{tup}{tech}");
+                            let tup = format!("{tup}{tech}{}{roll}", if k == 0 { gliss.as_str() } else { "" });
                             if tie_stop || tie_start || !tup.is_empty() {
                                 s.push_str("<notations>");
                                 if tie_stop {
@@ -1192,6 +1293,9 @@ fn xml_note_pitch(el: &roxmltree::Node) -> Option<Pitch> {
 }
 
 pub(crate) struct Raw {
+    pub arpeggio: Option<Arpeggio>,
+    pub tremolo: Option<Tremolo>,
+    pub gliss: Option<Gliss>,
     pub grace: Vec<Grace>,
     pub fermata: Option<Fermata>,
     pub breath: Option<Breath>,
@@ -1233,7 +1337,7 @@ pub(crate) fn build_measures(voices: &[Vec<Vec<Raw>>], max_measures: usize, lens
                     let tuplet = r.tup.filter(|&(a, n, _)| tuplet_notated(r.ticks, a, n).map_or(false, valid_duration) && r.start + r.ticks <= mlen);
                     if let Some((a, n, gs)) = tuplet {
                         let content = if r.rest { Content::Rest } else { Content::note(r.pitches.clone(), r.tie) };
-                        events.push(Event { start: r.start, ticks: r.ticks, content, tuplet: Some(Tuplet { actual: a, normal: n, start: gs }), fermata: r.fermata, breath: r.breath, grace: r.grace.clone(), extras: r.extras.clone(), dynamic: r.dynamic, articulations: r.articulations.clone(), lyrics: r.lyrics.clone(), text: r.text.clone(), strings: r.strings.clone(), tech: r.tech });
+                        events.push(Event { start: r.start, ticks: r.ticks, content, tuplet: Some(Tuplet { actual: a, normal: n, start: gs }), fermata: r.fermata, breath: r.breath, grace: r.grace.clone(), arpeggio: r.arpeggio, tremolo: r.tremolo, gliss: r.gliss, extras: r.extras.clone(), dynamic: r.dynamic, articulations: r.articulations.clone(), lyrics: r.lyrics.clone(), text: r.text.clone(), strings: r.strings.clone(), tech: r.tech });
                         pos = r.start + r.ticks;
                         continue;
                     }
@@ -1256,6 +1360,9 @@ pub(crate) fn build_measures(voices: &[Vec<Vec<Raw>>], max_measures: usize, lens
                     ev.fermata = r.fermata;
                     ev.breath = r.breath;
                     ev.grace = r.grace.clone();
+                    ev.arpeggio = r.arpeggio;
+                    ev.tremolo = r.tremolo;
+                    ev.gliss = r.gliss;
                     events.push(ev);
                     pos = r.start + t;
                 }
@@ -1814,6 +1921,7 @@ pub fn import_musicxml(text: &str) -> Result<ImportReport, String> {
                                     let ev = &mut ms[mi][lei];
                                     ev.pitches.push(p);
                                     ev.tie |= tie;
+                                    ev.arpeggio = ev.arpeggio.or_else(|| xml_arpeggio(&el));
                                 }
                             }
                             continue;
@@ -1849,7 +1957,14 @@ pub fn import_musicxml(text: &str) -> Result<ImportReport, String> {
                         };
                         let (lyrics, lyric_exts) = xml_lyrics(&el);
                         let raw_idx = ms[mi].len();
-                        ms[mi].push(Raw { start: start.max(0) as u32, ticks: dur.max(0) as u32, pitches: pitch.into_iter().collect(), rest: rest || pitch.is_none(), tie, tup, extras: Vec::new(), dynamic: pending_dyn.remove(&staff), articulations, lyrics, text: pending_text.remove(&staff), strings: Vec::new(), tech: xml_tech_of(&el), fermata: el.descendants().find(|c| c.has_tag_name("fermata")).and_then(|f| Fermata::from_xml(f.text().unwrap_or("").trim())), breath: el.descendants().find_map(|c| if c.has_tag_name("breath-mark") { Some(Breath::Comma) } else if c.has_tag_name("caesura") { Some(Breath::Caesura) } else { None }), grace: pending_grace.remove(&(staff, vi)).filter(|_| !rest && pitch.is_some()).unwrap_or_default() });
+                        ms[mi].push(Raw { start: start.max(0) as u32, ticks: dur.max(0) as u32, pitches: pitch.into_iter().collect(), rest: rest || pitch.is_none(), tie, tup, extras: Vec::new(), dynamic: pending_dyn.remove(&staff), articulations, lyrics, text: pending_text.remove(&staff), strings: Vec::new(), tech: xml_tech_of(&el), fermata: el.descendants().find(|c| c.has_tag_name("fermata")).and_then(|f| Fermata::from_xml(f.text().unwrap_or("").trim())), breath: el.descendants().find_map(|c| if c.has_tag_name("breath-mark") { Some(Breath::Comma) } else if c.has_tag_name("caesura") { Some(Breath::Caesura) } else { None }), grace: pending_grace.remove(&(staff, vi)).filter(|_| !rest && pitch.is_some()).unwrap_or_default(), arpeggio: xml_arpeggio(&el), tremolo: el.descendants().find(|c| c.has_tag_name("tremolo")).and_then(|t| {
+                            let n = t.text()?.trim().parse::<u8>().ok().filter(|n| (1..=3).contains(n))?;
+                            match t.attribute("type") {
+                                Some("start") => Some(Tremolo::Pair(n)),
+                                Some("stop") => None,
+                                _ => Some(Tremolo::Single(n)),
+                            }
+                        }), gliss: el.descendants().find(|c| c.has_tag_name("glissando") && c.attribute("type") == Some("start")).map(|g| if g.attribute("line-type") == Some("wavy") { Gliss::Wavy } else { Gliss::Straight }) });
                         for (verse, kind) in lyric_exts {
                             let key = (staff, vi, verse);
                             if kind == "start" {

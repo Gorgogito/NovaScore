@@ -3,7 +3,7 @@ import { DRUM_X } from "./drum";
 import { ACC_GLYPH, ARTIC_GLYPH, CLEFS, dynamicText, ORNAMENT_GLYPH, BREATH_GLYPH, FERMATA_GLYPH } from "./glyphs";
 import { GRACE_SCALE, JOINED_GAP, baseOf, bottomLineIndex, cancelledSigns, LayoutResult, LBeam, LEvent, LLane, LMeasure, LSystem, LYRIC_CHAR_W, LYRIC_LINE, SP, TAB_LYRIC_DY, TAB_SP, tabHeight, staffIdx, STAFF_H } from "./layout";
 import { tabPositions } from "./tab";
-import { instruments, ClefKind, clefAt, chordName, ChordMark, Cursor, EventData, JUMP_TEXT, keyAt, lyricCovers, measureLen, measureNumber, notatedTicks, partKeyAt, Pitch, PPQ, pitchMidi, Score, Spanner, SpPos, voiceEvents } from "./types";
+import { tremoloPair, instruments, ClefKind, clefAt, chordName, ChordMark, Cursor, EventData, JUMP_TEXT, keyAt, lyricCovers, measureLen, measureNumber, notatedTicks, partKeyAt, Pitch, PPQ, pitchMidi, Score, Spanner, SpPos, voiceEvents } from "./types";
 import { findEvent, Mark, Selection } from "./selection";
 import { followScroll, systemsInBand } from "./viewport";
 
@@ -360,13 +360,38 @@ export function ScoreView(props: Props) {
     );
   };
 
+  /** The wavy line before a rolled chord, with an arrow head when it says which way. */
+  const arpeggioLine = (x: number, from: number, to: number, kind: string, color: string) => {
+    const steps = Math.max(2, Math.round((to - from) / 5));
+    const h = (to - from) / steps;
+    const d = `M ${x} ${from}` + Array.from({ length: steps }, (_, i) => ` q ${i % 2 ? -4 : 4} ${h / 2} 0 ${h}`).join("");
+    const head = kind === "up" ? `M ${x - 3.5} ${from + 1} L ${x} ${from - 5} L ${x + 3.5} ${from + 1} Z` : kind === "down" ? `M ${x - 3.5} ${to - 1} L ${x} ${to + 5} L ${x + 3.5} ${to - 1} Z` : "";
+    return (
+      <g class="arpeggio">
+        <path d={d} fill="none" stroke={color} stroke-width={1.4} stroke-linecap="round" />
+        <Show when={head}><path d={head} fill={color} /></Show>
+      </g>
+    );
+  };
+
+  /** The line from a note to the next one it slides to. */
+  const glissLine = (x1: number, y1: number, x2: number, y2: number, wavy: boolean, color: string) => {
+    const len = Math.hypot(x2 - x1, y2 - y1);
+    const angle = (Math.atan2(y2 - y1, x2 - x1) * 180) / Math.PI;
+    const waves = Math.max(1, Math.floor(len / 8));
+    const w = len / waves;
+    const d = wavy ? `M 0 0` + ` q ${w / 4} -3.5 ${w / 2} 0 t ${w / 2} 0`.repeat(waves) : `M 0 0 L ${len} 0`;
+    return <path class="gliss" d={d} transform={`translate(${x1} ${y1}) rotate(${angle})`} fill="none" stroke={color} stroke-width={1.3} stroke-linecap="round" />;
+  };
+
   const renderEvent = (lane: LLane, le: LEvent, k: number, top: number, m: LMeasure, sys: LSystem, geo: BeamGeo) => {
     const partIdx = lane.part;
     const ev = le.ev;
     const part = props.score.parts[partIdx];
     const bottomY = top + STAFF_H;
     const bottomIdx = le.bottom;
-    const { base, dots } = baseOf(notatedTicks(ev));
+    // each note of a two-note tremolo is written with twice its length
+    const { base, dots } = baseOf(le.pair ? 2 * ev.ticks : notatedTicks(ev));
     const inSelection = () => !!props.selection?.keys.has(`${partIdx}:${lane.voice}:${m.index}:${ev.start}`);
     const selected = () => inSelection() || (props.cursor.part === partIdx && props.cursor.voice === lane.voice && props.cursor.m === m.index && props.cursor.start === ev.start);
     const isPlaying = () => props.playing === `${m.index}:${ev.start}`;
@@ -437,7 +462,7 @@ export function ScoreView(props: Props) {
     for (let p = -2; p >= minPos; p -= 2) ledgers.push(bottomY - p * (SP / 2));
     for (let p = 10; p <= maxPos; p += 2) ledgers.push(bottomY - p * (SP / 2));
 
-    const flags = flagsOf(base);
+    const flags = le.pair ? 0 : flagsOf(base);
     const beamed = geo.tips.has(k);
     const hasStem = base < 1920;
     const topY = Math.min(...infos.map((n) => n.y));
@@ -497,6 +522,51 @@ export function ScoreView(props: Props) {
       <g>
         {hl}
         {graceNotes(lane, le, m, top, botY, color)}
+        <Show when={ev.arpeggio && infos.length > 1 && le.arpDx !== undefined}>{arpeggioLine(le.x + le.arpDx! - (anyDisp && !up ? headW : 0), topY - 5, botY + 5, ev.arpeggio!, color())}</Show>
+        {(() => {
+          // strokes through the stem (or over a note without one)
+          const single = ev.tremolo && "single" in ev.tremolo ? ev.tremolo.single : 0;
+          const cx = hasStem ? sx : le.x + headW / 2;
+          const cy = !hasStem ? topY - 10 - single * 2.5 : up ? (topY + tipY) / 2 : (botY + tipY) / 2;
+          return (
+            <For each={[...Array(single).keys()]}>
+              {(i) => {
+                const y = cy + (i - (single - 1) / 2) * 5;
+                return <line class="tremolo" x1={cx - 5.5} y1={y + 2} x2={cx + 5.5} y2={y - 2} stroke={color()} stroke-width={2.6} />;
+              }}
+            </For>
+          );
+        })()}
+        {(() => {
+          // beams between the two notes of a tremolo, drawn from the first
+          if (le.pair !== "first" || !next || next.ev.kind !== "note") return null;
+          const strokes = tremoloPair(ev, next.ev) ?? 0;
+          const ys = next.ev.pitches.map((p) => bottomY - (staffIdx(part.percussion, p) - next.bottom) * (SP / 2));
+          const x1 = hasStem ? sx : le.x + headW + 3;
+          const x2 = hasStem ? (up ? next.x + headW - 0.6 : next.x + 0.6) : next.x - 3;
+          const y1 = !hasStem ? (topY + botY) / 2 : tipY;
+          const y2 = !hasStem ? (Math.min(...ys) + Math.max(...ys)) / 2 : up ? Math.min(...ys) - defaultLen : Math.max(...ys) + defaultLen;
+          const toward = !hasStem ? 0 : up ? 1 : -1;
+          return (
+            <For each={[...Array(strokes).keys()]}>
+              {(i) => {
+                const off = toward ? toward * i * 6.5 : (i - (strokes - 1) / 2) * 6.5;
+                const inset = 3 / (x2 - x1);
+                return <line class="tremolo-beam" x1={x1 + 3} y1={y1 + off + (y2 - y1) * inset} x2={x2 - 3} y2={y2 + off - (y2 - y1) * inset} stroke={color()} stroke-width={3.4} />;
+              }}
+            </For>
+          );
+        })()}
+        {(() => {
+          if (!ev.gliss) return null;
+          const from = infos.reduce((a, b) => (b.pos > a.pos ? b : a));
+          const x1 = headX(from) + headW + (dots ? 10 : 3);
+          // into the next system the line only reaches the end of this one
+          if (!nextInSystem || nextInSystem.ev.kind !== "note") return !nextInSystem && next?.ev.kind === "note" ? glissLine(x1, from.y, Math.max(x1 + 14, m.x + m.width - 4), from.y, ev.gliss === "wavy", color()) : null;
+          const to = Math.max(...nextInSystem.ev.pitches.map((p) => staffIdx(part.percussion, p)));
+          const x2 = nextInSystem.x - 3 - (nextInSystem.accCols ? 10 * nextInSystem.accCols : 0);
+          return glissLine(x1, from.y, Math.max(x1 + 10, x2), bottomY - (to - nextInSystem.bottom) * (SP / 2), ev.gliss === "wavy", color());
+        })()}
         <For each={ledgers}>
           {(ly) => (
             <line x1={le.x - 4 - (anyDisp && !up ? headW : 0)} x2={le.x + headW + 4 + (anyDisp && up ? headW : 0)} y1={ly} y2={ly} stroke="var(--ink)" stroke-width={1.3} />

@@ -12,6 +12,7 @@ pub mod measures;
 pub mod pitches;
 pub mod holds;
 pub mod grace;
+pub mod effects;
 pub mod tempo;
 pub use tempo::TempoChange;
 pub use measures::{Barline, BarlineMark, MeasureLength};
@@ -169,6 +170,15 @@ pub struct Event {
     /// Grace notes played before the note, in writing order.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub grace: Vec<grace::Grace>,
+    /// The chord is rolled.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub arpeggio: Option<effects::Arpeggio>,
+    /// Repeated on itself, or alternating with the next note.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tremolo: Option<effects::Tremolo>,
+    /// Slides to the next note.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub gliss: Option<effects::Gliss>,
 }
 
 /// Guitar technique written on a tablature note.
@@ -429,7 +439,7 @@ pub fn tuplet_notated(ticks: u32, actual: u8, normal: u8) -> Option<u32> {
 
 impl Event {
     pub fn new(start: u32, ticks: u32, content: Content) -> Event {
-        Event { start, ticks, content, tuplet: None, extras: Vec::new(), dynamic: None, articulations: Vec::new(), lyrics: Vec::new(), text: None, strings: Vec::new(), tech: None, fermata: None, breath: None, grace: Vec::new() }
+        Event { start, ticks, content, tuplet: None, extras: Vec::new(), dynamic: None, articulations: Vec::new(), lyrics: Vec::new(), text: None, strings: Vec::new(), tech: None, fermata: None, breath: None, grace: Vec::new(), arpeggio: None, tremolo: None, gliss: None }
     }
 
     /// Written (notated) duration: the sounding duration scaled back by the tuplet ratio.
@@ -828,7 +838,7 @@ fn tuplet_rests(from: u32, to: u32, t: Tuplet) -> Result<Vec<Event>, EditError> 
     let mut off = o0;
     for piece in split_standard(o1 - o0) {
         let (a, b) = (t.tick_at(off), t.tick_at(off + piece));
-        out.push(Event { start: a, ticks: b - a, content: Content::Rest, tuplet: Some(t), extras: Vec::new(), dynamic: None, articulations: Vec::new(), lyrics: Vec::new(), text: None, strings: Vec::new(), tech: None, fermata: None, breath: None, grace: Vec::new() });
+        out.push(Event { start: a, ticks: b - a, content: Content::Rest, tuplet: Some(t), extras: Vec::new(), dynamic: None, articulations: Vec::new(), lyrics: Vec::new(), text: None, strings: Vec::new(), tech: None, fermata: None, breath: None, grace: Vec::new(), arpeggio: None, tremolo: None, gliss: None });
         off += piece;
     }
     Ok(out)
@@ -1046,7 +1056,7 @@ impl Score {
         }
         let mut next: Vec<Event> = events.iter().filter(|e| e.tuplet != Some(t) || e.start + e.ticks <= lo || e.start >= hi).cloned().collect();
         next.extend(tuplet_rests(lo, start, t)?);
-        next.push(Event { start, ticks: real, content, tuplet: Some(t), extras: Vec::new(), dynamic: None, articulations: Vec::new(), lyrics: Vec::new(), text: None, strings: Vec::new(), tech: None, fermata: None, breath: None, grace: Vec::new() });
+        next.push(Event { start, ticks: real, content, tuplet: Some(t), extras: Vec::new(), dynamic: None, articulations: Vec::new(), lyrics: Vec::new(), text: None, strings: Vec::new(), tech: None, fermata: None, breath: None, grace: Vec::new(), arpeggio: None, tremolo: None, gliss: None });
         next.extend(tuplet_rests(end, hi, t)?);
         next.sort_by_key(|e| e.start);
         *events = next;
@@ -1093,7 +1103,7 @@ impl Score {
         let each = span / normal as u32; // written value of one slot
         let t = Tuplet { actual, normal, start };
         let slots: Vec<Event> = (0..actual as u32)
-            .map(|i| Event { start: t.tick_at(i * each), ticks: t.tick_at((i + 1) * each) - t.tick_at(i * each), content: if i == 0 { e.content.clone() } else { Content::Rest }, tuplet: Some(t), extras: if i == 0 { e.extras.clone() } else { Vec::new() }, dynamic: if i == 0 { e.dynamic } else { None }, articulations: if i == 0 { e.articulations.clone() } else { Vec::new() }, lyrics: if i == 0 { e.lyrics.clone() } else { Vec::new() }, text: if i == 0 { e.text.clone() } else { None }, strings: Vec::new(), tech: None, fermata: if i == 0 { e.fermata } else { None }, breath: if i + 1 == actual as u32 { e.breath } else { None }, grace: if i == 0 { e.grace.clone() } else { Vec::new() } })
+            .map(|i| Event { start: t.tick_at(i * each), ticks: t.tick_at((i + 1) * each) - t.tick_at(i * each), content: if i == 0 { e.content.clone() } else { Content::Rest }, tuplet: Some(t), extras: if i == 0 { e.extras.clone() } else { Vec::new() }, dynamic: if i == 0 { e.dynamic } else { None }, articulations: if i == 0 { e.articulations.clone() } else { Vec::new() }, lyrics: if i == 0 { e.lyrics.clone() } else { Vec::new() }, text: if i == 0 { e.text.clone() } else { None }, strings: Vec::new(), tech: None, fermata: if i == 0 { e.fermata } else { None }, breath: if i + 1 == actual as u32 { e.breath } else { None }, grace: if i == 0 { e.grace.clone() } else { Vec::new() }, arpeggio: e.arpeggio.filter(|_| i == 0), tremolo: None, gliss: e.gliss.filter(|_| i == 0) })
             .collect();
         events.splice(idx..=idx, slots);
         Ok(())
@@ -1131,6 +1141,9 @@ impl Score {
         events[idx].strings.clear();
         events[idx].breath = None;
         events[idx].grace.clear();
+        events[idx].arpeggio = None;
+        events[idx].tremolo = None;
+        events[idx].gliss = None;
         // Merge adjacent plain rests back into standard values (tuplet events keep their slots).
         let mut merged: Vec<Event> = Vec::new();
         // A run of merged rests keeps the dynamic and markup of its first event.
@@ -1399,6 +1412,12 @@ impl Score {
             breath: None,
 
             grace: Vec::new(),
+
+            arpeggio: None,
+
+            tremolo: None,
+
+            gliss: None,
         };
         let mut new_events: Vec<Event> = Vec::new();
         // pieces of at most `max_n` slots; a note keeps its tie on the last piece only

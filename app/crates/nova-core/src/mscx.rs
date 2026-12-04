@@ -7,6 +7,7 @@
 
 use crate::holds::{Breath, Fermata};
 use crate::grace::{Grace, MAX_GRACES};
+use crate::effects::{Arpeggio, Gliss, Tremolo};
 use crate::io::{build_measures, ImportReport, Raw};
 use crate::*;
 use roxmltree::{Document, Node};
@@ -233,6 +234,34 @@ fn staff_text_of(n: Node) -> Option<String> {
     text
 }
 
+/// An arpeggio or tremolo element NovaScore draws itself.
+#[derive(Clone, Copy)]
+enum Native {
+    Arpeggio(Arpeggio),
+    Tremolo(Tremolo),
+}
+
+fn native_effect(n: Node) -> Option<Native> {
+    if !matches!(n.tag_name().name(), "Arpeggio" | "TremoloSingleChord" | "TremoloTwoChord" | "Tremolo") {
+        return None;
+    }
+    let subtype = text_of(n, "subtype")?;
+    if n.has_tag_name("Arpeggio") {
+        return Arpeggio::from_mscx(&subtype).map(Native::Arpeggio);
+    }
+    let strokes = |s: &str| match s {
+        "8" => Some(1u8),
+        "16" => Some(2),
+        "32" => Some(3),
+        _ => None,
+    };
+    match subtype.split_at_checked(1)? {
+        ("r", rest) => strokes(rest).map(|k| Native::Tremolo(Tremolo::Single(k))),
+        ("c", rest) => strokes(rest).map(|k| Native::Tremolo(Tremolo::Pair(k))),
+        _ => None,
+    }
+}
+
 fn artic_of(n: Node) -> Option<Artic> {
     let s = text_of(n, "subtype")?.to_lowercase();
     let s = s.strip_prefix("artic").unwrap_or(&s);
@@ -359,6 +388,9 @@ fn ignored_features(score: Node, preserve: bool, first_staff: &str) -> (Vec<&'st
         }
         // (a fermata with no chord or rest after it sits on the barline: not shown yet)
         if (n.has_tag_name("Fermata") && text_of(n, "subtype").is_some_and(|s| Fermata::from_mscx(&s).is_some()) && n.next_siblings().any(|s| s.has_tag_name("Chord") || s.has_tag_name("Rest"))) || (n.has_tag_name("Breath") && text_of(n, "symbol").is_some_and(|s| Breath::from_mscx(&s).is_some())) {
+            continue;
+        }
+        if native_effect(n).is_some() {
             continue;
         }
         if matches!(n.tag_name().name(), "grace8after" | "grace16after" | "grace32after") {
@@ -816,7 +848,8 @@ pub fn import_mscx_styled(text: &str, style: Option<String>) -> Result<ImportRep
                             }
                             let dt = text_of(el, "durationType").unwrap_or_default();
                             let measure_rest = dt == "measure";
-                            let written: f64 = if measure_rest {
+                            // (a chord with its own duration is half of a two-note tremolo)
+                            let written: f64 = if measure_rest || (is_chord && child(el, "duration").is_some()) {
                                 duration_ticks(el).unwrap_or(measure_len) as f64
                             } else {
                                 let base = base_ticks(&dt).unwrap_or(480) as f64;
@@ -878,7 +911,7 @@ pub fn import_mscx_styled(text: &str, style: Option<String>) -> Result<ImportRep
                             let rest = !is_chord || pitches.is_empty();
                             let mut extras: Vec<Extra> = std::mem::take(&mut pending);
                             if preserve {
-                                for c in el.children().filter(|c| c.is_element() && !CHORD_SKIP.contains(&c.tag_name().name()) && !((c.has_tag_name("Articulation") || c.has_tag_name("Ornament")) && artic_of(*c).is_some()) && lyric_of(*c).is_none()) {
+                                for c in el.children().filter(|c| c.is_element() && !CHORD_SKIP.contains(&c.tag_name().name()) && !((c.has_tag_name("Articulation") || c.has_tag_name("Ornament")) && artic_of(*c).is_some()) && lyric_of(*c).is_none() && native_effect(*c).is_none()) {
                                     extras.push(Extra { place: ExtraPlace::Inside, xml: src(c) });
                                 }
                                 for note in el.children().filter(|c| c.is_element() && c.has_tag_name("Note")) {
@@ -938,7 +971,7 @@ pub fn import_mscx_styled(text: &str, style: Option<String>) -> Result<ImportRep
                                         }
                                     }
                                 }
-                                raws.push(Raw { start: pos.max(0) as u32, ticks: real.max(0) as u32, pitches, rest, tie, tup, extras, dynamic: pending_dyn.take(), articulations, strings: if staves[si].tab { note_strings } else { Vec::new() }, text: pending_text.take(), tech: tech_read, fermata: pending_fermata.take().map(|f| f.0), breath: None, grace: Some(std::mem::take(&mut pending_grace)).filter(|_| !rest).unwrap_or_default(), lyrics: if rest { Vec::new() } else { el.children().filter_map(|c| lyric_of(c)).map(|(mut l, ext)| { if ext > 0 { l.extend_to = Some(SpPos { measure: mi, tick: (pos + real + ext as i64).max(0) as u32 }); } l }).collect() } });
+                                raws.push(Raw { start: pos.max(0) as u32, ticks: real.max(0) as u32, pitches, rest, tie, tup, extras, dynamic: pending_dyn.take(), articulations, strings: if staves[si].tab { note_strings } else { Vec::new() }, text: pending_text.take(), tech: tech_read, fermata: pending_fermata.take().map(|f| f.0), breath: None, grace: Some(std::mem::take(&mut pending_grace)).filter(|_| !rest).unwrap_or_default(), arpeggio: el.children().find_map(|c| match native_effect(c) { Some(Native::Arpeggio(a)) => Some(a), _ => None }), tremolo: el.children().find_map(|c| match native_effect(c) { Some(Native::Tremolo(t)) => Some(t), _ => None }), gliss: el.children().filter(|c| c.has_tag_name("Note") && !staves[si].tab).flat_map(|note| note.children()).find(|c| c.has_tag_name("Spanner") && c.attribute("type") == Some("Glissando") && child(*c, "next").is_some()).map(|c| if child(c, "Glissando").and_then(|g| text_of(g, "subtype")).as_deref() == Some("1") { Gliss::Wavy } else { Gliss::Straight }), lyrics: if rest { Vec::new() } else { el.children().filter_map(|c| lyric_of(c)).map(|(mut l, ext)| { if ext > 0 { l.extend_to = Some(SpPos { measure: mi, tick: (pos + real + ext as i64).max(0) as u32 }); } l }).collect() } });
                             }
                             pos += real;
                         }

@@ -109,6 +109,7 @@ const FIXED: Record<string, () => JSX.Element> = {
   "clef.set.tenor": clefIcon(0xe05c, 14),
 };
 
+const FX_ICON: Record<string, number> = { arpeggio: 0xe634, arpeggioup: 0xe635, arpeggiodown: 0xe636, tremolo1: 0xe220, tremolo2: 0xe221, tremolo3: 0xe222 };
 const GRACE_ICON: Record<string, number> = { acciaccatura: 0xe560, appoggiatura: 0xe562, grace4: 0xe1d5, grace16: 0xe1d9, grace32: 0xe1db };
 
 /** The symbol of a command, or `null` when it is better shown with its name. */
@@ -121,6 +122,7 @@ export function commandIcon(id: string): JSX.Element | null {
     const code = ARTIC_GLYPH[value]?.[0] ?? ORNAMENT_GLYPH[value];
     return code ? <Svg><Glyph code={code} y={ORNAMENT_GLYPH[value] ? 18 : 16} size={ORNAMENT_GLYPH[value] ? 22 : 30} /></Svg> : null;
   }
+  if (group === "fx" && FX_ICON[kind]) return <Svg><Glyph code={FX_ICON[kind]} y={18} size={22} /></Svg>;
   if (group === "grace" && GRACE_ICON[kind]) return <Svg><Glyph code={GRACE_ICON[kind]} y={20} size={24} /></Svg>;
   if (group === "mark" && kind === "hold") {
     const code = value === "comma" || value === "caesura" ? BREATH_GLYPH[value] : FERMATA_GLYPH[value === "angled" ? "short" : value === "square" ? "long" : "normal"][0];

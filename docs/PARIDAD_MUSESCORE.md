@@ -54,7 +54,7 @@ Leyenda: ✅ está · 🟡 parcial · ❌ falta
 | Articulaciones y ornamentos | 🟡 | 6 + 4 y trino; sin alteraciones en el adorno |
 | Calderones, respiraciones, cesuras | ✅ | Calderón normal, corto y largo (se oyen), coma y cesura; MusicXML y `.mscz`. No: calderón sobre la barra de compás, ajuste de la duración |
 | Notas de adorno (apoyaturas, mordentes escritos) | ✅ | Acciaccatura y apoyaturas (negra a fusa), grupos, ligadura a la nota; se oyen; MusicXML y `.mscz`. No: adornos posteriores, tablatura, cambiar el valor de uno ya puesto, crear acordes de adorno |
-| Trémolos, arpegios, glissandos | ❌ | Solo el deslizamiento de guitarra |
+| Trémolos, arpegios, glissandos | ✅ | Arpegio (normal, arriba, abajo), trémolo de 1–3 barras sobre una nota o entre dos, glissando recto u ondulado; se oyen; MusicXML y `.mscz`. No: arpegio entre dos pentagramas, corchetes, texto «gliss.», redoble |
 | Cabezas de nota y notas pequeñas | ❌ | Solo la cruz de percusión |
 | Repeticiones, casillas, D.C./D.S./coda | ✅ | |
 | Compás de repetición (%) | ❌ | |
