@@ -44,6 +44,31 @@ uiTest("en pantalla solo se dibujan los sistemas visibles", async (app, check) =
   check("al alejar se dibujan más", small.visible.length > back.visible.length, [back.visible.length, small.visible.length]);
 });
 
+uiTest("la página sigue a la reproducción", async (app, check) => {
+  await app.start(null);
+  // it needs notes: a score of rests alone has nothing to play and stops at once
+  await app.invoke("import_musicxml", { path: path.join(ROOT, "samples/long.musicxml") });
+  await app.invoke("set_tempo_at", { measure: 0, tick: 0, bpm: 300 });
+  await app.reload();
+  const scrolled = () => app.ev(`document.querySelector(".canvas").scrollTop`);
+  /** Whether the highlighted note or rest is inside the visible area. */
+  const playingVisible = () => app.ev(`(() => {
+    const view = document.querySelector(".canvas").getBoundingClientRect();
+    const r = document.querySelector('svg.score rect[fill="var(--play)"]')?.getBoundingClientRect();
+    return r ? r.top >= view.top && r.bottom <= view.bottom : null;
+  })()`);
+  check("empieza arriba", (await scrolled()) === 0);
+  await app.click('.topbar [data-command="play.toggle"]');
+  const seen = [];
+  // 48 measures at 300: 38 s
+  for (let i = 0; i < 12; i++) {
+    await sleep(2000);
+    seen.push([await scrolled(), await playingVisible()]);
+  }
+  check("la página baja", seen.at(-1)[0] > 500, seen);
+  check("lo que suena queda a la vista", seen.filter((s) => s[1] === false).length === 0 && seen.filter((s) => s[1]).length >= 8, seen);
+});
+
 uiTest("exportar a PDF sin interacción", async (app, check) => {
   const out = path.join(app.dir, "salida.pdf");
   execFileSync(EXE, [path.join(ROOT, "samples/piano.musicxml")], { env: { ...process.env, NOVASCORE_EXPORT_PDF: out, NOVASCORE_DATA_DIR: app.dir, WEBVIEW2_USER_DATA_FOLDER: path.join(app.dir, "webview") }, timeout: 90000 });

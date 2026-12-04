@@ -1,11 +1,11 @@
-import { createEffect, createMemo, createSignal, For, onCleanup, onMount, Show, Match, Switch, untrack } from "solid-js";
+import { createEffect, createMemo, createSignal, For, on, onCleanup, onMount, Show, Match, Switch, untrack } from "solid-js";
 import { DRUM_X } from "./drum";
 import { ACC_GLYPH, ARTIC_GLYPH, CLEFS, dynamicText, ORNAMENT_GLYPH } from "./glyphs";
 import { JOINED_GAP, baseOf, bottomLineIndex, cancelledSigns, LayoutResult, LBeam, LEvent, LLane, LMeasure, LSystem, LYRIC_CHAR_W, LYRIC_LINE, SP, TAB_LYRIC_DY, TAB_SP, tabHeight, staffIdx, STAFF_H } from "./layout";
 import { tabPositions } from "./tab";
 import { instruments, ClefKind, clefAt, chordName, ChordMark, Cursor, EventData, JUMP_TEXT, keyAt, lyricCovers, measureLen, measureNumber, notatedTicks, partKeyAt, Pitch, PPQ, pitchMidi, Score, Spanner, SpPos, voiceEvents } from "./types";
 import { findEvent, Mark, Selection } from "./selection";
-import { systemsInBand } from "./viewport";
+import { followScroll, systemsInBand } from "./viewport";
 
 const g = (cp: number) => String.fromCodePoint(cp);
 const g2 = g;
@@ -131,6 +131,33 @@ export function ScoreView(props: Props) {
     const margin = view.height / 2;
     setBand(systemsInBand(props.layout.systems.map((s) => s.top), props.layout.height, (view.top - margin - box.top) / scale, (view.bottom + margin - box.top) / scale));
   };
+  // while playing, the page follows the music: it moves when the music reaches a system that is not all on screen
+  let followed = -1;
+  createEffect(
+    on(
+      () => props.playing,
+      (playing) => {
+        if (!playing) {
+          followed = -1;
+          return;
+        }
+        const measure = Number(playing.split(":")[0]);
+        const i = props.layout.systems.findIndex((s) => s.measures.some((m) => m.index <= measure && measure < m.index + (m.restSpan ?? 1)));
+        const canvas = svg.closest(".canvas");
+        // only on reaching another system, so that scrolling by hand is not fought on every note
+        if (i < 0 || i === followed || !canvas) return;
+        followed = i;
+        const box = svg.getBoundingClientRect();
+        const view = canvas.getBoundingClientRect();
+        const scale = box.width / props.layout.width;
+        const sys = props.layout.systems[i];
+        const end = props.layout.systems[i + 1]?.top ?? props.layout.height;
+        const dy = followScroll(box.top + (sys.top - 40) * scale - view.top, box.top + (end - 40) * scale - view.top, view.height);
+        if (dy) canvas.scrollBy({ top: dy, behavior: "smooth" });
+      },
+    ),
+  );
+
   onMount(() => {
     if (props.printMode) return;
     const canvas = svg.closest(".canvas");

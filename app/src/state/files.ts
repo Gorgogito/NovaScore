@@ -211,7 +211,9 @@ export function createFiles(ed: Editor) {
     }
   };
   const chooseAudiveris = async () => {
-    const path = await open({ multiple: false, title: "Ejecutable de Audiveris" });
+    // on Windows only programs can be picked, so the score cannot be chosen here by mistake
+    const filters = navigator.userAgent.includes("Windows") ? [{ name: "Programa Audiveris (Audiveris.exe)", extensions: ["exe", "bat", "cmd"] }] : undefined;
+    const path = await open({ multiple: false, title: "Programa Audiveris (no la partitura)", filters });
     if (typeof path !== "string") return;
     try {
       const st = await api.setOmrPath(path);

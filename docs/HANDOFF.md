@@ -333,6 +333,15 @@ El punto 4 va por bloques: **4a** duración y barra por compás (hecho), 4b camb
 - Aisladas de los datos del usuario: `NOVASCORE_DATA_DIR` (nuevo, mueve la copia de recuperación) y `WEBVIEW2_USER_DATA_FOLDER`, en una carpeta temporal que se borra al terminar.
 - No cubren: teclado físico, sonido (salvo la duración de la reproducción), importar audio u OMR desde la interfaz, ni la apariencia (no comparan imágenes). La comparación de 159 estados de teclado usada al reorganizar `App.tsx` no se incluyó: es una foto de un momento, no una especificación.
 
+### La página sigue a la reproducción y elección de Audiveris (2026-12-03)
+
+- Al reproducir, la página se desplaza cuando la música llega a un sistema que no se ve entero (`followScroll` en `src/viewport.ts`, efecto en `ScoreView.tsx`). Solo actúa al cambiar de sistema, para no pelear con el desplazamiento manual.
+- OMR: ya no se puede guardar como ejecutable de Audiveris un archivo que no lo es (por ejemplo, la propia partitura en PDF); en Windows el selector solo muestra `.exe/.bat/.cmd`, y un ajuste erróneo ya guardado se ignora.
+- OMR: también se busca Audiveris extraído sin instalador, en `%LOCALAPPDATA%\Audiveris-*\Audiveris\Audiveris.exe`.
+- Comprobado: `tsc`, 17 pruebas del frontend, 14 de `src-tauri` (1 omitida) y 11 de la interfaz.
+- Sin probar: a mano; el selector de Audiveris en la aplicación; el desplazamiento horizontal (no se sigue).
+- Visto y sin tocar: la reproducción sigue las notas de la voz principal del primer pentagrama, y una partitura solo de silencios se detiene al instante.
+
 ### Requisitos de hardware orientativos
 Basic Pitch: CPU, ~1–2 GB RAM. Demucs/MT3/piano de alta precisión: GPU NVIDIA con ≥6–8 GB VRAM recomendable. Audiveris: Java 17+, ~2 GB RAM.
 

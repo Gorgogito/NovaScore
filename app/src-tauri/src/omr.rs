@@ -40,10 +40,21 @@ fn load_settings(dir: &Path) -> Settings {
     std::fs::read_to_string(settings_path(dir)).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default()
 }
 
+/// Whether the file can be launched as Audiveris. Guards against saving the score itself as the program.
+fn is_program(p: &Path) -> bool {
+    let ext = p.extension().map(|e| e.to_string_lossy().to_lowercase()).unwrap_or_default();
+    let launchable = if cfg!(windows) { matches!(ext.as_str(), "exe" | "bat" | "cmd") } else { !OMR_EXTENSIONS.contains(&ext.as_str()) };
+    launchable && p.is_file()
+}
+
 pub fn set_audiveris_path(dir: &Path, path: Option<String>) -> Result<(), String> {
     if let Some(p) = &path {
         if !Path::new(p).is_file() {
             return Err(format!("«{p}» no es un archivo."));
+        }
+        if !is_program(Path::new(p)) {
+            let expected = if cfg!(windows) { "Audiveris.exe" } else { "el ejecutable «Audiveris»" };
+            return Err(format!("«{p}» no es el programa Audiveris. Aquí se elige {expected}, no la partitura: la partitura se elige después, con «Importar partitura impresa»."));
         }
     }
     std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
@@ -59,6 +70,12 @@ fn default_locations() -> Vec<PathBuf> {
             if let Ok(base) = std::env::var(var) {
                 v.push(Path::new(&base).join("Audiveris").join("Audiveris.exe"));
             }
+        }
+        // extracted without the installer, e.g. %LOCALAPPDATA%\Audiveris-5.11.0\Audiveris\Audiveris.exe
+        if let Ok(base) = std::env::var("LOCALAPPDATA") {
+            let mut folders: Vec<PathBuf> = std::fs::read_dir(base).into_iter().flatten().flatten().filter(|e| e.file_name().to_string_lossy().starts_with("Audiveris-")).map(|e| e.path()).collect();
+            folders.sort_by_key(|p| std::cmp::Reverse(natural_key(&p.to_string_lossy())));
+            v.extend(folders.into_iter().map(|f| f.join("Audiveris").join("Audiveris.exe")));
         }
     } else if cfg!(target_os = "macos") {
         v.push(PathBuf::from("/Applications/Audiveris.app/Contents/MacOS/Audiveris"));
@@ -86,7 +103,8 @@ fn on_path(names: &[&str]) -> Option<PathBuf> {
 
 /// Audiveris: ajuste del usuario, variable `AUDIVERIS`, PATH y rutas habituales (en ese orden).
 pub fn find_audiveris(dir: &Path) -> Option<(PathBuf, &'static str)> {
-    if let Some(p) = load_settings(dir).audiveris.map(PathBuf::from).filter(|p| p.is_file()) {
+    // a saved path that cannot be a program (an earlier mistake) is ignored: the search goes on
+    if let Some(p) = load_settings(dir).audiveris.map(PathBuf::from).filter(|p| is_program(p)) {
         return Some((p, "configurada"));
     }
     if let Some(p) = std::env::var_os("AUDIVERIS").map(PathBuf::from).filter(|p| p.is_file()) {
@@ -385,6 +403,19 @@ mod tests {
     fn recognizes_image_and_pdf_extensions() {
         assert!(is_omr_path("C:\\x\\Partitura.PDF") && is_omr_path("a.png") && is_omr_path("a.JPEG") && is_omr_path("a.tif"));
         assert!(!is_omr_path("a.wav") && !is_omr_path("a.musicxml") && !is_omr_path("pdf"));
+    }
+
+    #[test]
+    fn a_score_is_never_taken_for_the_program() {
+        let d = scratch("not-a-program");
+        let pdf = d.join("Bach.pdf");
+        std::fs::write(&pdf, b"%PDF-1.4").unwrap();
+        let text = pdf.to_string_lossy().into_owned();
+        assert!(set_audiveris_path(&d, Some(text.clone())).unwrap_err().contains("no es el programa"));
+        // saved by an earlier version: it is skipped, whatever else the search finds
+        std::fs::write(settings_path(&d), serde_json::to_string(&Settings { audiveris: Some(text) }).unwrap()).unwrap();
+        assert_ne!(find_audiveris(&d).map(|f| f.0), Some(pdf));
+        let _ = std::fs::remove_dir_all(&d);
     }
 
     #[test]
