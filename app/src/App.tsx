@@ -17,6 +17,8 @@ import { MenuBar } from "./ui/MenuBar";
 import { HelpDialog } from "./ui/HelpDialog";
 import { MeasureDialog } from "./ui/MeasureDialog";
 import { ScoreDialog } from "./ui/ScoreDialog";
+import { PageDialog } from "./ui/PageDialog";
+import { DEFAULT_SETUP } from "./paginate";
 import { createMidi } from "./state/midi";
 import { LeftPanel } from "./ui/LeftPanel";
 import { TextEditors } from "./ui/TextEditors";
@@ -35,18 +37,20 @@ export default function App() {
   const [help, setHelp] = createSignal<Help | null>(null);
   const [measureDialog, setMeasureDialog] = createSignal(false);
   const [scoreDialog, setScoreDialog] = createSignal(false);
+  const [pageDialog, setPageDialog] = createSignal(false);
   /** Something else has the focus: what is played must not end up in the score. */
-  const busy = () => !!(measureDialog() || scoreDialog() || help() || !ed.score() || files.modalOpen() || assistant.issues() || ["INPUT", "SELECT"].includes(document.activeElement?.tagName ?? ""));
+  const busy = () => !!(measureDialog() || scoreDialog() || pageDialog() || help() || !ed.score() || files.modalOpen() || assistant.issues() || ["INPUT", "SELECT"].includes(document.activeElement?.tagName ?? ""));
   const midi = createMidi(ed, playback, busy);
-  const ctx: AppContext = { midi, ed, files, assistant, fret, text, playback, zoom, setZoom, panel, setPanel, help, setHelp, measureDialog, setMeasureDialog, scoreDialog, setScoreDialog };
+  const ctx: AppContext = { midi, ed, files, assistant, fret, text, playback, zoom, setZoom, panel, setPanel, help, setHelp, measureDialog, setMeasureDialog, scoreDialog, setScoreDialog, setPageDialog };
   const registry = createAppCommands(ctx);
   const menus = buildMenus(registry);
   const { Cell } = createCommandControls(registry);
 
   // ---- keyboard ----------------------------------------------------------
   const onKey = async (e: KeyboardEvent) => {
-    if (measureDialog() || scoreDialog()) {
+    if (measureDialog() || scoreDialog() || pageDialog()) {
       if (e.key === "Escape") {
+        setPageDialog(false);
         setMeasureDialog(false);
         setScoreDialog(false);
       }
@@ -97,7 +101,7 @@ export default function App() {
           </Show>
           <main class="canvas">
             <Show when={ed.score() && ed.layout()} fallback={<p class="loading">Cargando…</p>}>
-              <div class="page" style={{ width: `${zoom()}%` }}>
+              <div class="page" classList={{ paged: ed.pageView() }} style={{ width: `${zoom()}%` }}>
                 <ScoreView score={ed.shown()!} layout={ed.layout()!} cursor={ed.cursor()} chosen={ed.chosenIndex()} chosenGrace={ed.chosenGrace()} onGrace={ed.chooseGrace} selection={ed.selection()} playing={playback.playing()} inputMode={ed.inputMode()} onPick={ed.onPick} onPickMeasure={ed.selectMeasure} onEditHeader={() => setScoreDialog(true)} onDragPitch={ed.dragPitch} onMark={ed.selectMark} mark={ed.mark()} onChordClick={(c, x, y) => text.openChordEditor(c.measure, c.tick, x, y)} onTabClick={ed.cycleString} fretLine={fret.fretMode() && fret.tuning() ? { part: ed.cursor().part, string: fret.fretString() } : null} />
               </div>
             </Show>
@@ -137,6 +141,17 @@ export default function App() {
             setScoreDialog(false);
             // nothing changed: no undo step and no unsaved mark
             if (title.trim() !== ed.score()!.title || composer.trim() !== ed.score()!.composer) void ed.run(api.setHeader(title, composer));
+          }}
+        />
+      </Show>
+      <Show when={pageDialog() && ed.score()}>
+        <PageDialog
+          page={ed.score()!.page}
+          onCancel={() => setPageDialog(false)}
+          onApply={(page) => {
+            setPageDialog(false);
+            // nothing changed: no undo step and no unsaved mark
+            if (JSON.stringify(page) !== JSON.stringify(ed.score()!.page ?? (page ? DEFAULT_SETUP : null))) void ed.run(api.setPage(page));
           }}
         />
       </Show>

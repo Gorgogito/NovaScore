@@ -186,3 +186,11 @@ button.primary { background: var(--accent); border-color: var(--accent); color: 
 .measure-dialog .hint { font-size: 12px; color: var(--text-dim); max-width: 340px; margin: 0; }
 .measure-dialog .actions { align-items: center; }
 .palette-cells .cell.wide-cell { grid-column: 1 / -1; min-height: 28px; }
+
+/* page view: the score draws its own sheets */
+.page.paged { background: transparent; box-shadow: none; border-radius: 0; }
+.paged .sheet rect { filter: drop-shadow(0 3px 12px rgba(0, 0, 0, .45)); }
+.dialog.page-dialog { width: 420px; }
+.page-dialog .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.page-dialog input, .page-dialog select { width: 100%; box-sizing: border-box; }
+.page-dialog .hint { font-size: 12px; color: var(--text-dim); margin: 0; }

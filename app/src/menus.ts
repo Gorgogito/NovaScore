@@ -15,7 +15,7 @@ export function buildMenus(registry: Registry): Menu[] {
   return [
     {
       label: "Archivo",
-      items: ["file.new", "file.open", { label: "Abrir reciente", items: group("file.recent.") }, "file.save", "file.saveAs", "file.properties", S, { label: "Importar", items: group("file.import.") }, { label: "Exportar", items: group("file.export.") }, { label: "Partes en PDF", items: group("file.parts.") }],
+      items: ["file.new", "file.open", { label: "Abrir reciente", items: group("file.recent.") }, "file.save", "file.saveAs", "file.properties", "file.page", S, { label: "Importar", items: group("file.import.") }, { label: "Exportar", items: group("file.export.") }, { label: "Partes en PDF", items: group("file.parts.") }],
     },
     {
       label: "Editar",
@@ -23,14 +23,14 @@ export function buildMenus(registry: Registry): Menu[] {
     },
     {
       label: "Ver",
-      items: ["view.palettes", "view.instruments", "view.assistant", S, "view.zoomIn", "view.zoomOut", "view.zoomReset", { label: "Números de compás", items: group("numbers.") }, S, "play.toggle", "play.rewind"],
+      items: ["view.palettes", "view.instruments", "view.assistant", "view.pages", S, "view.zoomIn", "view.zoomOut", "view.zoomReset", { label: "Números de compás", items: group("numbers.") }, S, "play.toggle", "play.rewind"],
     },
     {
       label: "Añadir",
       items: [
         { label: "Notas", items: ["note.input", ...group("note.duration."), "note.dot", "note.doubleDot", S, "note.doubleFlat", "note.flat", "note.natural", "note.sharp", "note.doubleSharp", S, "note.rest", "note.tie"] },
         { label: "Grupos irregulares", items: group("note.tuplet.") },
-        { label: "Compases", items: ["measure.insert", "measure.insertAfter", S, "measure.append", "edit.addMeasures"] }, S,
+        { label: "Compases", items: ["measure.insert", "measure.insertAfter", S, "measure.append", "edit.addMeasures"] }, { label: "Saltos de sistema y de página", items: ["layout.systemBreak", "layout.pageBreak"] }, S,
         { label: "Clave", items: [...group("clef.set."), "clef.remove"] }, { label: "Armadura", items: group("key.set.") }, { label: "Indicación de compás", items: group("time.set.") }, { label: "Barras de compás", items: group("barline.") }, "measure.properties", { label: "Tempo", items: [...group("tempo.set."), "tempo.remove"] }, S,
         { label: "Dinámica", items: group("mark.dynamic.") }, { label: "Articulación", items: group("mark.artic.") }, { label: "Calderones y respiraciones", items: group("mark.hold.") }, { label: "Notas de adorno", items: group("grace.") }, { label: "Arpegios, trémolos y glissandos", items: group("fx.") },
         { label: "Líneas", items: ["mark.slur", "mark.crescendo", "mark.decrescendo", S, ...group("mark.line.")] },

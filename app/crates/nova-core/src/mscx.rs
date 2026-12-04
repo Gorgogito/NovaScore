@@ -5,6 +5,7 @@
 //! Everything else (dynamics, slurs, articulations, lyrics, repeats...) is reported in the
 //! import warnings instead of being silently dropped.
 
+use crate::page::{LayoutBreak, PageSetup};
 use crate::engraving::{BeamMode, Numbering, StemDir};
 use crate::holds::{Breath, Fermata};
 use crate::grace::{Grace, MAX_GRACES};
@@ -233,6 +234,14 @@ fn staff_text_of(n: Node) -> Option<String> {
         }
     }
     text
+}
+
+/// A line or page break of a measure.
+fn break_of(n: Node) -> Option<LayoutBreak> {
+    if !n.has_tag_name("LayoutBreak") {
+        return None;
+    }
+    LayoutBreak::from_mscx(text_of(n, "subtype")?.trim())
 }
 
 /// MuseScore's gradual tempo changes: the ones that speed up and, all the rest, that slow down.
@@ -515,7 +524,10 @@ pub fn import_mscx_styled(text: &str, style: Option<String>) -> Result<ImportRep
     let mut warnings: Vec<String> = Vec::new();
     let mut score = Score::new("Sin título", TimeSig { num: 4, den: 4 }, 0, 0);
     score.parts.clear();
-    score.numbering = style.as_deref().and_then(Numbering::from_style);
+    // version 4 keeps the style in its own file; older ones inside the score
+    let style_text = style.clone().or_else(|| child(score_el, "Style").map(src));
+    score.numbering = style_text.as_deref().and_then(Numbering::from_style);
+    score.page = style_text.as_deref().and_then(PageSetup::from_style);
     if preserve {
         score.ms_style = style;
     }
@@ -615,6 +627,7 @@ pub fn import_mscx_styled(text: &str, style: Option<String>) -> Result<ImportRep
     let mut length_map: std::collections::BTreeMap<usize, u32> = Default::default();
     let mut barline_map: std::collections::BTreeMap<usize, Barline> = Default::default();
     let mut rehearsals: std::collections::BTreeMap<usize, String> = Default::default();
+    let mut breaks: std::collections::BTreeMap<usize, LayoutBreak> = Default::default();
     let mut harmony_chords: Vec<crate::chords::ChordMark> = Vec::new();
     let mut raw_staves: Vec<Vec<Vec<Vec<Raw>>>> = (0..staves.len()).map(|_| Vec::new()).collect(); // staff -> voice -> measure -> events
     let mut measure_extras: Vec<Vec<Vec<String>>> = (0..staves.len()).map(|_| Vec::new()).collect(); // staff -> measure -> fragments
@@ -682,13 +695,16 @@ pub fn import_mscx_styled(text: &str, style: Option<String>) -> Result<ImportRep
             if preserve {
                 let frags: Vec<String> = me
                     .children()
-                    .filter(|c| c.is_element() && !matches!(c.tag_name().name(), "voice" | "Spanner" | "startRepeat" | "endRepeat") && marker_of(*c).is_none() && jump_of(*c).is_none())
+                    .filter(|c| c.is_element() && !matches!(c.tag_name().name(), "voice" | "Spanner" | "startRepeat" | "endRepeat") && marker_of(*c).is_none() && jump_of(*c).is_none() && break_of(*c).is_none())
                     .map(src)
                     .collect();
                 while measure_extras[si].len() <= mi {
                     measure_extras[si].push(Vec::new());
                 }
                 measure_extras[si][mi] = frags;
+            }
+            if let Some(kind) = me.children().find_map(break_of) {
+                breaks.entry(mi).or_insert(kind);
             }
             // Navigation: segno, coda, fine and D.C./D.S. are measure children
             while measure_nav[si].len() <= mi {
@@ -1190,6 +1206,11 @@ pub fn import_mscx_styled(text: &str, style: Option<String>) -> Result<ImportRep
             if let Some(me) = measures.get_mut(mi) {
                 me.markers = marks.clone();
                 me.jump = *jump;
+            }
+        }
+        for (&mi, &kind) in &breaks {
+            if let Some(me) = measures.get_mut(mi) {
+                me.layout_break = Some(kind);
             }
         }
         for (&mi, text) in &rehearsals {

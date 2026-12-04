@@ -441,6 +441,15 @@ Con esto están hechos todos los bloques de la fase 1. **Falta comprobar su crit
 - Interfaz: Añadir ▸ Texto y ▸ Plicas y vigas, Ver ▸ Números de compás; X invierte la plica, Ctrl+Shift+T sistema, Ctrl+E expresión, Ctrl+M marca.
 - Verificado: pruebas del núcleo, `tests/ui/engraving.test.js`, PDF de `samples/marcas.musicxml`; MuseScore 4.6 conserva las marcas al volver a guardar. No se ha escuchado a oído ni probado a mano; la numeración elegida no se ha comprobado abriéndola en MuseScore.
 
+### Paridad con MuseScore, fase 3 (a): página y saltos (2026-12-04)
+La fase 3 (grabado y página) va en cuatro bloques: **a** página y saltos (hecho), **b** evitar colisiones, **c** ajuste manual y panel de propiedades, **d** estilo, marcos, encabezado/pie y formato de texto.
+- Modelo: `Score.page: Option<PageSetup>` (centésimas de mm) y `Measure.layout_break` (`nova-core/src/page.rs`). Sin `page`, la partitura se dibuja como siempre (equivale a A4, márgenes 6,3 mm y espacio 2,1 mm).
+- Geometría en unidades de maquetación (10 = un espacio de pentagrama): `src/paginate.ts::pageGeometry`; `src/pages.ts::layoutOnPage` la usan la pantalla y el PDF. `stackPages` apila las hojas en un solo SVG (vista de página); `paginate` las separa para imprimir.
+- Importar un archivo de MuseScore adopta su página (A4, márgenes 15 mm, espacio 1,75 mm por defecto) y sus saltos: se ve distinto que antes, con el pentagrama algo menor. En MusicXML, `<defaults>` y `<print new-system/new-page>`.
+- Las partes en PDF usan el mismo papel pero no heredan los saltos.
+- Interfaz: Archivo ▸ Configuración de página, Añadir ▸ Saltos (Enter, Ctrl+Enter), Ver ▸ Vista de página (activa por defecto; se recuerda).
+- Verificado: pruebas del núcleo y del frontend, `tests/ui/page.test.js`, PDF de `samples/pagina.musicxml`; MuseScore 4.6 conserva página, márgenes, saltos y numeración. No probado a mano ni con una partitura larga real.
+
 ### Requisitos de hardware orientativos
 Basic Pitch: CPU, ~1–2 GB RAM. Demucs/MT3/piano de alta precisión: GPU NVIDIA con ≥6–8 GB VRAM recomendable. Audiveris: Java 17+, ~2 GB RAM.
 

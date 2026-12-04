@@ -2,6 +2,7 @@
 
 use serde::{Deserialize, Serialize};
 
+use crate::page::{set_style_values, style_value};
 use crate::selection::EventRef;
 use crate::{Content, EditError, Event, Score, TimeSig};
 
@@ -96,9 +97,20 @@ impl Numbering {
         }
     }
 
+    pub fn from_name(s: &str) -> Option<Numbering> {
+        match s {
+            "all" => Some(Numbering::All),
+            "system" => Some(Numbering::System),
+            "five" => Some(Numbering::Five),
+            "ten" => Some(Numbering::Ten),
+            "hidden" => Some(Numbering::Hidden),
+            _ => Option::None,
+        }
+    }
+
     /// The numbering a MuseScore style file asks for, when it says anything about it.
     pub fn from_style(style: &str) -> Option<Numbering> {
-        let value = |tag: &str| style.split_once(&format!("<{tag}>"))?.1.split_once('<')?.0.trim().parse::<u32>().ok();
+        let value = |tag: &str| style_value(style, tag)?.parse::<u32>().ok();
         let [show, system, interval] = NUMBER_TAGS.map(value);
         if show == Some(0) {
             Some(Numbering::Hidden)
@@ -117,30 +129,8 @@ impl Numbering {
 
     /// A MuseScore style file with this numbering, made from the one the score came with, if any.
     pub fn apply_to_style(self, style: Option<&str>) -> String {
-        let mut out = style.map_or_else(|| "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<museScore version=\"4.60\">\n  <Style>\n    </Style>\n  </museScore>\n".to_string(), str::to_string);
-        for (tag, value) in NUMBER_TAGS.iter().zip(self.style_values()) {
-            let (open, close) = (format!("<{tag}>"), format!("</{tag}>"));
-            match (out.find(&open), out.find(&close)) {
-                (Some(a), Some(b)) if a < b => out.replace_range(a + open.len()..b, &value.to_string()),
-                _ => {
-                    if let Some(at) = out.find("</Style>") {
-                        out.insert_str(at, &format!("{open}{value}{close}\n    "));
-                    }
-                }
-            }
-        }
-        out
-    }
-
-    pub fn from_name(s: &str) -> Option<Numbering> {
-        match s {
-            "all" => Some(Numbering::All),
-            "system" => Some(Numbering::System),
-            "five" => Some(Numbering::Five),
-            "ten" => Some(Numbering::Ten),
-            "hidden" => Some(Numbering::Hidden),
-            _ => None,
-        }
+        let values: Vec<(&str, String)> = NUMBER_TAGS.iter().zip(self.style_values()).map(|(tag, v)| (*tag, v.to_string())).collect();
+        set_style_values(style, &values)
     }
 }
 

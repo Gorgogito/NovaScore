@@ -63,6 +63,7 @@ export interface Measure {
   /** Jump taken at the end of the measure. */
   jump?: Jump;
   rehearsal?: string;
+  layout_break?: LayoutBreak;
 }
 
 export type Marker = "Segno" | "Coda" | "ToCoda" | "Fine";
@@ -104,6 +105,9 @@ export const voiceCount = (m: Measure): number => {
 
 export type SpannerKind = "slur" | "crescendo" | "decrescendo" | "ottava8va" | "ottava8vb" | "ottava15ma" | "ottava15mb" | "pedal" | "trill" | "volta" | "ritardando" | "accelerando";
 export type StemDir = "up" | "down";
+export type LayoutBreak = "system" | "page";
+/** The page of a score, in hundredths of a millimetre. */
+export interface PageSetup { width: number; height: number; left: number; right: number; top: number; bottom: number; space: number }
 export type BeamMode = "begin" | "mid" | "none";
 export type TextKind = "staff" | "system" | "expression";
 export type Numbering = "all" | "system" | "five" | "ten" | "hidden";
@@ -224,6 +228,7 @@ export interface Score {
   /** Chord symbols above the first staff; each lasts until the next one. */
   chords?: ChordMark[];
   numbering?: Numbering;
+  page?: PageSetup;
 }
 
 export interface ChordMark {
@@ -267,7 +272,8 @@ export const extractParts = (s: Score, indices: number[]): Score => {
   return {
     ...s,
     title: chosen.length === 1 ? `${s.title} — ${s.parts[chosen[0][0]].name}` : s.title,
-    parts: chosen.flat().map((i) => s.parts[i]),
+    // the breaks were chosen for the full score
+    parts: chosen.flat().map((i) => ({ ...s.parts[i], measures: s.parts[i].measures.map((m) => (m.layout_break ? { ...m, layout_break: undefined } : m)) })),
   };
 };
 

@@ -1,5 +1,6 @@
 //! Playback flattening, MIDI export and MusicXML import/export.
 
+use crate::page::{LayoutBreak, PageSetup};
 use crate::engraving::{beam_span, joins, BeamMode, Numbering, StemDir};
 use crate::holds::{Breath, Fermata};
 use crate::grace::{Grace, MAX_GRACES};
@@ -763,6 +764,9 @@ pub fn export_musicxml(score: &Score) -> String {
     let _ = writeln!(x, "  <work><work-title>{}</work-title></work>", esc(&score.title));
     let composer = if score.composer.is_empty() { String::new() } else { format!("<creator type=\"composer\">{}</creator>", esc(&score.composer)) };
     let _ = writeln!(x, "  <identification>{composer}<encoding><software>NovaScore</software></encoding></identification>");
+    if let Some(page) = score.page {
+        let _ = writeln!(x, "{}", page.to_xml());
+    }
     let chans = score.midi_channels();
     x.push_str("  <part-list>\n");
     let instruments = score.instruments();
@@ -905,6 +909,11 @@ pub fn export_musicxml(score: &Score) -> String {
                     // el acorde se escribe antes del evento que suena en su tick, con desplazamiento si cae a mitad
                     for c in score.chords.iter().filter(|c| c.measure == mi && e.start <= c.tick && c.tick < e.start + e.ticks) {
                         x.push_str(&xml_harmony(c, score.key_at(mi), c.tick - e.start));
+                    }
+                }
+                if v == 0 && ei == 0 && mi > 0 {
+                    if let Some(b) = part.measures[mi - 1].layout_break {
+                        let _ = writeln!(x, "      <print {}=\"yes\"/>", if b == LayoutBreak::Page { "new-page" } else { "new-system" });
                     }
                 }
                 if pi == 0 && v == 0 && ei == 0 {
@@ -1422,9 +1431,30 @@ pub(crate) fn build_measures(voices: &[Vec<Vec<Raw>>], max_measures: usize, lens
           while extra.last().map_or(false, |v| v.is_empty()) {
               extra.pop();
           }
-          out.push(Measure { events: first, voices: extra, extras: Vec::new(), start_repeat: false, end_repeat: 0, markers: Vec::new(), jump: None, rehearsal: None });
+          out.push(Measure { events: first, voices: extra, extras: Vec::new(), start_repeat: false, end_repeat: 0, markers: Vec::new(), jump: None, rehearsal: None, layout_break: None });
         }
     out
+}
+
+/// The page of `<defaults>`, whose lengths are in tenths of the scaling.
+fn xml_page(root: roxmltree::Node) -> Option<PageSetup> {
+    let defaults = root.children().find(|c| c.has_tag_name("defaults"))?;
+    let number = |from: roxmltree::Node, name: &str| from.descendants().find(|c| c.has_tag_name(name)).and_then(|c| c.text()).and_then(|t| t.trim().parse::<f64>().ok()).filter(|v| v.is_finite() && *v >= 0.0);
+    let scale = number(defaults, "millimeters")? / number(defaults, "tenths")?.max(1.0);
+    let layout = defaults.children().find(|c| c.has_tag_name("page-layout"))?;
+    let hundredths = |v: f64| (v * scale * 100.0).round() as u32;
+    let margins = layout.children().find(|c| c.has_tag_name("page-margins"));
+    let margin = |name: &str| margins.and_then(|m| number(m, name)).map_or(PageSetup::A4.left, hundredths);
+    PageSetup {
+        width: hundredths(number(layout, "page-width")?),
+        height: hundredths(number(layout, "page-height")?),
+        left: margin("left-margin"),
+        right: margin("right-margin"),
+        top: margin("top-margin"),
+        bottom: margin("bottom-margin"),
+        space: hundredths(10.0),
+    }
+    .checked()
 }
 
 pub fn import_musicxml(text: &str) -> Result<ImportReport, String> {
@@ -1491,6 +1521,8 @@ pub fn import_musicxml(text: &str) -> Result<ImportReport, String> {
     let mut barline_map: std::collections::BTreeMap<usize, Barline> = Default::default();
     let mut rehearsals: std::collections::BTreeMap<usize, String> = Default::default();
     let mut numbering: Option<Numbering> = None;
+    // measure -> the break after it
+    let mut breaks: std::collections::BTreeMap<usize, LayoutBreak> = Default::default();
     // stems and beams of other programs are their automatic ones: only NovaScore files say what was chosen by hand
     let own_file = root.descendants().any(|n| n.has_tag_name("software") && n.text() == Some("NovaScore"));
     let mut file_beams: std::collections::HashMap<(usize, usize, usize, u32), String> = Default::default();
@@ -1804,6 +1836,11 @@ pub fn import_musicxml(text: &str) -> Result<ImportReport, String> {
                         }
                     }
                     "print" => {
+                        let new_page = el.attribute("new-page") == Some("yes");
+                        if mi > 0 && (new_page || el.attribute("new-system") == Some("yes")) {
+                            let kind = if new_page { LayoutBreak::Page } else { LayoutBreak::System };
+                            breaks.insert(mi - 1, kind);
+                        }
                         if let Some(n) = el.descendants().find(|n| n.has_tag_name("measure-numbering")).and_then(|n| n.text()) {
                             match n.trim() {
                                 "system" => numbering = Some(Numbering::System),
@@ -2188,6 +2225,7 @@ pub fn import_musicxml(text: &str) -> Result<ImportReport, String> {
     }
     score.set_tempo_marks(tempo_marks, max_measures);
     score.numbering = numbering;
+    score.page = xml_page(root);
     // the final barline of the last measure is the usual one
     score.barlines = barline_map.into_iter().filter(|&(m, k)| m < max_measures && !(k == Barline::Final && m + 1 == max_measures)).map(|(measure, kind)| BarlineMark { measure, kind }).collect();
     let lens: Vec<u32> = (0..max_measures).map(|i| score.measure_len(i)).collect();
@@ -2222,6 +2260,11 @@ pub fn import_musicxml(text: &str) -> Result<ImportReport, String> {
                         file_beams.insert((si, m, v, r.start), b.clone());
                     }
                 }
+            }
+        }
+        for (&m, &kind) in &breaks {
+            if let Some(me) = out.get_mut(m) {
+                me.layout_break = Some(kind);
             }
         }
         for (&m, text) in &rehearsals {

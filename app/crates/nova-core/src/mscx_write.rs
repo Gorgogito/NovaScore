@@ -4,6 +4,7 @@
 //! (`Event::extras`, `Measure::extras`, `Part::ms`, `Score::ms_style`) is copied back so that
 //! dynamics, articulations, lyrics, repeats, instruments and style survive a round trip.
 
+use crate::page::PageSetup;
 use crate::engraving::Numbering;
 use crate::effects::{Gliss, Tremolo};
 use crate::*;
@@ -802,6 +803,9 @@ pub fn export_mscx(score: &Score) -> String {
                     x.push_str("        <irregular>1</irregular>\n");
                 }
             }
+            if let Some(b) = m.layout_break.filter(|_| pi == 0) {
+                let _ = writeln!(x, "        <LayoutBreak>\n          <subtype>{}</subtype>\n          </LayoutBreak>", b.mscx());
+            }
             if m.start_repeat {
                 x.push_str("        <startRepeat/>\n");
             }
@@ -962,11 +966,14 @@ pub fn export_mscz(score: &Score, stem: &str) -> Result<Vec<u8>, String> {
         let io_err = |e: std::io::Error| e.to_string();
         let zip_err = |e: zip::result::ZipError| e.to_string();
         let mut container = String::from("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<container>\n  <rootfiles>\n");
-        let style = match score.numbering {
-            // the style is only touched when it does not already say what the score asks for
-            Some(n) if score.ms_style.as_deref().and_then(Numbering::from_style) != Some(n) => Some(n.apply_to_style(score.ms_style.as_deref())),
-            _ => score.ms_style.clone(),
-        };
+        // the style is only touched where it does not already say what the score asks for
+        let mut style = score.ms_style.clone();
+        if let Some(n) = score.numbering.filter(|&n| style.as_deref().and_then(Numbering::from_style) != Some(n)) {
+            style = Some(n.apply_to_style(style.as_deref()));
+        }
+        if let Some(p) = score.page.filter(|&p| style.as_deref().and_then(PageSetup::from_style) != Some(p)) {
+            style = Some(p.apply_to_style(style.as_deref()));
+        }
         if style.is_some() {
             container.push_str("    <rootfile full-path=\"score_style.mss\"/>\n");
         }

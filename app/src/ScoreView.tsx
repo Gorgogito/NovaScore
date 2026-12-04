@@ -1343,12 +1343,23 @@ export function ScoreView(props: Props) {
 
   return (
     <svg ref={svg} class="score" viewBox={`0 0 ${props.layout.width} ${props.layout.height}`} width={props.printMode ? String(props.layout.width) : "100%"} height={props.printMode ? String(props.layout.height) : undefined} role="img" aria-label="Partitura">
+      {/* the sheets of the page view, with their numbers */}
+      <For each={props.printMode ? [] : (props.layout.pages ?? [])}>
+        {(page, n) => (
+          <g class="sheet">
+            <rect x={0} y={page.y} width={props.layout.width} height={page.height} fill="var(--paper)" />
+            <Show when={props.layout.pages!.length > 1}>
+              <text x={props.layout.width / 2} y={page.y + page.height - 30} text-anchor="middle" font-size="11" fill="var(--ink-dim)" font-family="system-ui">{`${props.score.title} — ${n() + 1}/${props.layout.pages!.length}`}</text>
+            </Show>
+          </g>
+        )}
+      </For>
       <Show when={props.showTitle !== false}>
-        <text class="score-title" onDblClick={() => props.onEditHeader?.()} x={props.layout.width / 2} y={50} text-anchor="middle" font-size="26" font-weight="600" fill="var(--ink)" font-family="Georgia, serif">
+        <text class="score-title" onDblClick={() => props.onEditHeader?.()} x={props.layout.width / 2} y={(props.layout.top ?? 110) - 60} text-anchor="middle" font-size="26" font-weight="600" fill="var(--ink)" font-family="Georgia, serif">
           {props.score.title}
         </text>
         <Show when={props.score.composer}>
-          <text class="score-composer" onDblClick={() => props.onEditHeader?.()} x={props.layout.width - 40} y={78} text-anchor="end" font-size="13" fill="var(--ink-dim)" font-family="Georgia, serif">{props.score.composer}</text>
+          <text class="score-composer" onDblClick={() => props.onEditHeader?.()} x={props.layout.width - (props.layout.right ?? 30) - 10} y={(props.layout.top ?? 110) - 32} text-anchor="end" font-size="13" fill="var(--ink-dim)" font-family="Georgia, serif">{props.score.composer}</text>
         </Show>
       </Show>
       <Show when={props.footer}>
@@ -1535,6 +1546,12 @@ export function ScoreView(props: Props) {
                             <rect x={m.x} y={y - 15} width={rehearsalWidth(letter()!)} height={20} fill="none" stroke="var(--ink)" stroke-width={1.4} />
                             <text x={m.x + rehearsalWidth(letter()!) / 2} y={y} text-anchor="middle" font-size="14" font-weight="700" fill="var(--ink)" font-family="serif">{letter()}</text>
                           </g>
+                        </Show>
+                        <Show when={!props.printMode && props.score.parts[0]?.measures[m.index]?.layout_break}>
+                          {/* only on screen: where a break was put */}
+                          <text class="layout-break" x={m.x + m.width} y={tops[0] - 20} text-anchor="end" font-size="15" fill="var(--accent)" font-family="system-ui">
+                            {props.score.parts[0].measures[m.index].layout_break === "page" ? "⤓" : "↵"}
+                          </text>
                         </Show>
                         <For each={texts()}>{(t) => <text class="system-text" x={t.x} y={y} font-size="14" font-weight="700" fill="var(--ink)" font-family="serif">{t.text}</text>}</For>
                       </>

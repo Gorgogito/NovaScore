@@ -103,9 +103,9 @@ Es la distancia más grande: la maquetación actual (`layout.ts`) son unas 400 l
 | Función | Estado | Detalle |
 |---|---|---|
 | Dibujo SMuFL (Bravura) | ✅ | |
-| Vista de página en el editor y vista continua | 🟡 | Una sola vista; las páginas solo existen en el PDF |
-| Tamaño de página, márgenes, tamaño de pentagrama | ❌ | A4 fijo |
-| Saltos de sistema y de página, espaciado manual | ❌ | |
+| Vista de página en el editor y vista continua | 🟡 | Vista de página (hojas una bajo otra) o sistemas seguidos. Sin hojas lado a lado ni vista de una sola línea horizontal |
+| Tamaño de página, márgenes, tamaño de pentagrama | ✅ | Papel, orientación, cuatro márgenes y tamaño; MusicXML, `.mscz` y PDF. Sin márgenes distintos en páginas pares |
+| Saltos de sistema y de página, espaciado manual | 🟡 | Saltos de sistema y de página. Sin saltos de sección, espaciadores ni ajuste del ancho de los compases |
 | Evitar colisiones automáticamente | ❌ | Hay solapes conocidos |
 | Panel de propiedades | ❌ | |
 | Ajustar a mano la posición y forma de elementos | ❌ | |

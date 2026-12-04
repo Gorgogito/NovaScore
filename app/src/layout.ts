@@ -1,11 +1,9 @@
 import { drumPos } from "./drum";
+import { pageGeometry } from "./paginate";
 import { tremoloPair, ClefKind, clefAt, EventData, measureLen, PPQ, notatedTicks, partKeyAt, PartKey, Pitch, pitchMidi, Score, timeAt, TimeSig, Transpose, voiceCount, voiceEvents } from "./types";
 
 export const SP = 10; // staff space in px
 export const STAFF_H = SP * 4;
-const PAGE_W = 1000;
-const MARGIN_X = 30;
-const TOP = 110;
 const PART_GAP = 56;
 /** Space between two staves of one instrument. */
 export const JOINED_GAP = 40;
@@ -97,6 +95,8 @@ export interface LMeasure {
 export interface LSystem {
   /** Laid out but not on this page: it only keeps the geometry of what crosses to and from the visible systems. */
   hidden?: boolean;
+  /** A page break was put after its last measure. */
+  pageBreak?: boolean;
   top: number; // y of first part's top staff line
   measures: LMeasure[];
 }
@@ -106,6 +106,12 @@ export interface LayoutResult {
   height: number;
   systems: LSystem[];
   staffTops: (system: LSystem) => number[];
+  /** Top of the first system (the page margin and the title above it) and the side margins. */
+  top?: number;
+  left?: number;
+  right?: number;
+  /** Pages one under another, when the screen shows them. */
+  pages?: { y: number; height: number }[];
   /** Distance from the top of a staff to the top of its tablature staff (parts with a tuning). */
   tabDy: number;
 }
@@ -199,7 +205,10 @@ export interface LayoutOptions {
   multiRests?: boolean;
 }
 
-export function layoutScore(score: Score, pageWidth = PAGE_W, opts: LayoutOptions = {}): LayoutResult {
+export function layoutScore(score: Score, width?: number, opts: LayoutOptions = {}): LayoutResult {
+  const page = pageGeometry(score.page);
+  const pageWidth = width ?? page.width;
+  const breakAfter = (m: number) => score.parts[0]?.measures[m]?.layout_break;
   const nMeasures = Math.max(...score.parts.map((p) => p.measures.length));
   // Transposing staves read their own key; the header is as wide as the widest one.
   const partKey = (p: { transpose?: Transpose; key?: PartKey }, m: number) => partKeyAt(score, p, m);
@@ -392,14 +401,14 @@ export function layoutScore(score: Score, pageWidth = PAGE_W, opts: LayoutOption
   for (let i = 0; i < prepared.length; i++) {
     let j = i;
     if (opts.multiRests && plainRest(prepared[i].index)) {
-      while (j + 1 < prepared.length && plainRest(prepared[j + 1].index) && !hasTime(prepared[j + 1].index) && !isKeyChange(prepared[j + 1].index)) j++;
+      while (j + 1 < prepared.length && !breakAfter(prepared[j].index) && plainRest(prepared[j + 1].index) && !hasTime(prepared[j + 1].index) && !isKeyChange(prepared[j + 1].index)) j++;
     }
     blocks.push(j > i ? { ...prepared[i], onsets: [0], slotW: [REST_BLOCK_W], accCols: [0], graceW: [0], lanes: [], clefs: [], contentW: REST_BLOCK_W, restSpan: j - i + 1 } : prepared[i]);
     i = j;
   }
 
   // Greedy line breaking.
-  const usable = pageWidth - 2 * MARGIN_X;
+  const usable = pageWidth - page.left - page.right;
   const lines: Prepared[][] = [];
   let cur: Prepared[] = [];
   let used = 0;
@@ -417,6 +426,12 @@ export function layoutScore(score: Score, pageWidth = PAGE_W, opts: LayoutOption
     }
     used += p.contentW + 22 + extraL(p.index) + headerFor(cur.length === 0, p.index);
     cur.push(p);
+    // a system or page break closes the line (after a block of rests, the one of its last measure)
+    if (breakAfter(p.index + (p.restSpan ?? 1) - 1)) {
+      lines.push(cur);
+      cur = [];
+      used = 0;
+    }
   }
   if (cur.length) lines.push(cur);
 
@@ -436,13 +451,13 @@ export function layoutScore(score: Score, pageWidth = PAGE_W, opts: LayoutOption
   const headed = score.parts.some((p) => p.measures.some((m) => m.rehearsal || [m.events, ...(m.voices ?? [])].some((evs) => evs.some((e) => e.system_text))));
   const sysGap = SYSTEM_GAP + (score.chords?.length ? CHORD_GAP : 0) + (headed ? 18 : 0) + lyricGap;
   lines.forEach((line, li) => {
-    const top = TOP + li * (systemH + sysGap);
+    const top = page.firstTop + li * (systemH + sysGap);
     const headers = line.map((p, i) => headerFor(i === 0, p.index));
     const fixed = headers.reduce((a, b) => a + b, 0) + 22 * line.length + line.reduce((a, p) => a + extraL(p.index) + extraR(p), 0);
     const flex = line.reduce((a, p) => a + p.contentW, 0);
     let factor = (usable - fixed) / flex;
     if (li === lines.length - 1) factor = Math.min(factor, 1.35);
-    let x = MARGIN_X;
+    let x = page.left;
     const measures: LMeasure[] = line.map((p, i) => {
       const width = headers[i] + 22 + extraL(p.index) + extraR(p) + p.contentW * factor;
       let sx = x + headers[i] + 11 + extraL(p.index);
@@ -486,14 +501,18 @@ export function layoutScore(score: Score, pageWidth = PAGE_W, opts: LayoutOption
       x += width;
       return lm;
     });
-    systems.push({ top, measures });
+    const last = line[line.length - 1];
+    systems.push({ top, measures, pageBreak: breakAfter(last.index + (last.restSpan ?? 1) - 1) === "page" });
   });
 
-  const height = TOP + lines.length * (systemH + sysGap);
+  const height = page.firstTop + lines.length * (systemH + sysGap);
   return {
     width: pageWidth,
     height,
     systems,
+    top: page.firstTop,
+    left: page.left,
+    right: page.right,
     staffTops: (s) => {
       let y = s.top;
       return score.parts.map((p, i) => {

@@ -14,6 +14,7 @@ pub mod holds;
 pub mod grace;
 pub mod effects;
 pub mod engraving;
+pub mod page;
 pub mod tempo;
 pub use tempo::TempoChange;
 pub use measures::{Barline, BarlineMark, MeasureLength};
@@ -489,6 +490,9 @@ pub struct Measure {
     /// Rehearsal mark at the start of the measure (the same in every part).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub rehearsal: Option<String>,
+    /// Forced end of the system or page after the measure (the same in every part).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub layout_break: Option<page::LayoutBreak>,
 }
 
 /// Navigation markers. `Segno` and `Coda` are jump targets; `ToCoda` and `Fine` act at the end of their measure.
@@ -807,6 +811,9 @@ pub struct Score {
     /// Which measure numbers are printed.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub numbering: Option<engraving::Numbering>,
+    /// Page and staff size chosen for this score.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub page: Option<page::PageSetup>,
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -878,7 +885,7 @@ fn tuplet_rests(from: u32, to: u32, t: Tuplet) -> Result<Vec<Event>, EditError> 
 
 impl Measure {
     pub fn empty(len: u32) -> Measure {
-        Measure { events: fill_rests(Vec::new(), len), voices: Vec::new(), extras: Vec::new(), start_repeat: false, end_repeat: 0, markers: Vec::new(), jump: None, rehearsal: None }
+        Measure { events: fill_rests(Vec::new(), len), voices: Vec::new(), extras: Vec::new(), start_repeat: false, end_repeat: 0, markers: Vec::new(), jump: None, rehearsal: None, layout_break: None }
     }
 
     /// Events of a voice (0-based), or `None` if the voice has no content in this measure.
@@ -961,6 +968,8 @@ impl Score {
             chords: Vec::new(),
 
             numbering: None,
+
+            page: None,
             parts: vec![Part::new("Piano", Clef::Treble, 0, (0..measures).map(|_| Measure::empty(len)).collect())],
         }
     }

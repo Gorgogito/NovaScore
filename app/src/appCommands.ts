@@ -27,6 +27,7 @@ export interface AppContext {
   midi: MidiInput;
   scoreDialog: () => boolean;
   setScoreDialog: (open: boolean) => void;
+  setPageDialog: (open: boolean) => void;
   ed: Editor;
   files: Files;
   assistant: Assistant;
@@ -116,7 +117,7 @@ const NUMBERINGS: [Numbering, string][] = [["all", "En todos los compases"], ["s
 const BARLINES: [BarlineKind, string][] = [["double", "Barra doble"], ["final", "Barra final"], ["dashed", "Barra discontinua"], ["dotted", "Barra punteada"]];
 const BENDS = ["", "medio tono", "un tono", "tono y medio", "dos tonos"];
 
-export function createAppCommands({ ed, files, assistant, fret, text, playback, zoom, setZoom, panel, setPanel, setHelp, setMeasureDialog, setScoreDialog, midi }: AppContext) {
+export function createAppCommands({ ed, files, assistant, fret, text, playback, zoom, setZoom, panel, setPanel, setHelp, setMeasureDialog, setScoreDialog, setPageDialog, midi }: AppContext) {
   const hasScore = () => !!ed.score();
   const guarded = (action: () => unknown) => () => files.guard(action);
   const curBend = () => {
@@ -290,6 +291,11 @@ export function createAppCommands({ ed, files, assistant, fret, text, playback, 
     { id: "midi.none", label: "No hay dispositivos MIDI", visible: () => midi.devices().length === 0, enabled: () => false, run: () => {} },
     { id: "midi.off", label: "Desactivada", visible: () => midi.devices().length > 0, checked: () => midi.current() === null, run: () => midi.select(null) },
     { id: "midi.refresh", label: "Buscar dispositivos", run: () => midi.refresh(true) },
+    { id: "file.page", label: "Configuración de página…", title: "Papel, márgenes y tamaño del pentagrama", button: "Página", run: () => setPageDialog(true) },
+    { id: "view.pages", label: "Vista de página", title: "Las páginas como se imprimen (si no, los sistemas seguidos)", checked: () => ed.pageView(), run: () => ed.setPageView(!ed.pageView()) },
+    ...([["system", "Salto de sistema", "↵", "Enter", "El sistema termina en el compás seleccionado (otra vez lo quita)"], ["page", "Salto de página", "⤓", "Ctrl+Enter", "La página termina en el compás seleccionado (otra vez lo quita)"]] as const).map(
+      ([kind, label, button, key, title]): Command => ({ id: `layout.${kind}Break`, label, button, title, keys: [key], checked: () => hasScore() && ed.score()!.parts[0]?.measures[ed.cursor().m]?.layout_break === kind, run: () => ed.run(api.toggleBreak(ed.cursor().m, kind)) }),
+    ),
     { id: "file.properties", label: "Propiedades de la partitura…", title: "Título y compositor (o doble clic sobre ellos)", run: () => setScoreDialog(true) },
     { id: "measure.properties", label: "Propiedades del compás…", title: "Duración del compás seleccionado: anacrusa o compás irregular", run: () => setMeasureDialog(true) },
     ...BARLINES.map(([kind, name]): Command => {

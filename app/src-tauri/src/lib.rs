@@ -119,6 +119,22 @@ fn set_rehearsal(state: State<AppState>, measure: usize, text: String) -> Res {
     Ok(doc.score.clone())
 }
 
+/// Paper, margins and staff size (`null`: NovaScore's own).
+#[tauri::command]
+fn set_page(state: State<AppState>, page: Option<nova_core::page::PageSetup>) -> Res {
+    let mut doc = lock(&state);
+    doc.edit(|s| s.set_page(page)).map_err(|_| "Los márgenes no dejan sitio para la música.".to_string())?;
+    Ok(doc.score.clone())
+}
+
+/// Put or take away a system or page break after a measure.
+#[tauri::command]
+fn toggle_break(state: State<AppState>, measure: usize, kind: nova_core::page::LayoutBreak) -> Res {
+    let mut doc = lock(&state);
+    doc.edit(|s| s.toggle_break(measure, kind)).map_err(|e| e.to_string())?;
+    Ok(doc.score.clone())
+}
+
 /// Which measure numbers are printed.
 #[tauri::command]
 fn set_numbering(state: State<AppState>, kind: String) -> Res {
@@ -308,8 +324,10 @@ fn update_part(state: State<AppState>, part: usize, update: PartUpdate) -> Res {
 }
 
 #[tauri::command]
-fn export_pdf(path: String, svgs: Vec<String>) -> Result<(), String> {
-    let bytes = pdf::svgs_to_pdf(&svgs)?;
+fn export_pdf(state: State<AppState>, path: String, svgs: Vec<String>) -> Result<(), String> {
+    // the paper of the open score (a part of it is printed on the same)
+    let paper = lock(&state).score.page.map(|p| (p.width, p.height));
+    let bytes = pdf::svgs_to_pdf(&svgs, paper)?;
     std::fs::write(path, bytes).map_err(|e| e.to_string())
 }
 
@@ -1225,7 +1243,7 @@ pub fn run() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
-            get_score, toggle_repeat, toggle_marker, set_jump, set_dynamic, set_text, set_lyric, set_lyric_extend, set_string, toggle_articulation, toggle_spanner, remove_spanners, add_part, remove_part, update_part, new_score, enter_note, add_pitch, toggle_tie, get_sounds, export_pdf, export_mscz, startup_export, startup_export_part, quit, export_midi, export_musicxml, import_musicxml, import_midi, import_mscz, import_audio, omr_startup, omr_status, set_omr_path, import_omr, cancel_omr, piano_model_status, download_piano_model, cancel_piano_download, delete_piano_model, enter_rest, make_tuplet, clear_tuplet, delete_event, transpose_event, add_measures, insert_measures, delete_measures, copy_events, cut_events, paste_events, repeat_events, set_duration, enter_chord, midi_refresh, midi_select, midi_simulate, set_header, edit_pitch, remove_pitch, delete_events, transpose_events, toggle_articulation_events, toggle_hold, toggle_effect, set_text_of, set_rehearsal, set_numbering, set_stem, set_beam, add_grace, edit_grace, remove_grace, toggle_grace_slur, set_dynamic_events, toggle_spanners, remove_spanners_spans,
+            get_score, toggle_repeat, toggle_marker, set_jump, set_dynamic, set_text, set_lyric, set_lyric_extend, set_string, toggle_articulation, toggle_spanner, remove_spanners, add_part, remove_part, update_part, new_score, enter_note, add_pitch, toggle_tie, get_sounds, export_pdf, export_mscz, startup_export, startup_export_part, quit, export_midi, export_musicxml, import_musicxml, import_midi, import_mscz, import_audio, omr_startup, omr_status, set_omr_path, import_omr, cancel_omr, piano_model_status, download_piano_model, cancel_piano_download, delete_piano_model, enter_rest, make_tuplet, clear_tuplet, delete_event, transpose_event, add_measures, insert_measures, delete_measures, copy_events, cut_events, paste_events, repeat_events, set_duration, enter_chord, midi_refresh, midi_select, midi_simulate, set_header, edit_pitch, remove_pitch, delete_events, transpose_events, toggle_articulation_events, toggle_hold, toggle_effect, set_page, toggle_break, set_text_of, set_rehearsal, set_numbering, set_stem, set_beam, add_grace, edit_grace, remove_grace, toggle_grace_slur, set_dynamic_events, toggle_spanners, remove_spanners_spans,
             set_tech, set_time, set_measure_len, set_barline, set_fifths, set_key, transpose_range, set_tempo_at, remove_tempo, set_joined, set_clef_at, remove_clef, detect_chords, set_chord, add_accompaniment, continue_phrase, harmonize, review_score, clear_chords, undo, redo, save_score, startup_file, open_score, recent_files, add_recent, clear_recent, autosave, recovery_info, recover_score, discard_recovery
         ])
         .run(tauri::generate_context!())

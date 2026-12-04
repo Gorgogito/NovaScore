@@ -8,10 +8,12 @@ use svg2pdf::usvg;
 const BRAVURA: &[u8] = include_bytes!("../../public/fonts/Bravura.otf");
 
 /// A4 in PDF points.
-const PAGE_W: f32 = 595.28;
-const PAGE_H: f32 = 841.89;
+const A4: (f32, f32) = (595.28, 841.89);
 
-pub fn svgs_to_pdf(svgs: &[String]) -> Result<Vec<u8>, String> {
+/// `paper` is the page size in hundredths of a millimetre; A4 without it.
+pub fn svgs_to_pdf(svgs: &[String], paper: Option<(u32, u32)>) -> Result<Vec<u8>, String> {
+    let points = |v: u32| v as f32 / 2540.0 * 72.0;
+    let (page_w, page_h) = paper.map_or(A4, |(w, h)| (points(w), points(h)));
     if svgs.is_empty() {
         return Err("no pages to export".into());
     }
@@ -47,14 +49,14 @@ pub fn svgs_to_pdf(svgs: &[String]) -> Result<Vec<u8>, String> {
     let name = Name(b"S1");
     for p in &pages {
         let mut page = pdf.page(p.page);
-        page.media_box(Rect::new(0.0, 0.0, PAGE_W, PAGE_H));
+        page.media_box(Rect::new(0.0, 0.0, page_w, page_h));
         page.parent(page_tree_id);
         page.contents(p.content);
         page.resources().x_objects().pair(name, p.xobject);
         page.finish();
 
         let mut content = Content::new();
-        content.transform([PAGE_W, 0.0, 0.0, PAGE_H, 0.0, 0.0]).x_object(name);
+        content.transform([page_w, 0.0, 0.0, page_h, 0.0, 0.0]).x_object(name);
         pdf.stream(p.content, &content.finish());
     }
     Ok(pdf.finish())

@@ -6,6 +6,8 @@ import { drumFromPos, DRUM_KEYS } from "../drum";
 import { spellMidi } from "../spell";
 import { INSTRUMENTS, stavesOf } from "../instruments";
 import { baseOf, bottomLineIndex, diatonic, keyAlter, layoutScore } from "../layout";
+import { layoutOnPage } from "../pages";
+import { stackPages } from "../paginate";
 import { existingRefs, eventsOf, findEvent, firstOfParts, lanesOf, mainLanes, makeSelection, Mark, rangeRefs, refKey, Selection, sortRefs, toRef, type EventRef } from "../selection";
 import { playableStrings, tabPositions } from "../tab";
 import { ArticKind, BeamMode, StemDir, EffectKind, GraceKind, HoldKind, clefAt, Cursor, displayScore, Jump, Marker, measureLen, measureNumber, notatedTicks, ottavaShiftAt, partKeyAt, Pitch, pitchMidi, Score, soundingPitch, SpannerKind, voiceEvents, keyAt, writtenPitch } from "../types";
@@ -50,7 +52,18 @@ export function createEditor() {
 
   // What is drawn: notes under an octave line sit an octave away from where they sound.
   const shown = createMemo(() => (score() ? displayScore(score()!) : null));
-  const layout = createMemo(() => (shown() ? layoutScore(shown()!) : null));
+  // page view shows the pages as they print; the continuous one, every system one after another
+  const [pageView, setPageViewSignal] = createSignal(localStorage.getItem("novascore.pageView") !== "0");
+  const setPageView = (on: boolean) => {
+    localStorage.setItem("novascore.pageView", on ? "1" : "0");
+    setPageViewSignal(on);
+  };
+  const layout = createMemo(() => {
+    if (!shown()) return null;
+    if (!pageView()) return layoutScore(shown()!);
+    const { layout, page } = layoutOnPage(shown()!);
+    return stackPages(layout, page);
+  });
   const ticks = () => dottedTicks(BASE[dur()], dots());
 
   // in one batch: a score that got shorter must never be seen with the old cursor
@@ -907,7 +920,7 @@ export function createEditor() {
     setLastMidi, status, setStatus, dirty, setDirty, newInstrument, setNewInstrument, transposeScope, setTransposeScope,
     shown, layout, ticks, selection, mark, clearSelection, selectMeasure, selectAll, extendStaff, extendToEnd, selectMark, apply, run, goToStart, cursorEvent, positions, move, moveWithSelection,
     enterSounding, enterLetter, enterMidi, dragPitch, enterRest, toggleInputMode, toggleInputModeByKey, toggleAlter, enharmonic, chosenPitch, chosenIndex, stepInChord, targetNote, addToChord, toggleTie,
-    deleteAtCursor, deleteBackwards, addSpanner, setDynamic, toggleArtic, toggleHold, toggleEffect, setStem, setBeam, addGrace, toggleGraceSlur, chooseGrace, chosenGrace, stepGrace, addVolta, toggleRepeat, toggleMarker, setJump, removeSpanners,
+    deleteAtCursor, deleteBackwards, addSpanner, setDynamic, toggleArtic, pageView, setPageView, toggleHold, toggleEffect, setStem, setBeam, addGrace, toggleGraceSlur, chooseGrace, chosenGrace, stepGrace, addVolta, toggleRepeat, toggleMarker, setJump, removeSpanners,
     copy, cut, paste, repeatSelection, insertMeasure, deleteMeasures, setVoice, makeTuplet, clearTuplet, transpose, transposeRange, onPick, cycleString, selectPart, addInstrument,
   };
 }

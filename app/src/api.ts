@@ -16,7 +16,7 @@ export interface Pasted {
   first: EventRef;
   last: EventRef;
 }
-import type { BeamMode, Numbering, StemDir, TextKind, EffectKind, GraceKind, HoldKind, ClefKind, BarlineKind, Jump, Marker, Pitch, Score, Spanner, SpannerKind, SpPos, Tech, Transpose } from "./types";
+import type { LayoutBreak, PageSetup, BeamMode, Numbering, StemDir, TextKind, EffectKind, GraceKind, HoldKind, ClefKind, BarlineKind, Jump, Marker, Pitch, Score, Spanner, SpannerKind, SpPos, Tech, Transpose } from "./types";
 
 export interface Entered {
   score: Score;
@@ -129,6 +129,8 @@ export const api = {
   toggleGraceSlur: (part: number, voice: number, measure: number, start: number) => invoke<Score>("toggle_grace_slur", { part, voice, measure, start }),
   setTextOf: (part: number, voice: number, measure: number, start: number, kind: TextKind, text: string) => invoke<Score>("set_text_of", { part, voice, measure, start, kind, text }),
   setRehearsal: (measure: number, text: string) => invoke<Score>("set_rehearsal", { measure, text }),
+  setPage: (page: PageSetup | null) => invoke<Score>("set_page", { page }),
+  toggleBreak: (measure: number, kind: LayoutBreak) => invoke<Score>("toggle_break", { measure, kind }),
   setNumbering: (kind: Numbering) => invoke<Score>("set_numbering", { kind }),
   setStem: (events: EventRef[], dir: StemDir | null) => invoke<Score>("set_stem", { events, dir }),
   setBeam: (events: EventRef[], mode: BeamMode | null) => invoke<Score>("set_beam", { events, mode }),

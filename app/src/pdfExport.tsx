@@ -1,6 +1,7 @@
 import { render } from "solid-js/web";
-import { layoutScore, LayoutOptions } from "./layout";
-import { PAGE_W, pageWidthFor, paginate, systemPitch } from "./paginate";
+import type { LayoutOptions } from "./layout";
+import { layoutOnPage } from "./pages";
+import { paginate } from "./paginate";
 import { ScoreView } from "./ScoreView";
 import { displayScore, type Score } from "./types";
 
@@ -15,10 +16,8 @@ const COLORS: Record<string, string> = {
 /** Render each page offscreen with the real score view and return standalone SVG strings. */
 export function scoreToSvgPages(realScore: Score, opts: LayoutOptions = {}): string[] {
   const score = displayScore(realScore);
-  let laid = layoutScore(score, PAGE_W, opts);
-  const width = pageWidthFor(systemPitch(laid));
-  if (width > PAGE_W) laid = layoutScore(score, width, opts);
-  const pages = paginate(laid);
+  const { layout: laid, page } = layoutOnPage(score, opts);
+  const pages = paginate(laid, page);
   const host = document.createElement("div");
   host.style.cssText = "position:fixed;left:-99999px;top:0;visibility:hidden";
   document.body.appendChild(host);
