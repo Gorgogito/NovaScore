@@ -45,7 +45,7 @@ export type BreathKind = "comma" | "caesura";
 export type HoldKind = "normal" | "angled" | "square" | "comma" | "caesura";
 /** Guitar technique on a tablature note: hammer-on or pull-off, slide towards the next note, or a bend of this many semitones. */
 export type Tech = "hammer" | "slide" | { bend: number };
-export type EventData = { start: number; ticks: number; tuplet?: Tuplet; dynamic?: string; articulations?: ArticKind[]; lyrics?: Lyric[]; text?: string; strings?: number[]; tech?: Tech; fermata?: FermataKind; breath?: BreathKind; grace?: Grace[]; arpeggio?: "normal" | "up" | "down"; tremolo?: { single: number } | { pair: number }; gliss?: "straight" | "wavy"; /** Set by `displayScore` on tablature parts: the sounding MIDI pitches (the drawn ones are shifted). */ snd?: number[] } & (
+export type EventData = { start: number; ticks: number; tuplet?: Tuplet; dynamic?: string; articulations?: ArticKind[]; lyrics?: Lyric[]; text?: string; strings?: number[]; tech?: Tech; fermata?: FermataKind; breath?: BreathKind; grace?: Grace[]; arpeggio?: "normal" | "up" | "down"; tremolo?: { single: number } | { pair: number }; gliss?: "straight" | "wavy"; stem?: StemDir; beam?: BeamMode; system_text?: string; expression?: string; /** Set by `displayScore` on tablature parts: the sounding MIDI pitches (the drawn ones are shifted). */ snd?: number[] } & (
   | { kind: "note"; pitches: Pitch[]; tie: boolean }
   | { kind: "rest" }
 );
@@ -62,6 +62,7 @@ export interface Measure {
   markers?: Marker[];
   /** Jump taken at the end of the measure. */
   jump?: Jump;
+  rehearsal?: string;
 }
 
 export type Marker = "Segno" | "Coda" | "ToCoda" | "Fine";
@@ -101,7 +102,11 @@ export const voiceCount = (m: Measure): number => {
   return last + 2;
 };
 
-export type SpannerKind = "slur" | "crescendo" | "decrescendo" | "ottava8va" | "ottava8vb" | "ottava15ma" | "ottava15mb" | "pedal" | "trill" | "volta";
+export type SpannerKind = "slur" | "crescendo" | "decrescendo" | "ottava8va" | "ottava8vb" | "ottava15ma" | "ottava15mb" | "pedal" | "trill" | "volta" | "ritardando" | "accelerando";
+export type StemDir = "up" | "down";
+export type BeamMode = "begin" | "mid" | "none";
+export type TextKind = "staff" | "system" | "expression";
+export type Numbering = "all" | "system" | "five" | "ten" | "hidden";
 
 /** Octaves between sounding and written pitch under an octave line (8va = +1, 15mb = -2). */
 export const ottavaOctaves = (k: SpannerKind): number => (k === "ottava8va" ? 1 : k === "ottava8vb" ? -1 : k === "ottava15ma" ? 2 : k === "ottava15mb" ? -2 : 0);
@@ -218,6 +223,7 @@ export interface Score {
   parts: Part[];
   /** Chord symbols above the first staff; each lasts until the next one. */
   chords?: ChordMark[];
+  numbering?: Numbering;
 }
 
 export interface ChordMark {
@@ -431,3 +437,17 @@ export const lyricCovers = (score: Score, part: number, voice: number): LyricCov
   perScore.set(key, out);
   return out;
 };
+
+/** The letter a new rehearsal mark of this measure would take: A, B... Z, AA... (as `Score::next_rehearsal`). */
+export function nextRehearsal(score: Score, measure: number): string {
+  const before = score.parts[0]?.measures.slice(0, measure).filter((m) => m.rehearsal).length ?? 0;
+  return String.fromCharCode(65 + (before % 26)).repeat(Math.floor(before / 26) + 1);
+}
+
+/** Whether the number of a measure is printed. */
+export function showsNumber(numbering: Numbering | undefined, number: number, firstInSystem: boolean): boolean {
+  if (numbering === "hidden") return false;
+  if (numbering === "system") return firstInSystem && number > 1;
+  if (numbering === "five" || numbering === "ten") return number > 0 && number % (numbering === "five" ? 5 : 10) === 0;
+  return true;
+}

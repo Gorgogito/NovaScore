@@ -1,5 +1,6 @@
 //! Playback flattening, MIDI export and MusicXML import/export.
 
+use crate::engraving::{beam_span, joins, BeamMode, Numbering, StemDir};
 use crate::holds::{Breath, Fermata};
 use crate::grace::{Grace, MAX_GRACES};
 use crate::effects::{Arpeggio, Gliss, Tremolo};
@@ -608,6 +609,11 @@ fn line_direction(kind: SpannerKind, start: bool, n: usize) -> String {
         SpannerKind::Crescendo => ("below", format!("<wedge type=\"{}\" number=\"{n}\"/>", if start { "crescendo" } else { "stop" })),
         SpannerKind::Decrescendo => ("below", format!("<wedge type=\"{}\" number=\"{n}\"/>", if start { "diminuendo" } else { "stop" })),
         SpannerKind::Pedal => ("below", format!("<pedal type=\"{}\" line=\"yes\"/>", if start { "start" } else { "stop" })),
+        SpannerKind::Ritardando | SpannerKind::Accelerando => {
+            let word = if kind == SpannerKind::Ritardando { "rit." } else { "accel." };
+            let words = if start { format!("<words font-style=\"italic\">{word}</words></direction-type><direction-type>") } else { String::new() };
+            ("above", format!("{words}<dashes type=\"{}\" number=\"{n}\"/>", if start { "start" } else { "stop" }))
+        }
         k => {
             let size = if k.octaves().abs() == 2 { 15 } else { 8 };
             // "down": written lower than it sounds (8va); "up": written higher (8vb)
@@ -755,9 +761,8 @@ pub fn export_musicxml(score: &Score) -> String {
     x.push_str("<!DOCTYPE score-partwise PUBLIC \"-//Recordare//DTD MusicXML 4.0 Partwise//EN\" \"http://www.musicxml.org/dtds/partwise.dtd\">\n");
     x.push_str("<score-partwise version=\"4.0\">\n");
     let _ = writeln!(x, "  <work><work-title>{}</work-title></work>", esc(&score.title));
-    if !score.composer.is_empty() {
-        let _ = writeln!(x, "  <identification><creator type=\"composer\">{}</creator></identification>", esc(&score.composer));
-    }
+    let composer = if score.composer.is_empty() { String::new() } else { format!("<creator type=\"composer\">{}</creator>", esc(&score.composer)) };
+    let _ = writeln!(x, "  <identification>{composer}<encoding><software>NovaScore</software></encoding></identification>");
     let chans = score.midi_channels();
     x.push_str("  <part-list>\n");
     let instruments = score.instruments();
@@ -902,7 +907,21 @@ pub fn export_musicxml(score: &Score) -> String {
                         x.push_str(&xml_harmony(c, score.key_at(mi), c.tick - e.start));
                     }
                 }
+                if pi == 0 && v == 0 && ei == 0 {
+                    if let (0, Some(n)) = (mi, score.numbering) {
+                        let _ = writeln!(x, "      <print><measure-numbering>{}</measure-numbering></print>", match n { Numbering::System => "system", Numbering::Hidden => "none", _ => "measure" });
+                    }
+                    if let Some(r) = &part.measures[mi].rehearsal {
+                        let _ = writeln!(x, "      <direction placement=\"above\"><direction-type><rehearsal>{}</rehearsal></direction-type></direction>", esc(r));
+                    }
+                }
                 x.push_str(&xm[ei].dir);
+                if let Some(t) = &e.system_text {
+                    let _ = writeln!(x, "      <direction placement=\"above\" system=\"only-top\"><direction-type><words font-weight=\"bold\">{}</words></direction-type></direction>", esc(t));
+                }
+                if let Some(t) = &e.expression {
+                    let _ = writeln!(x, "      <direction placement=\"below\"><direction-type><words font-style=\"italic\">{}</words></direction-type></direction>", esc(t));
+                }
                 if let Some(t) = &e.text {
                     let _ = writeln!(x, "      <direction placement=\"above\"><direction-type><words>{}</words></direction-type></direction>", esc(t));
                 }
@@ -962,6 +981,24 @@ pub fn export_musicxml(score: &Score) -> String {
                             let _ = write!(gliss, "<glissando type=\"start\" number=\"1\" line-type=\"{}\"/>", gliss_kind(g));
                         }
                         let roll = e.arpeggio.filter(|_| pitches.len() > 1).map_or("", |a| a.xml());
+                        let stem = e.stem.map_or(String::new(), |d| format!("<stem>{}</stem>", d.name()));
+                        // beams are written only where the player changed them
+                        let beam = if evs.iter().any(|x| x.beam.is_some()) {
+                            let time = score.time_at(mi);
+                            let span = beam_span(time.num as u32, time.den as u32);
+                            let offset = if mi == 0 { (time.num as u32 * 1920 / time.den as u32).saturating_sub(mlen) } else { 0 };
+                            let joined = joins(evs, span, offset, true);
+                            let after = joined.get(ei + 1) == Some(&true);
+                            match (joined[ei], after) {
+                                (false, true) => "<beam number=\"1\">begin</beam>",
+                                (true, true) => "<beam number=\"1\">continue</beam>",
+                                (true, false) => "<beam number=\"1\">end</beam>",
+                                _ if e.notated_ticks() < 480 => "<beam number=\"1\">none</beam>",
+                                _ => "",
+                            }
+                        } else {
+                            ""
+                        };
                         for g in &e.grace {
                             for (k, p) in g.pitches.iter().enumerate() {
                                 let p = &part.transpose.map_or(*p, |t| t.to_written(*p));
@@ -994,7 +1031,7 @@ pub fn export_musicxml(score: &Score) -> String {
                             if tie_start {
                                 s.push_str("<tie type=\"start\"/>");
                             }
-                            let _ = write!(s, "<voice>{}</voice><type>{}</type>{}{}", v + 1, type_name(base), "<dot/>".repeat(dot), tmod);
+                            let _ = write!(s, "<voice>{}</voice><type>{}</type>{}{}{stem}{}", v + 1, type_name(base), "<dot/>".repeat(dot), tmod, if k == 0 { beam } else { "" });
                             let artics: String = if k == 0 && e.articulations.iter().any(|a| !a.is_ornament()) {
                                 let inner: String = e
                                     .articulations
@@ -1293,6 +1330,12 @@ fn xml_note_pitch(el: &roxmltree::Node) -> Option<Pitch> {
 }
 
 pub(crate) struct Raw {
+    pub system_text: Option<String>,
+    pub expression: Option<String>,
+    pub stem: Option<StemDir>,
+    pub beam: Option<BeamMode>,
+    /// `<beam>` of a note of a file written by NovaScore.
+    pub file_beam: Option<String>,
     pub arpeggio: Option<Arpeggio>,
     pub tremolo: Option<Tremolo>,
     pub gliss: Option<Gliss>,
@@ -1337,7 +1380,7 @@ pub(crate) fn build_measures(voices: &[Vec<Vec<Raw>>], max_measures: usize, lens
                     let tuplet = r.tup.filter(|&(a, n, _)| tuplet_notated(r.ticks, a, n).map_or(false, valid_duration) && r.start + r.ticks <= mlen);
                     if let Some((a, n, gs)) = tuplet {
                         let content = if r.rest { Content::Rest } else { Content::note(r.pitches.clone(), r.tie) };
-                        events.push(Event { start: r.start, ticks: r.ticks, content, tuplet: Some(Tuplet { actual: a, normal: n, start: gs }), fermata: r.fermata, breath: r.breath, grace: r.grace.clone(), arpeggio: r.arpeggio, tremolo: r.tremolo, gliss: r.gliss, extras: r.extras.clone(), dynamic: r.dynamic, articulations: r.articulations.clone(), lyrics: r.lyrics.clone(), text: r.text.clone(), strings: r.strings.clone(), tech: r.tech });
+                        events.push(Event { start: r.start, ticks: r.ticks, content, tuplet: Some(Tuplet { actual: a, normal: n, start: gs }), fermata: r.fermata, breath: r.breath, grace: r.grace.clone(), arpeggio: r.arpeggio, tremolo: r.tremolo, gliss: r.gliss, stem: r.stem, beam: r.beam, system_text: r.system_text.clone(), expression: r.expression.clone(), extras: r.extras.clone(), dynamic: r.dynamic, articulations: r.articulations.clone(), lyrics: r.lyrics.clone(), text: r.text.clone(), strings: r.strings.clone(), tech: r.tech });
                         pos = r.start + r.ticks;
                         continue;
                     }
@@ -1363,6 +1406,10 @@ pub(crate) fn build_measures(voices: &[Vec<Vec<Raw>>], max_measures: usize, lens
                     ev.arpeggio = r.arpeggio;
                     ev.tremolo = r.tremolo;
                     ev.gliss = r.gliss;
+                    ev.stem = r.stem;
+                    ev.beam = r.beam;
+                    ev.system_text = r.system_text.clone();
+                    ev.expression = r.expression.clone();
                     events.push(ev);
                     pos = r.start + t;
                 }
@@ -1375,7 +1422,7 @@ pub(crate) fn build_measures(voices: &[Vec<Vec<Raw>>], max_measures: usize, lens
           while extra.last().map_or(false, |v| v.is_empty()) {
               extra.pop();
           }
-          out.push(Measure { events: first, voices: extra, extras: Vec::new(), start_repeat: false, end_repeat: 0, markers: Vec::new(), jump: None });
+          out.push(Measure { events: first, voices: extra, extras: Vec::new(), start_repeat: false, end_repeat: 0, markers: Vec::new(), jump: None, rehearsal: None });
         }
     out
 }
@@ -1442,6 +1489,11 @@ pub fn import_musicxml(text: &str) -> Result<ImportReport, String> {
     let mut reach: std::collections::HashMap<usize, i64> = Default::default();
     let mut implicit: std::collections::HashSet<usize> = Default::default();
     let mut barline_map: std::collections::BTreeMap<usize, Barline> = Default::default();
+    let mut rehearsals: std::collections::BTreeMap<usize, String> = Default::default();
+    let mut numbering: Option<Numbering> = None;
+    // stems and beams of other programs are their automatic ones: only NovaScore files say what was chosen by hand
+    let own_file = root.descendants().any(|n| n.has_tag_name("software") && n.text() == Some("NovaScore"));
+    let mut file_beams: std::collections::HashMap<(usize, usize, usize, u32), String> = Default::default();
     // Cifrado (`<harmony>`) de la primera parte que lo trae: (compás, tick) → acorde.
     let mut harmony_chords: Vec<ChordMark> = Vec::new();
     let mut harmony_part: Option<String> = None;
@@ -1455,6 +1507,8 @@ pub fn import_musicxml(text: &str) -> Result<ImportReport, String> {
         // (staff, voice, kind, start, end) of finished slurs/hairpins; staves are resolved after the part.
         let mut part_spans: Vec<(u32, usize, SpannerKind, SpPos, SpPos)> = Vec::new();
         let mut pending_dyn: std::collections::HashMap<u32, Dynamic> = Default::default();
+        let mut pending_system: std::collections::HashMap<u32, String> = Default::default();
+        let mut pending_expression: std::collections::HashMap<u32, String> = Default::default();
         let mut pending_grace: std::collections::HashMap<(u32, usize), Vec<Grace>> = Default::default();
         let mut pending_text: std::collections::HashMap<u32, String> = Default::default();
         let mut lyric_open: std::collections::HashMap<(u32, usize, u8), (usize, usize)> = Default::default();
@@ -1635,6 +1689,30 @@ pub fn import_musicxml(text: &str) -> Result<ImportReport, String> {
                                 wedge_open.insert(key, (kind.unwrap(), vi, (mi, pos)));
                             }
                         }
+                        // "rit." and "accel." with a dashed line
+                        for w in el.descendants().filter(|n| n.has_tag_name("dashes")) {
+                            let staff = num_of(el, "staff").unwrap_or(1).max(1) as u32;
+                            let key = (staff, format!("t{}", w.attribute("number").unwrap_or("1")));
+                            match w.attribute("type") {
+                                Some("start") => {
+                                    let word = el.descendants().filter(|n| n.has_tag_name("words")).filter_map(|n| n.text()).collect::<String>().trim().to_lowercase();
+                                    let kind = if word.starts_with("rit") || word.starts_with("rall") {
+                                        Some(SpannerKind::Ritardando)
+                                    } else {
+                                        word.starts_with("accel").then_some(SpannerKind::Accelerando)
+                                    };
+                                    if let Some(kind) = kind {
+                                        wedge_open.insert(key, (kind, 0, (mi, pos)));
+                                    }
+                                }
+                                Some("stop") => {
+                                    if let Some((kind, v, s)) = wedge_open.remove(&key) {
+                                        part_spans.push((staff, v, kind, SpPos { measure: s.0, tick: s.1.max(0) as u32 }, SpPos { measure: mi, tick: pos.max(0) as u32 }));
+                                    }
+                                }
+                                _ => {}
+                            }
+                        }
                         // Hairpins: <wedge type="crescendo|diminuendo|stop" number="n"/>
                         for w in el.descendants().filter(|n| n.has_tag_name("wedge")) {
                             let staff = num_of(el, "staff").unwrap_or(1).max(1) as u32;
@@ -1697,7 +1775,19 @@ pub fn import_musicxml(text: &str) -> Result<ImportReport, String> {
                         });
                         let raw_words = el.descendants().filter(|n| n.has_tag_name("words")).filter_map(|n| n.text()).collect::<Vec<_>>().join(" ");
                         if !is_sign && !raw_words.trim().is_empty() {
-                            pending_text.insert(num_of(el, "staff").unwrap_or(1).max(1) as u32, raw_words.trim().to_string());
+                            let staff = num_of(el, "staff").unwrap_or(1).max(1) as u32;
+                            let italic = el.descendants().any(|n| n.has_tag_name("words") && n.attribute("font-style") == Some("italic"));
+                            let map = if el.attribute("system").is_some_and(|v| v != "none") {
+                                &mut pending_system
+                            } else if italic && el.attribute("placement") == Some("below") {
+                                &mut pending_expression
+                            } else {
+                                &mut pending_text
+                            };
+                            map.insert(staff, raw_words.trim().to_string());
+                        }
+                        if let Some(r) = el.descendants().find(|n| n.has_tag_name("rehearsal")).and_then(|n| n.text()).map(str::trim).filter(|t| !t.is_empty()) {
+                            rehearsals.entry(mi).or_insert_with(|| r.to_string());
                         }
                         let t = el
                             .descendants()
@@ -1710,6 +1800,15 @@ pub fn import_musicxml(text: &str) -> Result<ImportReport, String> {
                             let mark = tempo_marks.entry((mi, (pos + offset).max(0) as u32)).or_insert((t.round() as u32, silent));
                             if mark.1 && !silent {
                                 *mark = (t.round() as u32, false);
+                            }
+                        }
+                    }
+                    "print" => {
+                        if let Some(n) = el.descendants().find(|n| n.has_tag_name("measure-numbering")).and_then(|n| n.text()) {
+                            match n.trim() {
+                                "system" => numbering = Some(Numbering::System),
+                                "none" => numbering = Some(Numbering::Hidden),
+                                _ => numbering = Some(Numbering::All),
                             }
                         }
                     }
@@ -1964,7 +2063,7 @@ pub fn import_musicxml(text: &str) -> Result<ImportReport, String> {
                                 Some("stop") => None,
                                 _ => Some(Tremolo::Single(n)),
                             }
-                        }), gliss: el.descendants().find(|c| c.has_tag_name("glissando") && c.attribute("type") == Some("start")).map(|g| if g.attribute("line-type") == Some("wavy") { Gliss::Wavy } else { Gliss::Straight }) });
+                        }), system_text: pending_system.remove(&staff), expression: pending_expression.remove(&staff), stem: if own_file { text_of(el, "stem").and_then(|t| StemDir::from_name(&t)) } else { None }, beam: None, file_beam: if own_file { text_of(el, "beam") } else { None }, gliss: el.descendants().find(|c| c.has_tag_name("glissando") && c.attribute("type") == Some("start")).map(|g| if g.attribute("line-type") == Some("wavy") { Gliss::Wavy } else { Gliss::Straight }) });
                         for (verse, kind) in lyric_exts {
                             let key = (staff, vi, verse);
                             if kind == "start" {
@@ -2088,6 +2187,7 @@ pub fn import_musicxml(text: &str) -> Result<ImportReport, String> {
         }
     }
     score.set_tempo_marks(tempo_marks, max_measures);
+    score.numbering = numbering;
     // the final barline of the last measure is the usual one
     score.barlines = barline_map.into_iter().filter(|&(m, k)| m < max_measures && !(k == Barline::Final && m + 1 == max_measures)).map(|(measure, kind)| BarlineMark { measure, kind }).collect();
     let lens: Vec<u32> = (0..max_measures).map(|i| score.measure_len(i)).collect();
@@ -2115,6 +2215,20 @@ pub fn import_musicxml(text: &str) -> Result<ImportReport, String> {
         .collect();
     for (si, (name, program, clef, perc, voices)) in staves.into_iter().enumerate() {
         let mut out = build_measures(&voices, max_measures, &lens);
+        for (v, measures) in voices.iter().enumerate() {
+            for (m, raws) in measures.iter().enumerate() {
+                for r in raws {
+                    if let Some(b) = &r.file_beam {
+                        file_beams.insert((si, m, v, r.start), b.clone());
+                    }
+                }
+            }
+        }
+        for (&m, text) in &rehearsals {
+            if let Some(me) = out.get_mut(m) {
+                me.rehearsal = Some(text.clone());
+            }
+        }
         for &(m, k) in &nav_marks {
             if let Some(me) = out.get_mut(m) {
                 me.markers.push(k);
@@ -2160,6 +2274,7 @@ pub fn import_musicxml(text: &str) -> Result<ImportReport, String> {
     }
     score.unify_instruments();
     score.unify_repeats();
+    score.set_file_beams(&file_beams);
     Ok(ImportReport { score, warnings })
 }
 

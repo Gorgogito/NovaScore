@@ -248,7 +248,7 @@ export function layoutScore(score: Score, pageWidth = PAGE_W, opts: LayoutOption
         const events: LEvent[] = (evs ?? []).map((ev) => {
           const mid = midOf(ev, p.percussion);
           const bottom = bottomAt(ev.start);
-          const stemUp = multi ? v % 2 === 0 : mid !== null ? mid - bottom < 4 : false;
+          const stemUp = ev.stem ? ev.stem === "up" : multi ? v % 2 === 0 : mid !== null ? mid - bottom < 4 : false;
           return { ev, voice: v, x: 0, slotX: 0, slotW: 0, accs: [], accCols: 0, stemUp, bottom, graces: [] };
         });
         // the two notes of a tremolo are drawn as one figure: same stem direction
@@ -315,18 +315,21 @@ export function layoutScore(score: Score, pageWidth = PAGE_W, opts: LayoutOption
           if (startIdx >= 0 && end - startIdx >= 1) {
             let sum = 0;
             for (let k = startIdx; k <= end; k++) sum += (midOf(evs[k].ev, p.percussion) ?? 0) - evs[k].bottom;
-            const up = multi ? lane.voice % 2 === 0 : sum / (end - startIdx + 1) < 4;
+            // a direction chosen on any note of the group turns the whole beam
+            const chosen = evs.slice(startIdx, end + 1).find((e) => e.ev.stem)?.ev.stem;
+            const up = chosen ? chosen === "up" : multi ? lane.voice % 2 === 0 : sum / (end - startIdx + 1) < 4;
             for (let k = startIdx; k <= end; k++) evs[k].stemUp = up;
             lane.beams.push({ from: startIdx, to: end, stemUp: up });
           }
           startIdx = -1;
         };
         evs.forEach((le, k) => {
-          const eligible = le.ev.kind === "note" && !le.pair && baseOf(notatedTicks(le.ev)).base <= 240;
+          const eligible = le.ev.kind === "note" && !le.pair && le.ev.beam !== "none" && baseOf(notatedTicks(le.ev)).base <= 240;
           if (!eligible) return close(k - 1);
-          const same = startIdx >= 0 && Math.floor((evs[startIdx].ev.start + beatOffset) / span) === Math.floor((le.ev.start + beatOffset) / span);
+          // the same rule as `engraving::joins` in the core
+          const same = startIdx >= 0 && (le.ev.beam === "mid" || Math.floor((evs[k - 1].ev.start + beatOffset) / span) === Math.floor((le.ev.start + beatOffset) / span));
           const contiguous = startIdx >= 0 && evs[k - 1].ev.start + evs[k - 1].ev.ticks === le.ev.start;
-          if (startIdx >= 0 && !(same && contiguous)) close(k - 1);
+          if (startIdx >= 0 && !(same && contiguous && le.ev.beam !== "begin")) close(k - 1);
           if (startIdx < 0) startIdx = k;
         });
         close(evs.length - 1);
@@ -375,8 +378,8 @@ export function layoutScore(score: Score, pageWidth = PAGE_W, opts: LayoutOption
     score.parts.every((p) => {
       const me = p.measures[m];
       if (!me) return true;
-      if (me.start_repeat || me.end_repeat || me.markers?.length || me.jump) return false;
-      return [me.events, ...(me.voices ?? [])].every((evs) => evs.every((e) => e.kind === "rest" && !e.text && !e.dynamic && !e.lyrics?.length && !e.articulations?.length && !e.fermata && !e.breath));
+      if (me.start_repeat || me.end_repeat || me.markers?.length || me.jump || me.rehearsal) return false;
+      return [me.events, ...(me.voices ?? [])].every((evs) => evs.every((e) => e.kind === "rest" && !e.text && !e.system_text && !e.expression && !e.dynamic && !e.lyrics?.length && !e.articulations?.length && !e.fermata && !e.breath));
     }) &&
     !(score.chords ?? []).some((c) => c.measure === m) &&
     !(score.measure_lengths ?? []).some((c) => c.measure === m) &&
@@ -429,7 +432,9 @@ export function layoutScore(score: Score, pageWidth = PAGE_W, opts: LayoutOption
   const gapAfter = (i: number) => (i + 1 >= nParts ? 0 : score.parts[i + 1].joined ? JOINED_GAP + lyricGap : partGap);
   const systemH = score.parts.reduce((a, p, i) => a + STAFF_H + extra(p) + gapAfter(i), 0);
   const systems: LSystem[] = [];
-  const sysGap = SYSTEM_GAP + (score.chords?.length ? CHORD_GAP : 0) + lyricGap;
+  // rehearsal marks and system texts need a line of their own above the system
+  const headed = score.parts.some((p) => p.measures.some((m) => m.rehearsal || [m.events, ...(m.voices ?? [])].some((evs) => evs.some((e) => e.system_text))));
+  const sysGap = SYSTEM_GAP + (score.chords?.length ? CHORD_GAP : 0) + (headed ? 18 : 0) + lyricGap;
   lines.forEach((line, li) => {
     const top = TOP + li * (systemH + sysGap);
     const headers = line.map((p, i) => headerFor(i === 0, p.index));

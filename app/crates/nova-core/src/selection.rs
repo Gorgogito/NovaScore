@@ -32,7 +32,7 @@ impl Score {
     }
 
     /// The references that point to a note or chord.
-    fn notes_of(&self, refs: &[EventRef]) -> Vec<EventRef> {
+    pub(crate) fn notes_of(&self, refs: &[EventRef]) -> Vec<EventRef> {
         refs.iter().copied().filter(|&r| matches!(self.event(r).map(|e| &e.content), Some(Content::Note { .. }))).collect()
     }
 

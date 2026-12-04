@@ -4,6 +4,7 @@
 //! (`Event::extras`, `Measure::extras`, `Part::ms`, `Score::ms_style`) is copied back so that
 //! dynamics, articulations, lyrics, repeats, instruments and style survive a round trip.
 
+use crate::engraving::Numbering;
 use crate::effects::{Gliss, Tremolo};
 use crate::*;
 use std::fmt::Write as _;
@@ -321,6 +322,8 @@ fn line_markup(k: SpannerKind, endings: u8, closed: bool) -> (&'static str, Stri
         SpannerKind::Ottava8vb => ("Ottava", "<subtype>8vb</subtype>".into()),
         SpannerKind::Ottava15ma => ("Ottava", "<subtype>15ma</subtype>".into()),
         SpannerKind::Ottava15mb => ("Ottava", "<subtype>15mb</subtype>".into()),
+        SpannerKind::Ritardando => ("GradualTempoChange", "<tempoChangeType>ritardando</tempoChangeType>\n<beginText>rit.</beginText>".into()),
+        SpannerKind::Accelerando => ("GradualTempoChange", "<tempoChangeType>accelerando</tempoChangeType>\n<beginText>accel.</beginText>".into()),
         _ => ("Pedal", String::new()),
     }
 }
@@ -443,6 +446,11 @@ fn write_event(out: &mut String, evs: &[Event], i: usize, voice: usize, mlen: u3
     if let Some(d) = e.dynamic {
         let _ = writeln!(out, "{indent}<Dynamic>\n{indent}  <subtype>{}</subtype>\n{indent}  </Dynamic>", d.name());
     }
+    for (tag, text) in [("SystemText", &e.system_text), ("Expression", &e.expression)] {
+        if let Some(t) = text {
+            let _ = writeln!(out, "{indent}<{tag}>\n{indent}  <text>{}</text>\n{indent}  </{tag}>", t.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;"));
+        }
+    }
     if let Some(t) = &e.text {
         let _ = writeln!(out, "{indent}<StaffText>
 {indent}  <text>{}</text>
@@ -494,7 +502,13 @@ fn write_event(out: &mut String, evs: &[Event], i: usize, voice: usize, mlen: u3
                 let _ = writeln!(out, "{indent}  </Chord>");
             }
             let _ = writeln!(out, "{indent}<Chord>");
+            if let Some(b) = e.beam {
+                let _ = writeln!(out, "{indent}  <BeamMode>{}</BeamMode>", b.mscx());
+            }
             let _ = write!(out, "{dots_xml}{indent}  <durationType>{dtype}</durationType>\n");
+            if let Some(d) = e.stem {
+                let _ = writeln!(out, "{indent}  <StemDirection>{}</StemDirection>", d.name());
+            }
             if in_pair {
                 let _ = writeln!(out, "{indent}  <duration>{}</duration>", frac(e.ticks as i64));
             }
@@ -695,6 +709,8 @@ fn with_tab_twins(score: &Score) -> Score {
                     e.arpeggio = None;
                     e.tremolo = None;
                     e.gliss = None;
+                    e.system_text = None;
+                    e.expression = None;
                     e.lyrics.clear();
                     e.text = None;
                 }
@@ -911,6 +927,11 @@ pub fn export_mscx(score: &Score) -> String {
                 }
                 let prev_last = if mi > 0 { part.measures[mi - 1].voice(v).and_then(|e| e.last()) } else { None };
                 let next_first = part.measures.get(mi + 1).and_then(|n| n.voice(v)).and_then(|e| e.first());
+                if let Some(r) = part.measures[mi].rehearsal.as_ref().filter(|_| pi == 0 && v == 0) {
+                    let _ = writeln!(x, "          <RehearsalMark>
+            <text>{}</text>
+            </RehearsalMark>", esc(r));
+                }
                 let (marks, tail) = compute_marks(score, part, v, mi, evs);
                 write_voice(&mut x, evs, v, mlen, prev_last, next_first, "          ", &marks, &tail);
                 // A clef change at the start of the next measure goes before the barline.
@@ -941,13 +962,18 @@ pub fn export_mscz(score: &Score, stem: &str) -> Result<Vec<u8>, String> {
         let io_err = |e: std::io::Error| e.to_string();
         let zip_err = |e: zip::result::ZipError| e.to_string();
         let mut container = String::from("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<container>\n  <rootfiles>\n");
-        if score.ms_style.is_some() {
+        let style = match score.numbering {
+            // the style is only touched when it does not already say what the score asks for
+            Some(n) if score.ms_style.as_deref().and_then(Numbering::from_style) != Some(n) => Some(n.apply_to_style(score.ms_style.as_deref())),
+            _ => score.ms_style.clone(),
+        };
+        if style.is_some() {
             container.push_str("    <rootfile full-path=\"score_style.mss\"/>\n");
         }
         let _ = writeln!(container, "    <rootfile full-path=\"{}.mscx\"/>\n    </rootfiles>\n  </container>", esc(&stem));
         z.start_file("META-INF/container.xml", opts).map_err(zip_err)?;
         z.write_all(container.as_bytes()).map_err(io_err)?;
-        if let Some(style) = &score.ms_style {
+        if let Some(style) = &style {
             z.start_file("score_style.mss", opts).map_err(zip_err)?;
             z.write_all(style.as_bytes()).map_err(io_err)?;
         }

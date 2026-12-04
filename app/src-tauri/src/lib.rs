@@ -103,6 +103,53 @@ fn set_text(state: State<AppState>, part: usize, voice: usize, measure: usize, s
     Ok(doc.score.clone())
 }
 
+/// Set one of the texts of an event: on its staff, for the whole system or an expression (empty removes it).
+#[tauri::command]
+fn set_text_of(state: State<AppState>, part: usize, voice: usize, measure: usize, start: u32, kind: nova_core::engraving::TextKind, text: String) -> Res {
+    let mut doc = lock(&state);
+    doc.edit(|s| s.set_text_of(part, voice, measure, start, kind, &text)).map_err(|e| e.to_string())?;
+    Ok(doc.score.clone())
+}
+
+/// Put, change or (empty text) remove the rehearsal mark of a measure.
+#[tauri::command]
+fn set_rehearsal(state: State<AppState>, measure: usize, text: String) -> Res {
+    let mut doc = lock(&state);
+    doc.edit(|s| s.set_rehearsal(measure, &text)).map_err(|e| e.to_string())?;
+    Ok(doc.score.clone())
+}
+
+/// Which measure numbers are printed.
+#[tauri::command]
+fn set_numbering(state: State<AppState>, kind: String) -> Res {
+    let n = nova_core::engraving::Numbering::from_name(&kind).ok_or("unknown numbering")?;
+    let mut doc = lock(&state);
+    doc.edit(|s| {
+        s.numbering = Some(n);
+        Ok::<(), EditError>(())
+    })
+    .map_err(|e| e.to_string())?;
+    Ok(doc.score.clone())
+}
+
+/// Stem direction of the selected notes ("up", "down"; anything else leaves it automatic).
+#[tauri::command]
+fn set_stem(state: State<AppState>, events: Vec<EventRef>, dir: Option<String>) -> Res {
+    let dir = dir.as_deref().and_then(nova_core::engraving::StemDir::from_name);
+    let mut doc = lock(&state);
+    doc.edit(|s| s.set_stem(&events, dir)).map_err(|e| e.to_string())?;
+    Ok(doc.score.clone())
+}
+
+/// Beaming of the selected notes ("begin", "mid", "none"; anything else leaves it automatic).
+#[tauri::command]
+fn set_beam(state: State<AppState>, events: Vec<EventRef>, mode: Option<String>) -> Res {
+    let mode = mode.as_deref().and_then(nova_core::engraving::BeamMode::from_name);
+    let mut doc = lock(&state);
+    doc.edit(|s| s.set_beam(&events, mode)).map_err(|e| e.to_string())?;
+    Ok(doc.score.clone())
+}
+
 /// Pin a note of a chord to a string (1 = highest; 0 = automatic) in tablature.
 #[tauri::command]
 fn set_string(state: State<AppState>, part: usize, voice: usize, measure: usize, start: u32, midi: i32, string: u8) -> Res {
@@ -196,6 +243,8 @@ fn toggle_spanner(state: State<AppState>, part: usize, kind: String, voice: u8, 
         "ottava15mb" => SpannerKind::Ottava15mb,
         "pedal" => SpannerKind::Pedal,
         "trill" => SpannerKind::Trill,
+        "ritardando" => SpannerKind::Ritardando,
+        "accelerando" => SpannerKind::Accelerando,
         "volta" => SpannerKind::Volta,
         _ => return Err("unknown spanner kind".into()),
     };
@@ -1176,7 +1225,7 @@ pub fn run() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
-            get_score, toggle_repeat, toggle_marker, set_jump, set_dynamic, set_text, set_lyric, set_lyric_extend, set_string, toggle_articulation, toggle_spanner, remove_spanners, add_part, remove_part, update_part, new_score, enter_note, add_pitch, toggle_tie, get_sounds, export_pdf, export_mscz, startup_export, startup_export_part, quit, export_midi, export_musicxml, import_musicxml, import_midi, import_mscz, import_audio, omr_startup, omr_status, set_omr_path, import_omr, cancel_omr, piano_model_status, download_piano_model, cancel_piano_download, delete_piano_model, enter_rest, make_tuplet, clear_tuplet, delete_event, transpose_event, add_measures, insert_measures, delete_measures, copy_events, cut_events, paste_events, repeat_events, set_duration, enter_chord, midi_refresh, midi_select, midi_simulate, set_header, edit_pitch, remove_pitch, delete_events, transpose_events, toggle_articulation_events, toggle_hold, toggle_effect, add_grace, edit_grace, remove_grace, toggle_grace_slur, set_dynamic_events, toggle_spanners, remove_spanners_spans,
+            get_score, toggle_repeat, toggle_marker, set_jump, set_dynamic, set_text, set_lyric, set_lyric_extend, set_string, toggle_articulation, toggle_spanner, remove_spanners, add_part, remove_part, update_part, new_score, enter_note, add_pitch, toggle_tie, get_sounds, export_pdf, export_mscz, startup_export, startup_export_part, quit, export_midi, export_musicxml, import_musicxml, import_midi, import_mscz, import_audio, omr_startup, omr_status, set_omr_path, import_omr, cancel_omr, piano_model_status, download_piano_model, cancel_piano_download, delete_piano_model, enter_rest, make_tuplet, clear_tuplet, delete_event, transpose_event, add_measures, insert_measures, delete_measures, copy_events, cut_events, paste_events, repeat_events, set_duration, enter_chord, midi_refresh, midi_select, midi_simulate, set_header, edit_pitch, remove_pitch, delete_events, transpose_events, toggle_articulation_events, toggle_hold, toggle_effect, set_text_of, set_rehearsal, set_numbering, set_stem, set_beam, add_grace, edit_grace, remove_grace, toggle_grace_slur, set_dynamic_events, toggle_spanners, remove_spanners_spans,
             set_tech, set_time, set_measure_len, set_barline, set_fifths, set_key, transpose_range, set_tempo_at, remove_tempo, set_joined, set_clef_at, remove_clef, detect_chords, set_chord, add_accompaniment, continue_phrase, harmonize, review_score, clear_chords, undo, redo, save_score, startup_file, open_score, recent_files, add_recent, clear_recent, autosave, recovery_info, recover_score, discard_recovery
         ])
         .run(tauri::generate_context!())

@@ -414,7 +414,7 @@ impl Score {
             placed.extend(new.iter().map(|e| (m, e.start)));
             kept.extend(new);
             *events = fill_rests(kept, len);
-            if voice > 0 && events.iter().all(|e| e.content == Content::Rest && e.dynamic.is_none() && e.text.is_none() && e.fermata.is_none() && e.tuplet.is_none() && e.extras.is_empty()) {
+            if voice > 0 && events.iter().all(|e| e.content == Content::Rest && e.dynamic.is_none() && e.text.is_none() && e.fermata.is_none() && e.system_text.is_none() && e.expression.is_none() && e.tuplet.is_none() && e.extras.is_empty()) {
                 meas.voices[voice - 1].clear();
                 placed.retain(|&(pm, _)| pm != m);
             }

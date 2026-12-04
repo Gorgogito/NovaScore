@@ -5,6 +5,7 @@
 //! Everything else (dynamics, slurs, articulations, lyrics, repeats...) is reported in the
 //! import warnings instead of being silently dropped.
 
+use crate::engraving::{BeamMode, Numbering, StemDir};
 use crate::holds::{Breath, Fermata};
 use crate::grace::{Grace, MAX_GRACES};
 use crate::effects::{Arpeggio, Gliss, Tremolo};
@@ -234,6 +235,34 @@ fn staff_text_of(n: Node) -> Option<String> {
     text
 }
 
+/// MuseScore's gradual tempo changes: the ones that speed up and, all the rest, that slow down.
+fn gradual_kind(name: Option<String>) -> SpannerKind {
+    match name.as_deref().map(str::trim) {
+        Some("accelerando" | "allargando_accel" | "stringendo") => SpannerKind::Accelerando,
+        _ => SpannerKind::Ritardando,
+    }
+}
+
+/// Text of a `<RehearsalMark>`, `<SystemText>` or `<Expression>` without settings of its own (bold, italics and the
+/// side it was placed on are dropped).
+fn plain_text_of(n: Node) -> Option<String> {
+    if !matches!(n.tag_name().name(), "RehearsalMark" | "SystemText" | "Expression") {
+        return None;
+    }
+    let mut text = None;
+    for c in n.children().filter(|c| c.is_element()) {
+        match c.tag_name().name() {
+            "eid" | "direction" | "placement" => {}
+            "text" if c.descendants().filter(|k| k.is_element() && *k != c).all(|k| matches!(k.tag_name().name(), "b" | "i" | "u")) => {
+                let all: String = c.descendants().filter(|k| k.is_text()).filter_map(|k| k.text()).collect();
+                text = Some(all.trim().to_string()).filter(|t| !t.is_empty());
+            }
+            _ => return None,
+        }
+    }
+    text
+}
+
 /// An arpeggio or tremolo element NovaScore draws itself.
 #[derive(Clone, Copy)]
 enum Native {
@@ -390,7 +419,7 @@ fn ignored_features(score: Node, preserve: bool, first_staff: &str) -> (Vec<&'st
         if (n.has_tag_name("Fermata") && text_of(n, "subtype").is_some_and(|s| Fermata::from_mscx(&s).is_some()) && n.next_siblings().any(|s| s.has_tag_name("Chord") || s.has_tag_name("Rest"))) || (n.has_tag_name("Breath") && text_of(n, "symbol").is_some_and(|s| Breath::from_mscx(&s).is_some())) {
             continue;
         }
-        if native_effect(n).is_some() {
+        if native_effect(n).is_some() || plain_text_of(n).is_some() {
             continue;
         }
         if matches!(n.tag_name().name(), "grace8after" | "grace16after" | "grace32after") {
@@ -468,7 +497,7 @@ fn barline_of(n: Node) -> Option<Barline> {
 }
 
 const VOICE_SKIP: [&str; 10] = ["Chord", "Rest", "Tuplet", "endTuplet", "location", "TimeSig", "KeySig", "Clef", "Tempo", "Spanner"];
-const CHORD_SKIP: [&str; 6] = ["durationType", "dots", "Note", "Tuplet", "Spanner", "duration"];
+const CHORD_SKIP: [&str; 8] = ["durationType", "dots", "Note", "Tuplet", "Spanner", "duration", "BeamMode", "StemDirection"];
 const NOTE_SKIP: [&str; 6] = ["pitch", "tpc", "tpc2", "Tie", "Spanner", "play"];
 
 pub fn import_mscx_styled(text: &str, style: Option<String>) -> Result<ImportReport, String> {
@@ -486,6 +515,7 @@ pub fn import_mscx_styled(text: &str, style: Option<String>) -> Result<ImportRep
     let mut warnings: Vec<String> = Vec::new();
     let mut score = Score::new("Sin título", TimeSig { num: 4, den: 4 }, 0, 0);
     score.parts.clear();
+    score.numbering = style.as_deref().and_then(Numbering::from_style);
     if preserve {
         score.ms_style = style;
     }
@@ -584,6 +614,7 @@ pub fn import_mscx_styled(text: &str, style: Option<String>) -> Result<ImportRep
     let mut max_measures = 0usize;
     let mut length_map: std::collections::BTreeMap<usize, u32> = Default::default();
     let mut barline_map: std::collections::BTreeMap<usize, Barline> = Default::default();
+    let mut rehearsals: std::collections::BTreeMap<usize, String> = Default::default();
     let mut harmony_chords: Vec<crate::chords::ChordMark> = Vec::new();
     let mut raw_staves: Vec<Vec<Vec<Vec<Raw>>>> = (0..staves.len()).map(|_| Vec::new()).collect(); // staff -> voice -> measure -> events
     let mut measure_extras: Vec<Vec<Vec<String>>> = (0..staves.len()).map(|_| Vec::new()).collect(); // staff -> measure -> fragments
@@ -717,6 +748,9 @@ pub fn import_mscx_styled(text: &str, style: Option<String>) -> Result<ImportRep
                 let mut raws: Vec<Raw> = Vec::new();
                 let mut pending: Vec<Extra> = Vec::new(); // voice-level markup waiting for the next chord
                 let mut pending_fermata: Option<(Fermata, Option<String>)> = None;
+                let mut pending_system: Option<String> = None;
+                let mut pending_expression: Option<String> = None;
+                let mut pending_stem: Option<StemDir> = None;
                 let mut pending_grace: Vec<Grace> = Vec::new();
                 let mut pending_dyn: Option<Dynamic> = None;
                 let mut pending_text: Option<String> = None;
@@ -776,7 +810,22 @@ pub fn import_mscx_styled(text: &str, style: Option<String>) -> Result<ImportRep
                             last.breath = Some(b);
                         }
                     }
-                    if preserve && !native_hold && !native_dyn && native_text.is_none() && !native_harmony && native_barline.is_none() && !VOICE_SKIP.contains(&el.tag_name().name()) && !el.has_tag_name("voice") {
+                    let plain_text = plain_text_of(el);
+                    if let Some(t) = &plain_text {
+                        match el.tag_name().name() {
+                            "RehearsalMark" => {
+                                rehearsals.entry(mi).or_insert_with(|| t.clone());
+                            }
+                            "SystemText" => pending_system = Some(t.clone()),
+                            _ => pending_expression = Some(t.clone()),
+                        }
+                    }
+                    // the direction of a whole beam goes to its first chord
+                    if el.has_tag_name("Beam") && plain(&["StemDirection", "eid"]) {
+                        pending_stem = text_of(el, "StemDirection").and_then(|t| StemDir::from_name(&t));
+                        native_hold = true;
+                    }
+                    if preserve && plain_text.is_none() && !native_hold && !native_dyn && native_text.is_none() && !native_harmony && native_barline.is_none() && !VOICE_SKIP.contains(&el.tag_name().name()) && !el.has_tag_name("voice") {
                         pending.push(Extra { place: ExtraPlace::Before, xml: src(el) });
                     }
                     match el.tag_name().name() {
@@ -793,12 +842,13 @@ pub fn import_mscx_styled(text: &str, style: Option<String>) -> Result<ImportRep
                         "endTuplet" => {
                             stack.pop();
                         }
-                        "Spanner" if matches!(el.attribute("type"), Some("HairPin") | Some("Ottava") | Some("Pedal") | Some("Trill") | Some("Volta")) => {
+                        "Spanner" if matches!(el.attribute("type"), Some("HairPin") | Some("Ottava") | Some("Pedal") | Some("Trill") | Some("Volta") | Some("GradualTempoChange")) => {
                             if child(el, "next").is_some() {
                                 let (kind, endings) = match el.attribute("type") {
                                     Some("Ottava") => (ottava_kind(child(el, "Ottava").and_then(|o| text_of(o, "subtype"))), 0),
                                     Some("Pedal") => (SpannerKind::Pedal, 0),
                                     Some("Trill") => (SpannerKind::Trill, 0),
+                                    Some("GradualTempoChange") => (gradual_kind(child(el, "GradualTempoChange").and_then(|g| text_of(g, "tempoChangeType"))), 0),
                                     Some("Volta") => (SpannerKind::Volta, endings_mask(child(el, "Volta").and_then(|v| text_of(v, "endings")))),
                                     _ => (hairpin_kind(child(el, "HairPin").and_then(|h| int_of(h, "subtype"))), 0),
                                 };
@@ -971,7 +1021,7 @@ pub fn import_mscx_styled(text: &str, style: Option<String>) -> Result<ImportRep
                                         }
                                     }
                                 }
-                                raws.push(Raw { start: pos.max(0) as u32, ticks: real.max(0) as u32, pitches, rest, tie, tup, extras, dynamic: pending_dyn.take(), articulations, strings: if staves[si].tab { note_strings } else { Vec::new() }, text: pending_text.take(), tech: tech_read, fermata: pending_fermata.take().map(|f| f.0), breath: None, grace: Some(std::mem::take(&mut pending_grace)).filter(|_| !rest).unwrap_or_default(), arpeggio: el.children().find_map(|c| match native_effect(c) { Some(Native::Arpeggio(a)) => Some(a), _ => None }), tremolo: el.children().find_map(|c| match native_effect(c) { Some(Native::Tremolo(t)) => Some(t), _ => None }), gliss: el.children().filter(|c| c.has_tag_name("Note") && !staves[si].tab).flat_map(|note| note.children()).find(|c| c.has_tag_name("Spanner") && c.attribute("type") == Some("Glissando") && child(*c, "next").is_some()).map(|c| if child(c, "Glissando").and_then(|g| text_of(g, "subtype")).as_deref() == Some("1") { Gliss::Wavy } else { Gliss::Straight }), lyrics: if rest { Vec::new() } else { el.children().filter_map(|c| lyric_of(c)).map(|(mut l, ext)| { if ext > 0 { l.extend_to = Some(SpPos { measure: mi, tick: (pos + real + ext as i64).max(0) as u32 }); } l }).collect() } });
+                                raws.push(Raw { start: pos.max(0) as u32, ticks: real.max(0) as u32, pitches, rest, tie, tup, extras, dynamic: pending_dyn.take(), articulations, strings: if staves[si].tab { note_strings } else { Vec::new() }, text: pending_text.take(), tech: tech_read, system_text: pending_system.take(), expression: pending_expression.take(), stem: text_of(el, "StemDirection").and_then(|t| StemDir::from_name(&t)).or(pending_stem.take()), beam: text_of(el, "BeamMode").and_then(|t| BeamMode::from_mscx(&t)), file_beam: None, fermata: pending_fermata.take().map(|f| f.0), breath: None, grace: Some(std::mem::take(&mut pending_grace)).filter(|_| !rest).unwrap_or_default(), arpeggio: el.children().find_map(|c| match native_effect(c) { Some(Native::Arpeggio(a)) => Some(a), _ => None }), tremolo: el.children().find_map(|c| match native_effect(c) { Some(Native::Tremolo(t)) => Some(t), _ => None }), gliss: el.children().filter(|c| c.has_tag_name("Note") && !staves[si].tab).flat_map(|note| note.children()).find(|c| c.has_tag_name("Spanner") && c.attribute("type") == Some("Glissando") && child(*c, "next").is_some()).map(|c| if child(c, "Glissando").and_then(|g| text_of(g, "subtype")).as_deref() == Some("1") { Gliss::Wavy } else { Gliss::Straight }), lyrics: if rest { Vec::new() } else { el.children().filter_map(|c| lyric_of(c)).map(|(mut l, ext)| { if ext > 0 { l.extend_to = Some(SpPos { measure: mi, tick: (pos + real + ext as i64).max(0) as u32 }); } l }).collect() } });
                             }
                             pos += real;
                         }
@@ -1140,6 +1190,11 @@ pub fn import_mscx_styled(text: &str, style: Option<String>) -> Result<ImportRep
             if let Some(me) = measures.get_mut(mi) {
                 me.markers = marks.clone();
                 me.jump = *jump;
+            }
+        }
+        for (&mi, text) in &rehearsals {
+            if let Some(me) = measures.get_mut(mi) {
+                me.rehearsal = Some(text.clone());
             }
         }
         let mut part = Part::new(info.name.clone(), info.clef, info.program, measures);

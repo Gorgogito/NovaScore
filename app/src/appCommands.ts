@@ -4,7 +4,7 @@ import { MIDI_MAX, type MidiInput } from "./state/midiTypes";
 import { api } from "./api";
 import { Command, createRegistry } from "./commands";
 import { BASE, DUR_LABEL, KEY_NAMES, LETTER_STEP, TIME_SIGS } from "./constants";
-import { clefAt, ArticKind, BarlineKind, BreathKind, EffectKind, EventData, FermataKind, GraceKind, HoldKind, DYNAMICS, Jump, JUMP_TEXT, keyAt, SpannerKind, tempoMarkAt, timeAt } from "./types";
+import { clefAt, ArticKind, BeamMode, Numbering, BarlineKind, BreathKind, EffectKind, EventData, FermataKind, GraceKind, HoldKind, DYNAMICS, Jump, JUMP_TEXT, keyAt, SpannerKind, tempoMarkAt, timeAt } from "./types";
 import type { Assistant } from "./state/assistant";
 import type { Editor } from "./state/editor";
 import type { Files } from "./state/files";
@@ -103,7 +103,16 @@ const LINES: [SpannerKind, button: string, label: string, title: string][] = [
   ["ottava8va", "8va", "Octava alta (8va)", "8va: suena una octava más alta que lo escrito"], ["ottava8vb", "8vb", "Octava baja (8vb)", "8vb: suena una octava más baja que lo escrito"],
   ["ottava15ma", "15ma", "Dos octavas altas (15ma)", "15ma: dos octavas más alto"], ["ottava15mb", "15mb", "Dos octavas bajas (15mb)", "15mb: dos octavas más bajo"],
   ["pedal", "Ped.", "Pedal", "Pedal de sostenuto del piano"], ["trill", "tr", "Trino", "Trino sobre la selección"],
+  ["ritardando", "rit.", "Ritardando", "El tempo baja a lo largo de la selección y se queda así hasta la siguiente indicación"],
+  ["accelerando", "accel.", "Accelerando", "El tempo sube a lo largo de la selección y se queda así hasta la siguiente indicación"],
 ];
+const BEAMS: [BeamMode | null, string, string, string][] = [
+  [null, "auto", "Viga automática", "Agrupa según el compás"],
+  ["begin", "[=", "Empezar viga", "En esta nota empieza una viga nueva"],
+  ["mid", "=", "Unir a la viga anterior", "Sigue la viga de la nota anterior, también entre tiempos"],
+  ["none", "sin", "Sin viga", "La nota queda suelta, con su corchete"],
+];
+const NUMBERINGS: [Numbering, string][] = [["all", "En todos los compases"], ["system", "Al principio de cada sistema"], ["five", "Cada 5 compases"], ["ten", "Cada 10 compases"], ["hidden", "Sin números"]];
 const BARLINES: [BarlineKind, string][] = [["double", "Barra doble"], ["final", "Barra final"], ["dashed", "Barra discontinua"], ["dotted", "Barra punteada"]];
 const BENDS = ["", "medio tono", "un tono", "tono y medio", "dos tonos"];
 
@@ -236,7 +245,15 @@ export function createAppCommands({ ed, files, assistant, fret, text, playback, 
     { id: "mark.toCoda", label: "To Coda", title: "«To Coda» al final del compás seleccionado", run: () => ed.toggleMarker("ToCoda") },
     { id: "mark.fine", label: "Fine", title: "Fine al final del compás seleccionado", run: () => ed.toggleMarker("Fine") },
     ...(Object.keys(JUMP_TEXT) as Jump[]).map((j): Command => ({ id: `mark.jump.${j}`, label: JUMP_TEXT[j], run: () => ed.setJump(j) })),
-    { id: "text.staff", label: "Texto de pentagrama", keys: ["Ctrl+T"], run: text.openTextEditor },
+    { id: "text.staff", label: "Texto de pentagrama", keys: ["Ctrl+T"], run: () => text.openTextEditor("staff") },
+    { id: "text.system", label: "Texto de sistema", title: "Texto sobre todo el sistema, desde la nota seleccionada", keys: ["Ctrl+Shift+T"], run: () => text.openTextEditor("system") },
+    { id: "text.expression", label: "Texto de expresión", title: "En cursiva bajo el pentagrama", keys: ["Ctrl+E"], run: () => text.openTextEditor("expression") },
+    { id: "text.rehearsal", label: "Marca de ensayo", title: "Letra o texto recuadrado al inicio del compás seleccionado", keys: ["Ctrl+M"], run: () => text.openTextEditor("rehearsal") },
+    ...NUMBERINGS.map(([kind, label]): Command => ({ id: `numbers.${kind}`, label, checked: () => hasScore() && (ed.score()!.numbering ?? "all") === kind, run: () => ed.run(api.setNumbering(kind)) })),
+    ...(["up", "down"] as const).map((d): Command => ({ id: `stem.${d}`, label: d === "up" ? "Plica hacia arriba" : "Plica hacia abajo", button: d === "up" ? "↑" : "↓", checked: () => ed.cursorEvent()?.stem === d, run: () => ed.setStem(d) })),
+    { id: "stem.auto", label: "Plica automática", button: "auto", checked: () => !!ed.cursorEvent() && !ed.cursorEvent()!.stem, run: () => ed.setStem(null) },
+    { id: "stem.flip", label: "Invertir plica", button: "↕", keys: ["X"], run: () => ed.setStem("flip", document.querySelector("[data-cursor-stem]")?.getAttribute("data-cursor-stem") === "up") },
+    ...BEAMS.map(([mode, button, label, title]): Command => ({ id: `beam.${mode ?? "auto"}`, label, button, title, checked: () => !!ed.cursorEvent() && (ed.cursorEvent()!.beam ?? null) === mode, run: () => ed.setBeam(mode) })),
     { id: "text.lyrics", label: "Letra", keys: ["L"], run: () => text.startLyrics() },
     { id: "text.chord", label: "Símbolo de acorde", keys: ["K"], run: () => text.openChordEditor(ed.cursor().m, ed.cursor().start) },
   ];

@@ -433,6 +433,14 @@ Con esto están hechos todos los bloques de la fase 1. **Falta comprobar su crit
 - Verificado: pruebas del núcleo, `tests/ui/effects.test.js`, PDF de `samples/arpegios.musicxml`; MuseScore 4.6 conserva todo al leer el `.mscz`. No se ha escuchado a oído.
 - Límites: un glissando que cruza de sistema solo dibuja el primer tramo; el arpegio no abarca dos pentagramas; un trémolo no sigue una ligadura.
 
+### Paridad con MuseScore, fase 2 (d): vigas, marcas, textos y tempo gradual (2026-12-04)
+- Modelo: `Event.stem`, `Event.beam`, `Event.system_text`, `Event.expression`, `Measure.rehearsal`, `Score.numbering` (`nova-core/src/engraving.rs`) y `SpannerKind::Ritardando`/`Accelerando` (`tempo.rs::sounding_tempo_at`).
+- Agrupación de vigas: `engraving::joins` tiene réplica en `layout.ts`; cambiar las dos a la vez.
+- MusicXML: las plicas y vigas solo se leen si el archivo declara `<software>NovaScore</software>` (las de otros programas son las automáticas suyas y quedarían todas como manuales). Una viga «empezar» sin nota que la siga vuelve como «sin viga»: se ve igual.
+- `.mscz`: `BeamMode`, `StemDirection`, `RehearsalMark`, `SystemText`, `Expression`, `GradualTempoChange`; la numeración va en `score_style.mss`. Los textos de MuseScore con formato propio se conservan sin mostrarse; la negrita y cursiva interiores se pierden.
+- Interfaz: Añadir ▸ Texto y ▸ Plicas y vigas, Ver ▸ Números de compás; X invierte la plica, Ctrl+Shift+T sistema, Ctrl+E expresión, Ctrl+M marca.
+- Verificado: pruebas del núcleo, `tests/ui/engraving.test.js`, PDF de `samples/marcas.musicxml`; MuseScore 4.6 conserva las marcas al volver a guardar. No se ha escuchado a oído ni probado a mano; la numeración elegida no se ha comprobado abriéndola en MuseScore.
+
 ### Requisitos de hardware orientativos
 Basic Pitch: CPU, ~1–2 GB RAM. Demucs/MT3/piano de alta precisión: GPU NVIDIA con ≥6–8 GB VRAM recomendable. Audiveris: Java 17+, ~2 GB RAM.
 

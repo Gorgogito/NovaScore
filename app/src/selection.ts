@@ -11,7 +11,7 @@ export interface EventRef {
 /** A single mark picked with the mouse, to delete it. */
 export type Mark =
   | { type: "spanner"; part: number; spanner: Spanner }
-  | { type: "dynamic" | "text"; ref: EventRef };
+  | { type: "dynamic" | "text" | "system" | "expression"; ref: EventRef };
 
 export interface Selection {
   /** The selected events, in time order inside each part and voice. */

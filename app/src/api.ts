@@ -16,7 +16,7 @@ export interface Pasted {
   first: EventRef;
   last: EventRef;
 }
-import type { EffectKind, GraceKind, HoldKind, ClefKind, BarlineKind, Jump, Marker, Pitch, Score, Spanner, SpannerKind, SpPos, Tech, Transpose } from "./types";
+import type { BeamMode, Numbering, StemDir, TextKind, EffectKind, GraceKind, HoldKind, ClefKind, BarlineKind, Jump, Marker, Pitch, Score, Spanner, SpannerKind, SpPos, Tech, Transpose } from "./types";
 
 export interface Entered {
   score: Score;
@@ -127,6 +127,11 @@ export const api = {
   editGrace: (part: number, voice: number, measure: number, start: number, index: number, edit: PitchEdit) => invoke<Score>("edit_grace", { part, voice, measure, start, index, edit }),
   removeGrace: (part: number, voice: number, measure: number, start: number, index: number) => invoke<Score>("remove_grace", { part, voice, measure, start, index }),
   toggleGraceSlur: (part: number, voice: number, measure: number, start: number) => invoke<Score>("toggle_grace_slur", { part, voice, measure, start }),
+  setTextOf: (part: number, voice: number, measure: number, start: number, kind: TextKind, text: string) => invoke<Score>("set_text_of", { part, voice, measure, start, kind, text }),
+  setRehearsal: (measure: number, text: string) => invoke<Score>("set_rehearsal", { measure, text }),
+  setNumbering: (kind: Numbering) => invoke<Score>("set_numbering", { kind }),
+  setStem: (events: EventRef[], dir: StemDir | null) => invoke<Score>("set_stem", { events, dir }),
+  setBeam: (events: EventRef[], mode: BeamMode | null) => invoke<Score>("set_beam", { events, mode }),
   toggleEffect: (events: EventRef[], kind: EffectKind) => invoke<Score>("toggle_effect", { events, kind }),
   toggleHold: (events: EventRef[], kind: HoldKind) => invoke<Score>("toggle_hold", { events, kind }),
   setDynamicEvents: (events: EventRef[], dynamic: string) => invoke<Score>("set_dynamic_events", { events, dynamic }),

@@ -13,6 +13,7 @@ pub mod pitches;
 pub mod holds;
 pub mod grace;
 pub mod effects;
+pub mod engraving;
 pub mod tempo;
 pub use tempo::TempoChange;
 pub use measures::{Barline, BarlineMark, MeasureLength};
@@ -179,6 +180,18 @@ pub struct Event {
     /// Slides to the next note.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub gliss: Option<effects::Gliss>,
+    /// Stem direction chosen by hand.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stem: Option<engraving::StemDir>,
+    /// Beaming chosen by hand.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub beam: Option<engraving::BeamMode>,
+    /// Text above the whole system.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub system_text: Option<String>,
+    /// Expression text, in italics below the staff.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub expression: Option<String>,
 }
 
 /// Guitar technique written on a tablature note.
@@ -439,7 +452,7 @@ pub fn tuplet_notated(ticks: u32, actual: u8, normal: u8) -> Option<u32> {
 
 impl Event {
     pub fn new(start: u32, ticks: u32, content: Content) -> Event {
-        Event { start, ticks, content, tuplet: None, extras: Vec::new(), dynamic: None, articulations: Vec::new(), lyrics: Vec::new(), text: None, strings: Vec::new(), tech: None, fermata: None, breath: None, grace: Vec::new(), arpeggio: None, tremolo: None, gliss: None }
+        Event { start, ticks, content, tuplet: None, extras: Vec::new(), dynamic: None, articulations: Vec::new(), lyrics: Vec::new(), text: None, strings: Vec::new(), tech: None, fermata: None, breath: None, grace: Vec::new(), arpeggio: None, tremolo: None, gliss: None, stem: None, beam: None, system_text: None, expression: None }
     }
 
     /// Written (notated) duration: the sounding duration scaled back by the tuplet ratio.
@@ -473,6 +486,9 @@ pub struct Measure {
     /// Jump taken at the end of the measure (D.C., D.S. and their "al Fine"/"al Coda" forms).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub jump: Option<Jump>,
+    /// Rehearsal mark at the start of the measure (the same in every part).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rehearsal: Option<String>,
 }
 
 /// Navigation markers. `Segno` and `Coda` are jump targets; `ToCoda` and `Fine` act at the end of their measure.
@@ -623,9 +639,22 @@ pub enum SpannerKind {
     Trill,
     /// First/second ending bracket ("casilla"); see `Spanner::endings`.
     Volta,
+    /// "rit.": the tempo slows down over the span and stays there until the next tempo mark.
+    Ritardando,
+    /// "accel.": the same, speeding up.
+    Accelerando,
 }
 
 impl SpannerKind {
+    /// For a gradual tempo change: the tempo reached at its end, relative to the one at its start (MuseScore's defaults).
+    pub fn tempo_factor(self) -> Option<f64> {
+        match self {
+            SpannerKind::Ritardando => Some(0.75),
+            SpannerKind::Accelerando => Some(1.33),
+            _ => None,
+        }
+    }
+
     /// Octaves between the sounding and the written pitch (8va = +1, 15mb = -2).
     pub fn octaves(self) -> i32 {
         match self {
@@ -775,6 +804,9 @@ pub struct Score {
     /// Chord symbols shown above the first staff (each lasts until the next one).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub chords: Vec<chords::ChordMark>,
+    /// Which measure numbers are printed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub numbering: Option<engraving::Numbering>,
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -838,7 +870,7 @@ fn tuplet_rests(from: u32, to: u32, t: Tuplet) -> Result<Vec<Event>, EditError> 
     let mut off = o0;
     for piece in split_standard(o1 - o0) {
         let (a, b) = (t.tick_at(off), t.tick_at(off + piece));
-        out.push(Event { start: a, ticks: b - a, content: Content::Rest, tuplet: Some(t), extras: Vec::new(), dynamic: None, articulations: Vec::new(), lyrics: Vec::new(), text: None, strings: Vec::new(), tech: None, fermata: None, breath: None, grace: Vec::new(), arpeggio: None, tremolo: None, gliss: None });
+        out.push(Event { start: a, ticks: b - a, content: Content::Rest, tuplet: Some(t), extras: Vec::new(), dynamic: None, articulations: Vec::new(), lyrics: Vec::new(), text: None, strings: Vec::new(), tech: None, fermata: None, breath: None, grace: Vec::new(), arpeggio: None, tremolo: None, gliss: None, stem: None, beam: None, system_text: None, expression: None });
         off += piece;
     }
     Ok(out)
@@ -846,7 +878,7 @@ fn tuplet_rests(from: u32, to: u32, t: Tuplet) -> Result<Vec<Event>, EditError> 
 
 impl Measure {
     pub fn empty(len: u32) -> Measure {
-        Measure { events: fill_rests(Vec::new(), len), voices: Vec::new(), extras: Vec::new(), start_repeat: false, end_repeat: 0, markers: Vec::new(), jump: None }
+        Measure { events: fill_rests(Vec::new(), len), voices: Vec::new(), extras: Vec::new(), start_repeat: false, end_repeat: 0, markers: Vec::new(), jump: None, rehearsal: None }
     }
 
     /// Events of a voice (0-based), or `None` if the voice has no content in this measure.
@@ -927,6 +959,8 @@ impl Score {
             barlines: Vec::new(),
             ms_style: None,
             chords: Vec::new(),
+
+            numbering: None,
             parts: vec![Part::new("Piano", Clef::Treble, 0, (0..measures).map(|_| Measure::empty(len)).collect())],
         }
     }
@@ -1056,7 +1090,7 @@ impl Score {
         }
         let mut next: Vec<Event> = events.iter().filter(|e| e.tuplet != Some(t) || e.start + e.ticks <= lo || e.start >= hi).cloned().collect();
         next.extend(tuplet_rests(lo, start, t)?);
-        next.push(Event { start, ticks: real, content, tuplet: Some(t), extras: Vec::new(), dynamic: None, articulations: Vec::new(), lyrics: Vec::new(), text: None, strings: Vec::new(), tech: None, fermata: None, breath: None, grace: Vec::new(), arpeggio: None, tremolo: None, gliss: None });
+        next.push(Event { start, ticks: real, content, tuplet: Some(t), extras: Vec::new(), dynamic: None, articulations: Vec::new(), lyrics: Vec::new(), text: None, strings: Vec::new(), tech: None, fermata: None, breath: None, grace: Vec::new(), arpeggio: None, tremolo: None, gliss: None, stem: None, beam: None, system_text: None, expression: None });
         next.extend(tuplet_rests(end, hi, t)?);
         next.sort_by_key(|e| e.start);
         *events = next;
@@ -1103,7 +1137,7 @@ impl Score {
         let each = span / normal as u32; // written value of one slot
         let t = Tuplet { actual, normal, start };
         let slots: Vec<Event> = (0..actual as u32)
-            .map(|i| Event { start: t.tick_at(i * each), ticks: t.tick_at((i + 1) * each) - t.tick_at(i * each), content: if i == 0 { e.content.clone() } else { Content::Rest }, tuplet: Some(t), extras: if i == 0 { e.extras.clone() } else { Vec::new() }, dynamic: if i == 0 { e.dynamic } else { None }, articulations: if i == 0 { e.articulations.clone() } else { Vec::new() }, lyrics: if i == 0 { e.lyrics.clone() } else { Vec::new() }, text: if i == 0 { e.text.clone() } else { None }, strings: Vec::new(), tech: None, fermata: if i == 0 { e.fermata } else { None }, breath: if i + 1 == actual as u32 { e.breath } else { None }, grace: if i == 0 { e.grace.clone() } else { Vec::new() }, arpeggio: e.arpeggio.filter(|_| i == 0), tremolo: None, gliss: e.gliss.filter(|_| i == 0) })
+            .map(|i| Event { start: t.tick_at(i * each), ticks: t.tick_at((i + 1) * each) - t.tick_at(i * each), content: if i == 0 { e.content.clone() } else { Content::Rest }, tuplet: Some(t), extras: if i == 0 { e.extras.clone() } else { Vec::new() }, dynamic: if i == 0 { e.dynamic } else { None }, articulations: if i == 0 { e.articulations.clone() } else { Vec::new() }, lyrics: if i == 0 { e.lyrics.clone() } else { Vec::new() }, text: if i == 0 { e.text.clone() } else { None }, strings: Vec::new(), tech: None, fermata: if i == 0 { e.fermata } else { None }, breath: if i + 1 == actual as u32 { e.breath } else { None }, grace: if i == 0 { e.grace.clone() } else { Vec::new() }, arpeggio: e.arpeggio.filter(|_| i == 0), tremolo: None, gliss: e.gliss.filter(|_| i == 0), stem: e.stem.filter(|_| i == 0), beam: e.beam.filter(|_| i == 0), system_text: e.system_text.clone().filter(|_| i == 0), expression: e.expression.clone().filter(|_| i == 0) })
             .collect();
         events.splice(idx..=idx, slots);
         Ok(())
@@ -1144,6 +1178,8 @@ impl Score {
         events[idx].arpeggio = None;
         events[idx].tremolo = None;
         events[idx].gliss = None;
+        events[idx].stem = None;
+        events[idx].beam = None;
         // Merge adjacent plain rests back into standard values (tuplet events keep their slots).
         let mut merged: Vec<Event> = Vec::new();
         // A run of merged rests keeps the dynamic and markup of its first event.
@@ -1162,7 +1198,7 @@ impl Score {
             }
         };
         for e in events.drain(..) {
-            if e.content == Content::Rest && e.tuplet.is_none() && e.fermata.is_none() && e.breath.is_none() {
+            if e.content == Content::Rest && e.tuplet.is_none() && e.fermata.is_none() && e.breath.is_none() && e.system_text.is_none() && e.expression.is_none() {
                 run = Some(match run {
                     Some((s, t, d, x, tx)) => (s, t + e.ticks, d.or(e.dynamic), x, tx.or(e.text.clone())),
                     None => (e.start, e.ticks, e.dynamic, e.extras.clone(), e.text.clone()),
@@ -1418,6 +1454,14 @@ impl Score {
             tremolo: None,
 
             gliss: None,
+
+            stem: None,
+
+            beam: None,
+
+            system_text: None,
+
+            expression: None,
         };
         let mut new_events: Vec<Event> = Vec::new();
         // pieces of at most `max_n` slots; a note keeps its tie on the last piece only

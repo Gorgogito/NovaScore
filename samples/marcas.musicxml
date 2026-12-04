@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<score-partwise version="4.0">
+  <work><work-title>Vigas, marcas, textos y tempo</work-title></work>
+  <identification><encoding><software>NovaScore</software></encoding></identification>
+  <part-list><score-part id="P1"><part-name>Flauta</part-name></score-part></part-list>
+  <part id="P1">
+    <measure number="1">
+      <attributes><divisions>480</divisions><key><fifths>0</fifths></key><time><beats>4</beats><beat-type>4</beat-type></time><clef><sign>G</sign><line>2</line></clef></attributes>
+      <direction placement="above"><direction-type><metronome><beat-unit>quarter</beat-unit><per-minute>100</per-minute></metronome></direction-type><sound tempo="100"/></direction>
+      <direction placement="above"><direction-type><rehearsal>A</rehearsal></direction-type></direction>
+      <direction placement="above" system="only-top"><direction-type><words font-weight="bold">Allegro</words></direction-type></direction>
+      <note><pitch><step>C</step><octave>5</octave></pitch><duration>240</duration><voice>1</voice><type>eighth</type><stem>up</stem><beam number="1">begin</beam></note>
+      <note><pitch><step>D</step><octave>5</octave></pitch><duration>240</duration><voice>1</voice><type>eighth</type><stem>up</stem><beam number="1">continue</beam></note>
+      <note><pitch><step>E</step><octave>5</octave></pitch><duration>240</duration><voice>1</voice><type>eighth</type><stem>up</stem><beam number="1">continue</beam></note>
+      <note><pitch><step>F</step><octave>5</octave></pitch><duration>240</duration><voice>1</voice><type>eighth</type><stem>up</stem><beam number="1">end</beam></note>
+      <direction placement="below"><direction-type><words font-style="italic">dolce</words></direction-type></direction>
+      <note><pitch><step>G</step><octave>5</octave></pitch><duration>240</duration><voice>1</voice><type>eighth</type><stem>down</stem></note>
+      <note><pitch><step>A</step><octave>5</octave></pitch><duration>240</duration><voice>1</voice><type>eighth</type><stem>down</stem></note>
+      <note><pitch><step>B</step><octave>5</octave></pitch><duration>480</duration><voice>1</voice><type>quarter</type></note>
+    </measure>
+    <measure number="2">
+      <direction placement="above"><direction-type><words font-style="italic">rit.</words></direction-type><direction-type><dashes type="start" number="1"/></direction-type></direction>
+      <note><pitch><step>C</step><octave>5</octave></pitch><duration>960</duration><voice>1</voice><type>half</type></note>
+      <note><pitch><step>D</step><octave>5</octave></pitch><duration>960</duration><voice>1</voice><type>half</type></note>
+      <direction placement="above"><direction-type><dashes type="stop" number="1"/></direction-type></direction>
+    </measure>
+    <measure number="3">
+      <direction placement="above"><direction-type><rehearsal>B</rehearsal></direction-type></direction>
+      <direction placement="above"><direction-type><words>accel.</words></direction-type><direction-type><dashes type="start" number="1"/></direction-type></direction>
+      <note><pitch><step>E</step><octave>5</octave></pitch><duration>1920</duration><voice>1</voice><type>whole</type></note>
+      <direction placement="above"><direction-type><dashes type="stop" number="1"/></direction-type></direction>
+    </measure>
+  </part>
+</score-partwise>

@@ -1,4 +1,5 @@
 /** Editors of written text: lyrics (L), staff text (Ctrl+T) and chord symbols (K). */
+import { nextRehearsal, type TextKind } from "../types";
 import { createSignal } from "solid-js";
 import { api } from "../api";
 import { chordName, keyAt, voiceEvents } from "../types";
@@ -121,19 +122,30 @@ export function createTextEntry(ed: Editor) {
     setLyricEdit({ verse: e.verse, text: lyricOf(p.m, p.start, e.verse)?.text ?? "" });
   };
 
-  // ---- staff text -----------------------------------------------------------
-  /** Texto libre sobre el pentagrama en la posición del cursor. */
-  const [textEdit, setTextEdit] = createSignal<{ text: string } | null>(null);
-  const openTextEditor = () => {
+  // ---- texts and rehearsal marks ------------------------------------------
+  /** Texto de pentagrama, de sistema o de expresión en la nota del cursor, o la marca de ensayo de su compás. */
+  const [textEdit, setTextEdit] = createSignal<{ text: string; kind: TextKind | "rehearsal" } | null>(null);
+  const NAMES = { staff: "Texto de pentagrama", system: "Texto de sistema", expression: "Texto de expresión", rehearsal: "Marca de ensayo" };
+  const openTextEditor = (kind: TextKind | "rehearsal" = "staff") => {
+    if (kind === "rehearsal") {
+      const s = ed.score();
+      if (!s) return;
+      const m = cursor().m;
+      setTextEdit({ kind, text: s.parts[0]?.measures[m]?.rehearsal ?? nextRehearsal(s, m) });
+      return;
+    }
     const ev = ed.cursorEvent();
     if (!ev) { setStatus("Coloca el cursor sobre una nota o un silencio para poner texto."); return; }
-    setTextEdit({ text: ev.text ?? "" });
+    setTextEdit({ kind, text: (kind === "staff" ? ev.text : kind === "system" ? ev.system_text : ev.expression) ?? "" });
   };
   const commitText = async (text: string) => {
     const c = cursor();
-    if (await run(api.setText(c.part, c.voice, c.m, c.start, text))) {
+    const kind = textEdit()?.kind ?? "staff";
+    const edit = kind === "rehearsal" ? api.setRehearsal(c.m, text) : api.setTextOf(c.part, c.voice, c.m, c.start, kind, text);
+    if (await run(edit)) {
       setTextEdit(null);
-      setStatus(text.trim() ? "Texto de pentagrama fijado." : "Texto de pentagrama borrado.");
+      const female = kind === "rehearsal";
+      setStatus(text.trim() ? `${NAMES[kind]} fijad${female ? "a" : "o"}.` : `${NAMES[kind]} borrad${female ? "a" : "o"}.`);
     }
   };
 

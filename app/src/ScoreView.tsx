@@ -3,7 +3,7 @@ import { DRUM_X } from "./drum";
 import { ACC_GLYPH, ARTIC_GLYPH, CLEFS, dynamicText, ORNAMENT_GLYPH, BREATH_GLYPH, FERMATA_GLYPH } from "./glyphs";
 import { GRACE_SCALE, JOINED_GAP, baseOf, bottomLineIndex, cancelledSigns, LayoutResult, LBeam, LEvent, LLane, LMeasure, LSystem, LYRIC_CHAR_W, LYRIC_LINE, SP, TAB_LYRIC_DY, TAB_SP, tabHeight, staffIdx, STAFF_H } from "./layout";
 import { tabPositions } from "./tab";
-import { tremoloPair, instruments, ClefKind, clefAt, chordName, ChordMark, Cursor, EventData, JUMP_TEXT, keyAt, lyricCovers, measureLen, measureNumber, notatedTicks, partKeyAt, Pitch, PPQ, pitchMidi, Score, Spanner, SpPos, voiceEvents } from "./types";
+import { showsNumber, tremoloPair, instruments, ClefKind, clefAt, chordName, ChordMark, Cursor, EventData, JUMP_TEXT, keyAt, lyricCovers, measureLen, measureNumber, notatedTicks, partKeyAt, Pitch, PPQ, pitchMidi, Score, Spanner, SpPos, voiceEvents } from "./types";
 import { findEvent, Mark, Selection } from "./selection";
 import { followScroll, systemsInBand } from "./viewport";
 
@@ -123,6 +123,9 @@ interface Props {
   showTitle?: boolean;
   footer?: string;
 }
+
+/** Width of the box around a rehearsal mark. */
+const rehearsalWidth = (text: string) => Math.max(20, 10 + text.length * 9);
 
 export function ScoreView(props: Props) {
   // ---- only what is on screen is drawn -------------------------------------
@@ -409,12 +412,19 @@ export function ScoreView(props: Props) {
     // The highlight also carries the staff text above the staff, so notes and rests share it.
     const hl = (
       <>
+        <Show when={props.cursor.part === partIdx && props.cursor.voice === lane.voice && props.cursor.m === m.index && props.cursor.start === ev.start}>
+          {/* which way the stem of the note at the cursor is drawn, for "flip stem" */}
+          <g data-cursor-stem={le.stemUp ? "up" : "down"} />
+        </Show>
         <Show when={selected() || isPlaying()}>
           <rect x={le.slotX - 2} y={top - 12} width={Math.max(le.slotW, 8)} height={STAFF_H + 24} rx={4}
             fill={isPlaying() ? "var(--play)" : "var(--accent)"} opacity={0.14} pointer-events="none" />
         </Show>
         <Show when={ev.text}>
           <text x={le.x - 2} y={top - 14} font-family="serif" font-style="italic" font-size="13" fill="var(--ink)">{ev.text}</text>
+        </Show>
+        <Show when={ev.expression}>
+          <text class="expression" x={le.x - 2 + (ev.dynamic ? 12 + ev.dynamic.length * 10 : 0)} y={top + STAFF_H + 34} font-family="serif" font-style="italic" font-size="13" fill="var(--ink)">{ev.expression}</text>
         </Show>
       </>
     );
@@ -788,13 +798,18 @@ export function ScoreView(props: Props) {
         const [part, voice, measure, start] = key.split(":").map(Number);
         const ref = { part, voice, measure, start };
         const ev = findEvent(props.score, ref);
-        if (!ev || (!ev.dynamic && !ev.text)) continue;
+        if (!ev || (!ev.dynamic && !ev.text && !ev.expression && !ev.system_text)) continue;
         const p = props.score.parts[part];
         const top = props.layout.staffTops(props.layout.systems[g.sys])[part];
         if (ev.dynamic) out.push({ mark: { type: "dynamic", ref }, x: g.x - 4, y: top + STAFF_H + 19 + (p.tab_only ? TAB_LYRIC_DY : 0), w: 12 + ev.dynamic.length * 10, h: 20 });
         if (ev.text) {
           const textY = p.tab_only && p.tuning ? top + (STAFF_H - tabHeight(p.tuning.length)) / 2 - 18 : top - 14;
           out.push({ mark: { type: "text", ref }, x: g.x - 4, y: textY - 11, w: 8 + ev.text.length * 6.5, h: 15 });
+        }
+        if (ev.expression) out.push({ mark: { type: "expression", ref }, x: g.x - 4 + (ev.dynamic ? 12 + ev.dynamic.length * 10 : 0), y: top + STAFF_H + 23, w: 8 + ev.expression.length * 6.5, h: 15 });
+        if (ev.system_text) {
+          const first = props.layout.staffTops(props.layout.systems[g.sys])[0];
+          out.push({ mark: { type: "system", ref }, x: g.x - 4, y: first - (props.score.chords?.length ? 54 : 36) - 12, w: 8 + ev.system_text.length * 7.5, h: 16 });
         }
       }
       return out;
@@ -885,13 +900,14 @@ export function ScoreView(props: Props) {
       endSys = b.sys;
     }
     const pedal = sp.kind === "pedal";
+    const word = sp.kind === "ritardando" ? "rit." : sp.kind === "accelerando" ? "accel." : null;
     const trill = sp.kind === "trill";
-    const above = sp.kind === "ottava8va" || sp.kind === "ottava15ma" || trill;
+    const above = sp.kind === "ottava8va" || sp.kind === "ottava15ma" || trill || !!word;
     const topOf = (si: number) => props.layout.staffTops(props.layout.systems[si])[pi];
     const yLine = (si: number) => (pedal ? topOf(si) + STAFF_H + 52 : trill ? topOf(si) - 14 : above ? topOf(si) - 20 : topOf(si) + STAFF_H + 40);
     const label = trill ? 0xe566 : pedal ? 0xe650 : ({ ottava8va: 0xe511, ottava8vb: 0xe512, ottava15ma: 0xe515, ottava15mb: 0xe516 } as Record<string, number>)[sp.kind];
     const hook = above ? 6 : -6; // towards the staff
-    const labelW = trill ? 22 : pedal ? 28 : sp.kind.includes("15") ? 30 : 24;
+    const labelW = word ? word.length * 6 + 6 : trill ? 22 : pedal ? 28 : sp.kind.includes("15") ? 30 : 24;
     const segs =
       a.sys === endSys
         ? [{ x1: a.x - 2, x2: endX, y: yLine(a.sys), label: true, hook: true }]
@@ -905,7 +921,11 @@ export function ScoreView(props: Props) {
         {(s) => (
           <g>
             <Show when={s.label}>
-              <text x={s.x1} y={s.y + (above ? 5 : pedal ? 4 : 6)} font-family="Bravura" font-size={FONT} fill="var(--ink)">{g2(label)}</text>
+              {word ? (
+                <text class="tempo-line" x={s.x1} y={s.y + 4} font-family="serif" font-style="italic" font-weight="700" font-size="13" fill="var(--ink)">{word}</text>
+              ) : (
+                <text x={s.x1} y={s.y + (above ? 5 : pedal ? 4 : 6)} font-family="Bravura" font-size={FONT} fill="var(--ink)">{g2(label)}</text>
+              )}
             </Show>
             <path
               d={trill ? wavy(s.x1 + (s.label ? labelW : 0), s.x2, s.y) : `M ${s.x1 + (s.label ? labelW : 0)} ${s.y} L ${s.x2} ${s.y}${s.hook ? ` L ${s.x2} ${s.y + hook}` : ""}`}
@@ -1484,17 +1504,42 @@ export function ScoreView(props: Props) {
                     const x = evs.length ? evs[0].x : m.x + m.headerW + 6;
                     // above the measure numbers, and above the chord symbols when there are any
                     const y = tops[0] - 36 - (props.score.chords?.length ? 18 : 0);
+                    // after the rehearsal mark of the measure, which sits at its start
+                    const letter = props.score.parts[0]?.measures[c.measure]?.rehearsal;
+                    const shift = letter && c.tick === 0 ? Math.max(0, m.x + rehearsalWidth(letter) + 8 - (x - 2)) : 0;
                     return (
-                      <text class="tempo-mark" x={x - 2} y={y} font-size="13" font-weight="700" fill="var(--ink)" font-family="serif">
+                      <text class="tempo-mark" x={x - 2 + shift} y={y} font-size="13" font-weight="700" fill="var(--ink)" font-family="serif">
                         <tspan font-family="Bravura" font-size="15">{String.fromCodePoint(0xeca5)}</tspan> = {c.bpm}
                       </text>
                     );
                   }}
                 </For>
                 <For each={sys.measures}>
-                  {(m) => (
-                    <text x={m.x + m.headerW + 4} y={tops[0] - 22} font-size="10" fill="var(--ink-dim)" font-family="system-ui">{measureNumber(props.score, m.index)}</text>
-                  )}
+                  {(m) => {
+                    const y = tops[0] - 36 - (props.score.chords?.length ? 18 : 0);
+                    const letter = () => props.score.parts[0]?.measures[m.index]?.rehearsal;
+                    // system texts of any staff, at the x of their note, after the mark and the tempo written there
+                    const texts = () =>
+                      m.lanes.flatMap((l) => l.events).filter((le) => le.ev.system_text).map((le) => {
+                        const tempo = tempoMarks().some((c) => c.measure === m.index && c.tick === le.ev.start);
+                        const after = letter() && le.ev.start === 0 ? m.x + rehearsalWidth(letter()!) + 8 : le.x - 2;
+                        return { x: Math.max(le.x - 2, after) + (tempo ? 62 : 0), text: le.ev.system_text! };
+                      });
+                    return (
+                      <>
+                        <Show when={showsNumber(props.score.numbering, measureNumber(props.score, m.index) ?? 0, m.firstInSystem)}>
+                          <text class="measure-number" x={m.x + m.headerW + 4} y={tops[0] - 22} font-size="10" fill="var(--ink-dim)" font-family="system-ui">{measureNumber(props.score, m.index)}</text>
+                        </Show>
+                        <Show when={letter()}>
+                          <g class="rehearsal">
+                            <rect x={m.x} y={y - 15} width={rehearsalWidth(letter()!)} height={20} fill="none" stroke="var(--ink)" stroke-width={1.4} />
+                            <text x={m.x + rehearsalWidth(letter()!) / 2} y={y} text-anchor="middle" font-size="14" font-weight="700" fill="var(--ink)" font-family="serif">{letter()}</text>
+                          </g>
+                        </Show>
+                        <For each={texts()}>{(t) => <text class="system-text" x={t.x} y={y} font-size="14" font-weight="700" fill="var(--ink)" font-family="serif">{t.text}</text>}</For>
+                      </>
+                    );
+                  }}
                 </For>
               </g>
             );

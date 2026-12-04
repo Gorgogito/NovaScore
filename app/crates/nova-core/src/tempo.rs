@@ -53,11 +53,36 @@ impl Score {
         }
     }
 
+    /// Tempo that sounds at a position: the marks plus the "rit." and "accel." since the last one.
+    pub fn sounding_tempo_at(&self, measure: usize, tick: u32) -> f64 {
+        let last = self.tempo_changes.iter().rev().find(|c| (c.measure, c.tick) <= (measure, tick));
+        let since = last.map_or((0, 0), |c| (c.measure, c.tick));
+        let mut bpm = last.map_or(self.tempo, |c| c.bpm) as f64;
+        let abs = |m: usize, t: u32| (0..m).map(|i| self.measure_len(i)).sum::<u32>() + t;
+        // the same line written on several parts counts once
+        let mut spans: Vec<((usize, u32), (usize, u32), f64)> = self
+            .parts
+            .iter()
+            .flat_map(|p| &p.spanners)
+            .filter_map(|s| s.kind.tempo_factor().map(|f| ((s.start.measure, s.start.tick), (s.end.measure, s.end.tick), f)))
+            .filter(|&(from, _, _)| from >= since && from <= (measure, tick))
+            .collect();
+        spans.sort_by_key(|s| (s.0, s.1));
+        spans.dedup_by_key(|s| s.0);
+        for (from, to, factor) in spans {
+            let (a, b) = (abs(from.0, from.1), abs(to.0, to.1));
+            let done = (abs(measure, tick).saturating_sub(a) as f64 / b.saturating_sub(a).max(1) as f64).min(1.0);
+            bpm *= 1.0 + (factor - 1.0) * done;
+        }
+        bpm.clamp(MIN_TEMPO as f64 / 2.0, MAX_TEMPO as f64 * 1.5)
+    }
+
     /// Tempo along the playing time (repeats unfolded): `(tick, bpm)` wherever it changes, the first at tick 0.
     /// A repeated passage is played again with the tempo written on it.
     pub fn tempo_map(&self) -> Vec<(u32, u32)> {
         let mut map: Vec<(u32, u32)> = Vec::new();
         let mut pos = 0;
+        let gradual: Vec<&crate::Spanner> = self.parts.iter().flat_map(|p| &p.spanners).filter(|s| s.kind.tempo_factor().is_some()).collect();
         for m in self.playback_order() {
             let mut push = |tick: u32, bpm: u32| {
                 if map.last().map_or(true, |&(_, b)| b != bpm) {
@@ -76,13 +101,20 @@ impl Score {
             let mut ticks: Vec<u32> = std::iter::once(0)
                 .chain(self.tempo_changes.iter().filter(|c| c.measure == m).map(|c| c.tick))
                 .chain(holds.iter().flat_map(|&(from, to, _)| [from, to]))
+                // a gradual change is followed in eighth-note steps
+                .chain(gradual.iter().filter(|s| s.start.measure <= m && m <= s.end.measure).flat_map(|s| {
+                    let from = if s.start.measure == m { s.start.tick } else { 0 };
+                    let to = if s.end.measure == m { s.end.tick } else { len };
+                    (from..to).step_by(240).chain([to])
+                }))
                 .filter(|&t| t < len)
                 .collect();
             ticks.sort_unstable();
             ticks.dedup();
             for t in ticks {
                 let stretch = holds.iter().filter(|h| h.0 <= t && t < h.1).map(|h| h.2).fold(1.0, f64::max);
-                push(pos + t, ((self.tempo_at(m, t) as f64 / stretch).round() as u32).max(1));
+                let bpm = if gradual.is_empty() { self.tempo_at(m, t) as f64 } else { self.sounding_tempo_at(m, t) };
+                push(pos + t, ((bpm / stretch).round() as u32).max(1));
             }
             pos += self.measure_len(m);
         }
@@ -130,6 +162,28 @@ mod tests {
     use crate::mscx::import_mscz;
     use crate::mscx_write::export_mscz;
     use crate::{Pitch, TimeSig, PPQ};
+
+    #[test]
+    fn ritardando_slows_down_until_the_next_mark() {
+        use crate::{SpPos, Spanner, SpannerKind};
+        let mut s = piece();
+        s.tempo_changes.clear();
+        s.tempo = 120;
+        let at = |measure, tick| SpPos { measure, tick };
+        s.add_spanner(0, Spanner { kind: SpannerKind::Ritardando, voice: 0, start: at(1, 0), end: at(1, 1920), endings: 0 }).unwrap();
+        s.set_tempo_at(3, 0, 100).unwrap();
+        let bpm = |m, t| s.sounding_tempo_at(m, t).round() as u32;
+        assert_eq!([bpm(0, 0), bpm(1, 0), bpm(1, 960), bpm(2, 0), bpm(3, 0)], [120, 120, 105, 90, 100]);
+        let map = s.tempo_map();
+        assert_eq!(map.first(), Some(&(0, 120)));
+        assert_eq!(map.last(), Some(&(3 * 1920, 100)));
+        assert!(map.windows(2).take(8).all(|w| w[1].1 < w[0].1), "{map:?}");
+        // and they travel in both formats
+        let xml = import_musicxml(&export_musicxml(&s)).unwrap().score;
+        assert_eq!(xml.parts[0].spanners, s.parts[0].spanners);
+        let mscz = import_mscz(&export_mscz(&s, "t").unwrap()).unwrap().score;
+        assert_eq!(mscz.parts[0].spanners, s.parts[0].spanners);
+    }
 
     /// 4 measures of quarters: 100, 60 from measure 1, 144 from the third beat of measure 2, silent 90 in measure 3.
     fn piece() -> Score {

@@ -168,7 +168,7 @@ impl Score {
 
 /// A voice of a measure whose length becomes `len`.
 fn resize_voice(events: &[Event], len: u32) -> Vec<Event> {
-    let plain_rest = |e: &Event| e.content == Content::Rest && e.tuplet.is_none() && e.extras.is_empty() && e.dynamic.is_none() && e.text.is_none() && e.fermata.is_none() && e.breath.is_none();
+    let plain_rest = |e: &Event| e.content == Content::Rest && e.tuplet.is_none() && e.extras.is_empty() && e.dynamic.is_none() && e.text.is_none() && e.fermata.is_none() && e.breath.is_none() && e.system_text.is_none() && e.expression.is_none();
     let mut kept: Vec<Event> = Vec::new();
     for e in events {
         if let Some(group) = e.tuplet {

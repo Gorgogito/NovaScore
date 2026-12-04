@@ -9,18 +9,18 @@ export function TextEditors(props: { text: TextEntry; numberOf: (measure: number
       <Show when={text.textEdit()}>
         {(ed) => (
           <div class="text-editor" style={{ position: "fixed", left: "50%", transform: "translateX(-50%)", bottom: "48px", "z-index": 50, background: "var(--panel, #fff)", border: "1px solid var(--ink-dim, #888)", "border-radius": "6px", padding: "8px", display: "flex", gap: "6px", "align-items": "center", "box-shadow": "0 2px 10px rgba(0,0,0,.3)" }}>
-            <span>Texto sobre el pentagrama:</span>
+            <span>{{ staff: "Texto sobre el pentagrama:", system: "Texto de sistema:", expression: "Texto de expresión:", rehearsal: "Marca de ensayo:" }[ed().kind]}</span>
             <input
               ref={(el) => setTimeout(() => { el.focus(); el.select(); })}
               value={ed().text}
               size={20}
-              placeholder="dolce, pizz., rit.…"
+              placeholder={{ staff: "pizz., solo…", system: "Allegro, Tempo I…", expression: "dolce, cantabile…", rehearsal: "A, B, Coda…" }[ed().kind]}
               onKeyDown={(e) => {
                 if (e.key === "Enter") { e.preventDefault(); void text.commitText(e.currentTarget.value); }
                 else if (e.key === "Escape") { e.preventDefault(); text.setTextEdit(null); }
               }}
             />
-            <button onClick={() => void text.commitText("")} title="Borrar el texto">Borrar</button>
+            <button onClick={() => void text.commitText("")} title="Borrar">Borrar</button>
             <button onClick={() => text.setTextEdit(null)}>Cancelar</button>
           </div>
         )}

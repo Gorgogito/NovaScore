@@ -8,7 +8,7 @@ import { INSTRUMENTS, stavesOf } from "../instruments";
 import { baseOf, bottomLineIndex, diatonic, keyAlter, layoutScore } from "../layout";
 import { existingRefs, eventsOf, findEvent, firstOfParts, lanesOf, mainLanes, makeSelection, Mark, rangeRefs, refKey, Selection, sortRefs, toRef, type EventRef } from "../selection";
 import { playableStrings, tabPositions } from "../tab";
-import { ArticKind, EffectKind, GraceKind, HoldKind, clefAt, Cursor, displayScore, Jump, Marker, measureLen, measureNumber, notatedTicks, ottavaShiftAt, partKeyAt, Pitch, pitchMidi, Score, soundingPitch, SpannerKind, voiceEvents, keyAt, writtenPitch } from "../types";
+import { ArticKind, BeamMode, StemDir, EffectKind, GraceKind, HoldKind, clefAt, Cursor, displayScore, Jump, Marker, measureLen, measureNumber, notatedTicks, ottavaShiftAt, partKeyAt, Pitch, pitchMidi, Score, soundingPitch, SpannerKind, voiceEvents, keyAt, writtenPitch } from "../types";
 
 export function createEditor() {
   const [score, setScore] = createSignal<Score | null>(null);
@@ -307,6 +307,7 @@ export function createEditor() {
     if (!m) return false;
     if (m.type === "spanner") await run(api.toggleSpanner(m.part, m.spanner.kind, m.spanner.voice, m.spanner.start, m.spanner.end, m.spanner.endings));
     else if (m.type === "dynamic") await run(api.setDynamic(m.ref.part, m.ref.voice, m.ref.measure, m.ref.start, null));
+    else if (m.type === "system" || m.type === "expression") await run(api.setTextOf(m.ref.part, m.ref.voice, m.ref.measure, m.ref.start, m.type, ""));
     else await run(api.setText(m.ref.part, m.ref.voice, m.ref.measure, m.ref.start, ""));
     return true;
   };
@@ -579,6 +580,7 @@ export function createEditor() {
       : kind === "decrescendo" ? "Decrescendo (> de nuevo lo quita)"
       : kind === "pedal" ? "Pedal (púlsalo otra vez sobre lo mismo para quitarlo)"
       : kind === "trill" ? "Trino (suena alternando con la nota superior)"
+      : kind === "ritardando" || kind === "accelerando" ? "Cambio gradual de tempo (púlsalo otra vez sobre lo mismo para quitarlo)"
       : "Octava (púlsala otra vez sobre lo mismo para quitarla): las notas suenan desplazadas",
     );
   /** Time span of a spanner from one event to another: slurs end on the last note, the rest after it. */
@@ -649,6 +651,15 @@ export function createEditor() {
   /** Fermata or breath mark on every note and rest of the selection (or the cursor one). */
   const toggleHold = async (kind: HoldKind) => {
     await run(api.toggleHold(many()?.refs ?? [toRef(cursor())], kind));
+  };
+  /** Stem direction of the selected notes; "flip" turns the one at the cursor around. */
+  const setStem = async (dir: StemDir | "flip" | null, drawnUp?: boolean) => {
+    const e = cursorEvent();
+    const next = dir === "flip" ? ((e?.stem ? e.stem === "up" : drawnUp) ? "down" : "up") : dir;
+    if (!(await run(api.setStem(many()?.refs ?? [toRef(cursor())], next)))) setStatus("La dirección de la plica se elige sobre notas.");
+  };
+  const setBeam = async (mode: BeamMode | null) => {
+    if (!(await run(api.setBeam(many()?.refs ?? [toRef(cursor())], mode)))) setStatus("Las vigas se eligen sobre notas.");
   };
   /** Arpeggio, tremolo or glissando on the selected notes (a two-note tremolo, on the first one). */
   const toggleEffect = async (kind: EffectKind) => {
@@ -896,7 +907,7 @@ export function createEditor() {
     setLastMidi, status, setStatus, dirty, setDirty, newInstrument, setNewInstrument, transposeScope, setTransposeScope,
     shown, layout, ticks, selection, mark, clearSelection, selectMeasure, selectAll, extendStaff, extendToEnd, selectMark, apply, run, goToStart, cursorEvent, positions, move, moveWithSelection,
     enterSounding, enterLetter, enterMidi, dragPitch, enterRest, toggleInputMode, toggleInputModeByKey, toggleAlter, enharmonic, chosenPitch, chosenIndex, stepInChord, targetNote, addToChord, toggleTie,
-    deleteAtCursor, deleteBackwards, addSpanner, setDynamic, toggleArtic, toggleHold, toggleEffect, addGrace, toggleGraceSlur, chooseGrace, chosenGrace, stepGrace, addVolta, toggleRepeat, toggleMarker, setJump, removeSpanners,
+    deleteAtCursor, deleteBackwards, addSpanner, setDynamic, toggleArtic, toggleHold, toggleEffect, setStem, setBeam, addGrace, toggleGraceSlur, chooseGrace, chosenGrace, stepGrace, addVolta, toggleRepeat, toggleMarker, setJump, removeSpanners,
     copy, cut, paste, repeatSelection, insertMeasure, deleteMeasures, setVoice, makeTuplet, clearTuplet, transpose, transposeRange, onPick, cycleString, selectPart, addInstrument,
   };
 }

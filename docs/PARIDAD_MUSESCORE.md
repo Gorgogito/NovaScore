@@ -47,7 +47,7 @@ Leyenda: ✅ está · 🟡 parcial · ❌ falta
 | Compases y cambios | 🟡 | Lista fija; sin compasillo/alla breve ni compases compuestos o aditivos |
 | Anacrusa y compases irregulares | ✅ | Desde «Propiedades del compás»; sin opción al crear la partitura |
 | Barras (doble, final, discontinua, punteada) | 🟡 | Sin invisible ni otros tipos |
-| Control de vigas y dirección de plicas | ❌ | Solo automático |
+| Control de vigas y dirección de plicas | 🟡 | Plica arriba/abajo/invertir; empezar, unir o quitar viga; MusicXML y `.mscz`. No: inclinación y altura, vigas entre pentagramas, sobre silencios ni subdivisión; sin efecto en la tablatura |
 | Grupos irregulares | 🟡 | 7 proporciones; sin proporción libre ni anidados |
 | Ligaduras de prolongación y expresión | ✅ | Sin *laissez vibrer*, sin ajustar su forma |
 | Dinámicas y reguladores | ✅ | Lista fija de 12 |
@@ -59,7 +59,7 @@ Leyenda: ✅ está · 🟡 parcial · ❌ falta
 | Repeticiones, casillas, D.C./D.S./coda | ✅ | |
 | Compás de repetición (%) | ❌ | |
 | Silencios multicompás | 🟡 | Solo en los PDF de partes |
-| Números de compás, marcas de ensayo | ❌ | No se pueden configurar ni añadir marcas |
+| Números de compás, marcas de ensayo | ✅ | Marcas recuadradas con letra automática o texto libre; números en todos, por sistema, cada 5 o 10, u ocultos. Sin ajustar su estilo |
 | Octavas y pedal | ✅ | |
 | Otras líneas, flechas, corchetes de acorde, ámbito | ❌ | |
 
@@ -92,8 +92,8 @@ Leyenda: ✅ está · 🟡 parcial · ❌ falta
 |---|---|---|
 | Letra con estrofas y melismas | ✅ | 4 estrofas |
 | Texto de pentagrama | 🟡 | Solo texto plano |
-| Texto de sistema y de expresión | ❌ | |
-| Marcas de tempo y cambios de tempo (rit., accel.) | 🟡 | Cambios a lo largo de la pieza; sin texto ni cambios graduales |
+| Texto de sistema y de expresión | ✅ | Sin formato propio |
+| Marcas de tempo y cambios de tempo (rit., accel.) | 🟡 | Cambios a lo largo de la pieza y rit./accel. graduales; sin texto en la indicación de tempo ni «a tempo» |
 | Formato (fuente, tamaño, negrita) | ❌ | |
 | Encabezado, pie, marcos de texto | ❌ | |
 
