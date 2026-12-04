@@ -342,6 +342,21 @@ El punto 4 va por bloques: **4a** duración y barra por compás (hecho), 4b camb
 - Sin probar: a mano; el selector de Audiveris en la aplicación; el desplazamiento horizontal (no se sigue).
 - Visto y sin tocar: la reproducción sigue las notas de la voz principal del primer pentagrama, y una partitura solo de silencios se detiene al instante.
 
+### Paridad con MuseScore, fase 1 (a): insertar y eliminar compases (2026-12-03)
+
+- Núcleo (`nova-core/src/bars.rs`): `insert_measures(at, n)` y `delete_measures(from, to)`. Todo lo anclado a un número de compás se mueve con su música; los compases que quedan conservan compás, tonalidad, tempo y clave. Las ligaduras de expresión sin una de sus notas se quitan; las líneas se recortan; las ligaduras de prolongación que ya no llegan a la misma altura se quitan; la barra final sigue al final.
+- Interfaz: Insert (antes), Ctrl+B (añadir al final), Ctrl+Supr (eliminar los compases de la selección), Añadir ▸ Compases. `apply` va en un `batch` para que una partitura más corta nunca se vea con el cursor antiguo.
+- Comprobado: 207 pruebas del núcleo, 9 comprobaciones en la aplicación (`tests/ui/bars.test.js`) y captura de pantalla antes/después.
+- Límites: no hay «insertar N compases» con diálogo; no se verificó con MuseScore (los formatos no cambian).
+
+### Paridad con MuseScore, fase 1 (b): copiar, cortar, pegar y repetir (2026-12-03)
+
+- Núcleo (`nova-core/src/clipboard.rs`): `copy`, `erase`, `paste`, `repeat`. El `Clip` guarda un tramo de tiempo de una o varias voces con sus ligaduras, líneas y cifrado; el portapapeles está en `src-tauri` fuera del documento, así que sirve entre partituras (no usa el portapapeles de Windows).
+- Pegar sobrescribe el tramo de destino, parte las notas en las barras (ligadas), añade compases si faltan y quita las ligaduras de prolongación que ya no llegan. Una sola voz va a la voz activa; varias conservan voz y pentagrama (lo que no cabe se omite). Los grupos irregulares van enteros y no pueden cruzar una barra.
+- Interfaz: Ctrl+X, Ctrl+C, Ctrl+V, R, y menú Editar. Lo pegado queda seleccionado, así que R encadena.
+- Comprobado: 215 pruebas del núcleo, 17 del frontend, 13 de 13 de la interfaz (con 8 comprobaciones nuevas en `clipboard.test.js`).
+- Límites: no copia casillas, claves, armaduras, compás ni tempo; no se copian líneas que sobresalen de la selección; no se pega sobre otra partitura probado en la app; sin ida y vuelta con MuseScore de una partitura pegada; teclado simulado, nada a mano.
+
 ### Requisitos de hardware orientativos
 Basic Pitch: CPU, ~1–2 GB RAM. Demucs/MT3/piano de alta precisión: GPU NVIDIA con ≥6–8 GB VRAM recomendable. Audiveris: Java 17+, ~2 GB RAM.
 

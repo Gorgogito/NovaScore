@@ -3,7 +3,9 @@
 
 pub mod beats;
 pub mod assist;
+pub mod bars;
 pub mod chords;
+pub mod clipboard;
 pub mod clefs;
 pub use clefs::ClefChange;
 pub mod measures;

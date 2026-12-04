@@ -94,6 +94,10 @@ export function createAppCommands({ ed, files, assistant, fret, text, playback, 
   const editCommands: Command[] = [
     { id: "edit.undo", label: "Deshacer", button: "↶", title: "Deshacer (Ctrl+Z)", keys: ["Ctrl+Z"], run: () => ed.run(api.undo()) },
     { id: "edit.redo", label: "Rehacer", button: "↷", title: "Rehacer (Ctrl+Y)", keys: ["Ctrl+Y", "Ctrl+Shift+Z"], run: () => ed.run(api.redo()) },
+    { id: "edit.cut", label: "Cortar", keys: ["Ctrl+X"], run: ed.cut },
+    { id: "edit.copy", label: "Copiar", keys: ["Ctrl+C"], run: ed.copy },
+    { id: "edit.paste", label: "Pegar", title: "Pega en la posición del cursor, sobrescribiendo (Ctrl+V)", keys: ["Ctrl+V"], run: ed.paste },
+    { id: "edit.repeat", label: "Repetir selección", title: "Copia la selección justo detrás (R)", keys: ["R"], run: ed.repeatSelection },
     { id: "edit.delete", label: "Borrar", title: "Supr", keys: ["Delete"], run: ed.deleteAtCursor },
     { id: "edit.deleteBack", label: "Borrar y retroceder", keys: ["Backspace"], run: ed.deleteBackwards },
     { id: "edit.next", label: "Nota siguiente", keys: ["ArrowRight"], run: () => ed.moveWithSelection(1, false) },
@@ -115,6 +119,10 @@ export function createAppCommands({ ed, files, assistant, fret, text, playback, 
     { id: "edit.scope.from", label: "Desde el compás del cursor", checked: () => ed.transposeScope() === "from", run: () => ed.setTransposeScope("from") },
     ...TRANSPOSITIONS.map(([semi, label]): Command => ({ id: `edit.transpose.${semi}`, label, run: () => ed.transposeRange(semi) })),
     { id: "edit.addMeasures", label: "+ 4 compases", run: () => ed.run(api.addMeasures(4)) },
+    { id: "measure.insert", label: "Insertar compás antes", title: "Compás vacío antes del seleccionado (Insert)", keys: ["Insert"], run: () => ed.insertMeasure(false) },
+    { id: "measure.insertAfter", label: "Insertar compás después", run: () => ed.insertMeasure(true) },
+    { id: "measure.append", label: "Añadir un compás al final", keys: ["Ctrl+B"], run: () => ed.run(api.addMeasures(1)) },
+    { id: "measure.delete", label: "Eliminar compases seleccionados", title: "Elimina los compases de la selección en todos los instrumentos (Ctrl+Supr)", keys: ["Ctrl+Delete"], run: ed.deleteMeasures },
   ];
 
   const viewCommands: Command[] = [

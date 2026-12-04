@@ -1,6 +1,13 @@
 import type { TempoMap } from "./tempo";
 import { invoke } from "@tauri-apps/api/core";
 import type { EventRef } from "./selection";
+
+/** The score after a paste, with the first and last events written. */
+export interface Pasted {
+  score: Score;
+  first: EventRef;
+  last: EventRef;
+}
 import type { ClefKind, BarlineKind, Jump, Marker, Pitch, Score, Spanner, SpannerKind, SpPos, Tech, Transpose } from "./types";
 
 export interface Entered {
@@ -112,6 +119,12 @@ export const api = {
   updatePart: (part: number, update: PartUpdate) => invoke<Score>("update_part", { part, update }),
 
   addMeasures: (count: number) => invoke<Score>("add_measures", { count }),
+  copyEvents: (refs: EventRef[]) => invoke<void>("copy_events", { refs }),
+  cutEvents: (refs: EventRef[]) => invoke<Score>("cut_events", { refs }),
+  pasteEvents: (part: number, voice: number, measure: number, start: number) => invoke<Pasted>("paste_events", { part, voice, measure, start }),
+  repeatEvents: (refs: EventRef[]) => invoke<Pasted>("repeat_events", { refs }),
+  insertMeasures: (at: number, count: number) => invoke<Score>("insert_measures", { at, count }),
+  deleteMeasures: (from: number, to: number) => invoke<Score>("delete_measures", { from, to }),
   setTime: (measure: number, num: number, den: number) => invoke<Score>("set_time", { measure, num, den }),
   setMeasureLen: (measure: number, ticks: number | null) => invoke<Score>("set_measure_len", { measure, ticks }),
   setBarline: (measure: number, kind: BarlineKind | null) => invoke<Score>("set_barline", { measure, kind }),

@@ -4,14 +4,18 @@ mod omr;
 mod pdf;
 mod recovery;
 
+use nova_core::clipboard::{Clip, Pasted};
 use nova_core::io::{self, PedalEvent, Sound};
 use nova_core::selection::{EventRef, VoiceSpan};
-use nova_core::{Artic, Barline, Clef, Document, Dynamic, Jump, Marker, PartUpdate, Pitch, Score, SpPos, Spanner, SpannerKind, Syllabic, TimeSig};
+use nova_core::{Artic, Barline, Clef, Document, Dynamic, EditError, Jump, Marker, PartUpdate, Pitch, Score, SpPos, Spanner, SpannerKind, Syllabic, TimeSig};
 use serde::Serialize;
 use std::sync::Mutex;
 use tauri::{Emitter, Manager, State};
 
 struct AppState(Mutex<Document>);
+
+/// What was copied. It is not part of the document: it survives opening another score.
+struct Clipboard(Mutex<Option<Clip>>);
 
 type Res = Result<Score, String>;
 
@@ -581,10 +585,73 @@ fn remove_spanners_spans(state: State<AppState>, spans: Vec<VoiceSpan>) -> Res {
 fn add_measures(state: State<AppState>, count: usize) -> Res {
     let mut doc = lock(&state);
     doc.edit(|s| {
-        s.add_measures(count.clamp(1, 100));
-        Ok(())
+        let end = s.parts.iter().map(|p| p.measures.len()).max().unwrap_or(0);
+        s.insert_measures(end, count.clamp(1, 100))
     })
     .map_err(|e| e.to_string())?;
+    Ok(doc.score.clone())
+}
+
+#[derive(Serialize)]
+struct PasteResult {
+    score: Score,
+    #[serde(flatten)]
+    pasted: Pasted,
+}
+
+fn clipboard<'a>(s: &'a State<Clipboard>) -> std::sync::MutexGuard<'a, Option<Clip>> {
+    s.0.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+#[tauri::command]
+fn copy_events(state: State<AppState>, clip: State<Clipboard>, refs: Vec<EventRef>) -> Result<(), String> {
+    let copied = lock(&state).score.copy(&refs).ok_or("No hay nada que copiar.")?;
+    *clipboard(&clip) = Some(copied);
+    Ok(())
+}
+
+#[tauri::command]
+fn cut_events(state: State<AppState>, clip: State<Clipboard>, refs: Vec<EventRef>) -> Res {
+    let mut doc = lock(&state);
+    let copied = doc.score.copy(&refs).ok_or("No hay nada que cortar.")?;
+    doc.edit(|s| s.erase(&refs)).map_err(|e| e.to_string())?;
+    *clipboard(&clip) = Some(copied);
+    Ok(doc.score.clone())
+}
+
+fn paste_error(e: EditError) -> String {
+    match e {
+        EditError::BadDuration => "No cabe aquí: un grupo irregular no puede cruzar la barra de compás.".into(),
+        EditError::OutOfRange => "No se puede pegar aquí.".into(),
+    }
+}
+
+#[tauri::command]
+fn paste_events(state: State<AppState>, clip: State<Clipboard>, part: usize, voice: usize, measure: usize, start: u32) -> Result<PasteResult, String> {
+    let copied = clipboard(&clip).clone().ok_or("El portapapeles está vacío: selecciona algo y pulsa Ctrl+C.")?;
+    let mut doc = lock(&state);
+    let pasted = doc.edit(|s| s.paste(&copied, part, voice, SpPos { measure, tick: start })).map_err(paste_error)?;
+    Ok(PasteResult { score: doc.score.clone(), pasted })
+}
+
+#[tauri::command]
+fn repeat_events(state: State<AppState>, refs: Vec<EventRef>) -> Result<PasteResult, String> {
+    let mut doc = lock(&state);
+    let pasted = doc.edit(|s| s.repeat(&refs)).map_err(paste_error)?;
+    Ok(PasteResult { score: doc.score.clone(), pasted })
+}
+
+#[tauri::command]
+fn insert_measures(state: State<AppState>, at: usize, count: usize) -> Res {
+    let mut doc = lock(&state);
+    doc.edit(|s| s.insert_measures(at, count)).map_err(|e| e.to_string())?;
+    Ok(doc.score.clone())
+}
+
+#[tauri::command]
+fn delete_measures(state: State<AppState>, from: usize, to: usize) -> Res {
+    let mut doc = lock(&state);
+    doc.edit(|s| s.delete_measures(from, to)).map_err(|e| e.to_string())?;
     Ok(doc.score.clone())
 }
 
@@ -907,12 +974,13 @@ pub fn run() {
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
         .manage(AppState(Mutex::new(Document::new(initial_score()))))
+        .manage(Clipboard(Mutex::new(None)))
         .setup(|app| {
             start_omr_from_args(app.handle());
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
-            get_score, toggle_repeat, toggle_marker, set_jump, set_dynamic, set_text, set_lyric, set_lyric_extend, set_string, toggle_articulation, toggle_spanner, remove_spanners, add_part, remove_part, update_part, new_score, enter_note, add_pitch, toggle_tie, get_sounds, export_pdf, export_mscz, startup_export, startup_export_part, quit, export_midi, export_musicxml, import_musicxml, import_midi, import_mscz, import_audio, omr_startup, omr_status, set_omr_path, import_omr, cancel_omr, piano_model_status, download_piano_model, cancel_piano_download, delete_piano_model, enter_rest, make_tuplet, clear_tuplet, delete_event, transpose_event, add_measures, delete_events, transpose_events, toggle_articulation_events, set_dynamic_events, toggle_spanners, remove_spanners_spans,
+            get_score, toggle_repeat, toggle_marker, set_jump, set_dynamic, set_text, set_lyric, set_lyric_extend, set_string, toggle_articulation, toggle_spanner, remove_spanners, add_part, remove_part, update_part, new_score, enter_note, add_pitch, toggle_tie, get_sounds, export_pdf, export_mscz, startup_export, startup_export_part, quit, export_midi, export_musicxml, import_musicxml, import_midi, import_mscz, import_audio, omr_startup, omr_status, set_omr_path, import_omr, cancel_omr, piano_model_status, download_piano_model, cancel_piano_download, delete_piano_model, enter_rest, make_tuplet, clear_tuplet, delete_event, transpose_event, add_measures, insert_measures, delete_measures, copy_events, cut_events, paste_events, repeat_events, delete_events, transpose_events, toggle_articulation_events, set_dynamic_events, toggle_spanners, remove_spanners_spans,
             set_tech, set_time, set_measure_len, set_barline, set_fifths, set_key, transpose_range, set_tempo_at, remove_tempo, set_joined, set_clef_at, remove_clef, detect_chords, set_chord, add_accompaniment, continue_phrase, harmonize, review_score, clear_chords, undo, redo, save_score, load_score, autosave, recovery_info, recover_score, discard_recovery
         ])
         .run(tauri::generate_context!())

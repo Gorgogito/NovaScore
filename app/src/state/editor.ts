@@ -1,6 +1,6 @@
 /** Core state of the open score (cursor, selection, input settings) and the editing operations on it. */
-import { createMemo, createSignal } from "solid-js";
-import { api } from "../api";
+import { batch, createMemo, createSignal } from "solid-js";
+import { api, type Pasted } from "../api";
 import { BASE, KEY_NAMES, LETTER_STEP, pitchFromMidi } from "../constants";
 import { drumFromPos, DRUM_KEYS } from "../drum";
 import { INSTRUMENTS, stavesOf } from "../instruments";
@@ -46,7 +46,8 @@ export function createEditor() {
   const layout = createMemo(() => (shown() ? layoutScore(shown()!) : null));
   const ticks = () => Math.round(BASE[dur()] * (dotted() ? 1.5 : 1));
 
-  const apply = (s: Score, markDirty = true) => {
+  // in one batch: a score that got shorter must never be seen with the old cursor
+  const apply = (s: Score, markDirty = true) => batch(() => {
     setMark(null);
     setScore(s);
     if (markDirty) setDirty(true);
@@ -59,7 +60,7 @@ export function createEditor() {
     setCursorRaw({ part, voice: c.voice, m, start: ev ? ev.start : 0 });
     const a = anchor();
     if (a && (a.part >= s.parts.length || a.m >= s.parts[a.part].measures.length)) clearSelection();
-  };
+  });
 
   /** Apply the score a core command returns; `false` (with the error in the status bar) when it fails. */
   const run = async (p: Promise<Score>, markDirty = true) => {
@@ -433,6 +434,78 @@ export function createEditor() {
     await run(api.removeSpanners(r.part, r.voice, { measure: r.from.m, tick: r.from.start }, end));
   };
 
+  // ---- clipboard -------------------------------------------------------------
+  /** The selection, or the event under the cursor. */
+  const selectedRefs = (): EventRef[] => selection()?.refs ?? (cursorEvent() ? [toRef(cursor())] : []);
+  const copy = async () => {
+    try {
+      await api.copyEvents(selectedRefs());
+      setStatus("Copiado (Ctrl+V pega en la posición del cursor).");
+    } catch (e) {
+      setStatus(String(e));
+    }
+  };
+  const cut = async () => {
+    if (await run(api.cutEvents(selectedRefs()))) {
+      clearSelection();
+      setStatus("Cortado (Ctrl+V pega en la posición del cursor).");
+    }
+  };
+  /** Show what was pasted selected, so that it can be moved on or repeated again. */
+  const showPasted = async (p: Promise<Pasted>) => {
+    try {
+      const { score: next, first, last } = await p;
+      batch(() => {
+        clearSelection();
+        apply(next);
+        const several = refKey(first) !== refKey(last);
+        if (several) {
+          setAllVoices(first.part !== last.part || first.voice !== last.voice);
+          setAnchor(cursorAt(first));
+        }
+        setCursorRaw(cursorAt(several ? last : first));
+      });
+    } catch (e) {
+      setStatus(String(e));
+    }
+  };
+  /** Paste where the selection starts, or at the cursor. */
+  const paste = () => {
+    const refs = selection()?.refs;
+    const at = refs ? refs.reduce((a, b) => (b.part < a.part || (b.part === a.part && (b.measure < a.measure || (b.measure === a.measure && b.start < a.start))) ? b : a)) : toRef(cursor());
+    return showPasted(api.pasteEvents(at.part, at.voice, at.measure, at.start));
+  };
+  const repeatSelection = () => showPasted(api.repeatEvents(selectedRefs()));
+
+  // ---- measures --------------------------------------------------------------
+  /** First and last measure of the selection, or the one under the cursor. */
+  const measureRange = (): [number, number] => {
+    const ms = selection()?.refs.map((r) => r.measure) ?? [cursor().m];
+    return [ms.reduce((a, b) => Math.min(a, b)), ms.reduce((a, b) => Math.max(a, b))];
+  };
+  /** One empty measure before or after the selection; the cursor goes to it. */
+  const insertMeasure = async (after: boolean) => {
+    const [first, last] = measureRange();
+    const at = after ? last + 1 : first;
+    const c = cursor();
+    clearSelection();
+    if (await run(api.insertMeasures(at, 1))) setCursor({ ...c, m: at, start: 0 });
+  };
+  const deleteMeasures = async () => {
+    const [first, last] = measureRange();
+    const count = Math.max(...score()!.parts.map((p) => p.measures.length));
+    if (last - first + 1 >= count) {
+      setStatus("La partitura necesita al menos un compás.");
+      return;
+    }
+    const c = cursor();
+    // the selection points at measures that are about to go
+    clearSelection();
+    if (!(await run(api.deleteMeasures(first, last)))) return;
+    setCursor({ ...c, m: Math.min(first, score()!.parts[c.part].measures.length - 1), start: 0 });
+    setStatus(`${last > first ? `${last - first + 1} compases eliminados` : "Compás eliminado"} (Ctrl+Z lo deshace).`);
+  };
+
   // ---- voices, tuplets, transposition ---------------------------------------
   /** Switch the active voice (0-3), keeping the cursor on the same beat when possible. */
   const setVoice = (v: number) => {
@@ -563,7 +636,7 @@ export function createEditor() {
     shown, layout, ticks, selection, mark, clearSelection, selectMeasure, selectAll, extendStaff, extendToEnd, selectMark, apply, run, goToStart, cursorEvent, positions, move, moveWithSelection,
     enterSounding, enterLetter, enterRest, toggleInputMode, toggleInputModeByKey, toggleAlter, targetNote, addToChord, toggleTie,
     deleteAtCursor, deleteBackwards, addSpanner, setDynamic, toggleArtic, addVolta, toggleRepeat, toggleMarker, setJump, removeSpanners,
-    setVoice, makeTuplet, clearTuplet, transpose, transposeRange, onPick, cycleString, selectPart, addInstrument,
+    copy, cut, paste, repeatSelection, insertMeasure, deleteMeasures, setVoice, makeTuplet, clearTuplet, transpose, transposeRange, onPick, cycleString, selectPart, addInstrument,
   };
 }
 
