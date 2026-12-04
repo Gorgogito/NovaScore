@@ -28,7 +28,7 @@ export function buildMenus(registry: Registry): Menu[] {
     {
       label: "Añadir",
       items: [
-        { label: "Notas", items: ["note.input", ...group("note.duration."), "note.dot", S, "note.flat", "note.natural", "note.sharp", S, "note.rest", "note.tie"] },
+        { label: "Notas", items: ["note.input", ...group("note.duration."), "note.dot", "note.doubleDot", S, "note.flat", "note.natural", "note.sharp", S, "note.rest", "note.tie"] },
         { label: "Grupos irregulares", items: group("note.tuplet.") },
         { label: "Compases", items: ["measure.insert", "measure.insertAfter", S, "measure.append", "edit.addMeasures"] }, S,
         { label: "Clave", items: [...group("clef.set."), "clef.remove"] }, { label: "Armadura", items: group("key.set.") }, { label: "Indicación de compás", items: group("time.set.") }, { label: "Barras de compás", items: group("barline.") }, "measure.properties", { label: "Tempo", items: [...group("tempo.set."), "tempo.remove"] }, S,

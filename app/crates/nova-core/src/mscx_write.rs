@@ -29,13 +29,16 @@ fn frac(ticks: i64) -> String {
 }
 
 fn duration_type(ticks: u32) -> Option<(&'static str, u32)> {
-    const TYPES: [(&str, u32); 6] = [("whole", 1920), ("half", 960), ("quarter", 480), ("eighth", 240), ("16th", 120), ("32nd", 60)];
-    for (name, v) in TYPES.iter().chain([("64th", 30u32)].iter()) {
-        if ticks == *v {
+    const TYPES: [(&str, u32); 8] = [("breve", 3840), ("whole", 1920), ("half", 960), ("quarter", 480), ("eighth", 240), ("16th", 120), ("32nd", 60), ("64th", 30)];
+    for (name, v) in TYPES {
+        if ticks == v {
             return Some((name, 0));
         }
-        if ticks == v + v / 2 {
+        if v >= 60 && ticks == v + v / 2 {
             return Some((name, 1));
+        }
+        if v >= 120 && ticks == v + v / 2 + v / 4 {
+            return Some((name, 2));
         }
     }
     None

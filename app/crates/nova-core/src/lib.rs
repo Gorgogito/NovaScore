@@ -794,10 +794,11 @@ fn split_standard(mut ticks: u32) -> Vec<u32> {
     out
 }
 
+/// A value that one note or rest can write: from the breve to the 64th, with up to two dots.
 fn valid_duration(ticks: u32) -> bool {
-    let mut v = PPQ * 4;
+    let mut v = PPQ * 8;
     while v >= MIN_TICKS {
-        if ticks == v || (v / 2 >= MIN_TICKS && ticks == v + v / 2) {
+        if ticks == v || (v / 2 >= MIN_TICKS && ticks == v + v / 2) || (v / 4 >= MIN_TICKS && ticks == v + v / 2 + v / 4) {
             return true;
         }
         v /= 2;

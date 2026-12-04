@@ -446,6 +446,7 @@ fn esc(s: &str) -> String {
 
 fn type_name(base: u32) -> &'static str {
     match base {
+        3840 => "breve",
         1920 => "whole",
         960 => "half",
         480 => "quarter",
@@ -456,18 +457,21 @@ fn type_name(base: u32) -> &'static str {
     }
 }
 
-fn base_and_dots(ticks: u32) -> (u32, bool) {
-    let mut v = PPQ * 4;
+fn base_and_dots(ticks: u32) -> (u32, usize) {
+    let mut v = PPQ * 8;
     while v >= MIN_TICKS {
         if ticks == v {
-            return (v, false);
+            return (v, 0);
         }
         if ticks == v + v / 2 {
-            return (v, true);
+            return (v, 1);
+        }
+        if ticks == v + v / 2 + v / 4 {
+            return (v, 2);
         }
         v /= 2;
     }
-    (ticks, false)
+    (ticks, 0)
 }
 
 const STEPS: [&str; 7] = ["C", "D", "E", "F", "G", "A", "B"];
@@ -802,7 +806,7 @@ pub fn export_musicxml(score: &Score) -> String {
                             let _ = writeln!(
                                 x,
                                 "      <note><rest/><duration>{}</duration><voice>{}</voice><type>{}</type>{}{}{}</note>",
-                                e.ticks, v + 1, type_name(base), if dot { "<dot/>" } else { "" }, tmod,
+                                e.ticks, v + 1, type_name(base), "<dot/>".repeat(dot), tmod,
                                 if tnot.is_empty() { String::new() } else { format!("<notations>{tnot}</notations>") }
                             );
                         }
@@ -830,7 +834,7 @@ pub fn export_musicxml(score: &Score) -> String {
                             if tie_start {
                                 s.push_str("<tie type=\"start\"/>");
                             }
-                            let _ = write!(s, "<voice>{}</voice><type>{}</type>{}{}", v + 1, type_name(base), if dot { "<dot/>" } else { "" }, tmod);
+                            let _ = write!(s, "<voice>{}</voice><type>{}</type>{}{}", v + 1, type_name(base), "<dot/>".repeat(dot), tmod);
                             let artics: String = if k == 0 && e.articulations.iter().any(|a| !a.is_ornament()) {
                                 let inner: String = e
                                     .articulations
@@ -1015,9 +1019,10 @@ fn child_named<'a>(n: roxmltree::Node<'a, 'a>, tag: &str) -> Option<roxmltree::N
 fn snap(ticks: u32) -> u32 {
     let mut best = MIN_TICKS;
     let mut bd = u32::MAX;
-    let mut v = PPQ * 4;
+    let mut v = PPQ * 8;
     while v >= MIN_TICKS {
-        for c in [v, v + v / 2] {
+        // dotted values need their dots to fall on the grid
+        for c in [Some(v), (v / 2 >= MIN_TICKS).then(|| v + v / 2), (v / 4 >= MIN_TICKS).then(|| v + v / 2 + v / 4)].into_iter().flatten() {
             let d = c.abs_diff(ticks);
             if d < bd {
                 bd = d;

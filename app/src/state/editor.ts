@@ -1,19 +1,19 @@
 /** Core state of the open score (cursor, selection, input settings) and the editing operations on it. */
 import { batch, createMemo, createSignal } from "solid-js";
 import { api, type Pasted } from "../api";
-import { BASE, KEY_NAMES, LETTER_STEP, pitchFromMidi } from "../constants";
+import { BASE, dotsFit, dottedTicks, KEY_NAMES, LETTER_STEP, pitchFromMidi } from "../constants";
 import { drumFromPos, DRUM_KEYS } from "../drum";
 import { INSTRUMENTS, stavesOf } from "../instruments";
-import { bottomLineIndex, keyAlter, layoutScore } from "../layout";
+import { baseOf, bottomLineIndex, keyAlter, layoutScore } from "../layout";
 import { existingRefs, eventsOf, findEvent, firstOfParts, lanesOf, mainLanes, makeSelection, Mark, rangeRefs, refKey, Selection, sortRefs, toRef, type EventRef } from "../selection";
 import { playableStrings, tabPositions } from "../tab";
-import { ArticKind, clefAt, Cursor, displayScore, Jump, Marker, measureLen, measureNumber, ottavaShiftAt, partKeyAt, Pitch, pitchMidi, Score, soundingPitch, SpannerKind, voiceEvents, keyAt } from "../types";
+import { ArticKind, clefAt, Cursor, displayScore, Jump, Marker, measureLen, measureNumber, notatedTicks, ottavaShiftAt, partKeyAt, Pitch, pitchMidi, Score, soundingPitch, SpannerKind, voiceEvents, keyAt } from "../types";
 
 export function createEditor() {
   const [score, setScore] = createSignal<Score | null>(null);
   const [cursor, setCursorRaw] = createSignal<Cursor>({ part: 0, voice: 0, m: 0, start: 0 });
   const [dur, setDur] = createSignal(5);
-  const [dotted, setDotted] = createSignal(false);
+  const [dots, setDots] = createSignal(0);
   const [pendingAlter, setPendingAlter] = createSignal<number | null>(null);
   const [inputMode, setInputMode] = createSignal(false);
   const [lastMidi, setLastMidi] = createSignal(67);
@@ -44,7 +44,7 @@ export function createEditor() {
   // What is drawn: notes under an octave line sit an octave away from where they sound.
   const shown = createMemo(() => (score() ? displayScore(score()!) : null));
   const layout = createMemo(() => (shown() ? layoutScore(shown()!) : null));
-  const ticks = () => Math.round(BASE[dur()] * (dotted() ? 1.5 : 1));
+  const ticks = () => dottedTicks(BASE[dur()], dots());
 
   // in one batch: a score that got shorter must never be seen with the old cursor
   const apply = (s: Score, markDirty = true) => batch(() => {
@@ -280,7 +280,40 @@ export function createEditor() {
   /** The N key also explains the mode it just entered. */
   const toggleInputModeByKey = () => {
     setInputMode(!inputMode());
-    setStatus(inputMode() ? "Modo entrada: A–G notas, Mayús+letra acorde, T ligadura, 0 silencio, 3–7 duración, . puntillo, + − alteraciones." : "Modo selección.");
+    setStatus(inputMode() ? "Modo entrada: A–G notas, Mayús+letra acorde, T ligadura, 0 silencio, 1–8 duración, . puntillo, + − alteraciones." : "Modo selección.");
+  };
+
+  // ---- note values -------------------------------------------------------------
+  /** Outside note entry, choosing a value changes the selected note (rests are left alone). */
+  const noteToChange = () => {
+    const ev = cursorEvent();
+    return !inputMode() && !many() && ev?.kind === "note" ? ev : null;
+  };
+  const changeValue = async (ticks: number) => {
+    const c = cursor();
+    await run(api.setDuration(c.part, c.voice, c.m, c.start, ticks));
+  };
+  const chooseDuration = async (d: number, entryOnly = false) => {
+    setDur(d);
+    while (!dotsFit(BASE[d], dots())) setDots(dots() - 1);
+    if (!entryOnly && noteToChange()) {
+      setDots(0);
+      await changeValue(BASE[d]);
+    }
+  };
+  const chooseDots = async (n: number, entryOnly = false) => {
+    const note = entryOnly ? null : noteToChange();
+    const written = note ? baseOf(notatedTicks(note)) : { base: BASE[dur()], dots: dots() };
+    const next = written.dots === n ? 0 : n;
+    if (!dotsFit(written.base, next)) {
+      setStatus("Esa figura es demasiado corta para ese puntillo.");
+      return;
+    }
+    setDots(next);
+    if (!note) return;
+    const key = Object.keys(BASE).map(Number).find((k) => BASE[k] === written.base);
+    if (key) setDur(key);
+    await changeValue(dottedTicks(written.base, next));
   };
 
   const toggleAlter = (alter: number) => setPendingAlter(pendingAlter() === alter ? null : alter);
@@ -528,7 +561,7 @@ export function createEditor() {
       const key = Object.entries(BASE).find(([, v]) => v === slot)?.[0];
       if (key) {
         setDur(Number(key));
-        setDotted(false);
+        setDots(0);
       }
       setStatus(`Tuplet ${actual}:${normal} — escribe las notas de cada hueco (o Ctrl+0 para quitarlo)`);
     }
@@ -631,7 +664,7 @@ export function createEditor() {
   };
 
   return {
-    score, cursor, setCursor, dur, setDur, dotted, setDotted, pendingAlter, setPendingAlter, inputMode, setInputMode,
+    score, cursor, setCursor, dur, setDur, dots, chooseDuration, chooseDots, pendingAlter, setPendingAlter, inputMode, setInputMode,
     setLastMidi, status, setStatus, dirty, setDirty, newInstrument, setNewInstrument, transposeScope, setTransposeScope,
     shown, layout, ticks, selection, mark, clearSelection, selectMeasure, selectAll, extendStaff, extendToEnd, selectMark, apply, run, goToStart, cursorEvent, positions, move, moveWithSelection,
     enterSounding, enterLetter, enterRest, toggleInputMode, toggleInputModeByKey, toggleAlter, targetNote, addToChord, toggleTie,

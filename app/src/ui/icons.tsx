@@ -61,12 +61,16 @@ const ending = (n: number) => () => (
 
 const FIXED: Record<string, () => JSX.Element> = {
   "note.input": path("M 11 22 L 12.5 17 L 23 6.5 L 26.5 10 L 16 20.5 Z M 20.5 9 L 24 12.5"),
+  "note.duration.1": one(0xe1df, 25, 21),
+  "note.duration.2": one(0xe1db, 24, 21),
   "note.duration.3": one(0xe1d9, 23, 22),
   "note.duration.4": one(0xe1d7, 23, 22),
   "note.duration.5": one(0xe1d5, 23, 22),
   "note.duration.6": one(0xe1d3, 23, 22),
   "note.duration.7": one(0xe1d2, 17, 22),
+  "note.duration.8": one(0xe1d0, 17, 22),
   "note.dot": () => <Svg><Glyph code={0xe1d5} x={11} y={23} size={22} /><circle cx="20" cy="21" r="2.2" fill="currentColor" /></Svg>,
+  "note.doubleDot": () => <Svg><Glyph code={0xe1d5} x={9} y={23} size={22} /><circle cx="18" cy="21" r="2" fill="currentColor" /><circle cx="24" cy="21" r="2" fill="currentColor" /></Svg>,
   "note.rest": one(0xe4e5, 14, 24),
   "note.flat": one(0xe260, 18),
   "note.natural": one(0xe261, 14),

@@ -26,10 +26,10 @@ Leyenda: ✅ está · 🟡 parcial · ❌ falta
 | Entrada por teclado y ratón, acordes, 4 voces | ✅ | |
 | Deshacer / rehacer | ✅ | Por instantáneas |
 | Selección | 🟡 | Rangos de varias partes y voces, compases, todo, notas sueltas (Ctrl+clic) y marcas para borrarlas; falta «seleccionar similares», el filtro por voz o tipo y marcar un rectángulo con el ratón |
-| Copiar / cortar / pegar, repetir selección (R) | ❌ | |
-| Insertar y borrar compases | ❌ | Solo «+ 4 compases» al final |
-| Duraciones | 🟡 | De redonda a semicorchea; sin fusa, semifusa ni breve en la interfaz; un solo puntillo |
-| Cambiar la duración de una nota existente | 🟡 | Se reescribe encima |
+| Copiar / cortar / pegar, repetir selección (R) | ✅ | Portapapeles interno; no copia casillas, claves, armaduras ni tempo |
+| Insertar y borrar compases | ✅ | Sin diálogo para insertar varios |
+| Duraciones | ✅ | De semifusa a cuadrada, hasta dos puntillos |
+| Cambiar la duración de una nota existente | ✅ | De una en una |
 | Alteraciones | 🟡 | ♯ ♮ ♭; sin dobles, de cortesía ni cambio enarmónico |
 | Quitar una nota de un acorde | ❌ | El núcleo lo tiene (`remove_pitch`), la interfaz no lo usa |
 | Modos de entrada (inserción, por duración, repitch, tiempo real) | ❌ | |

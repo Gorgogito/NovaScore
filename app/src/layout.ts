@@ -121,15 +121,16 @@ export const diatonic = (p: Pitch) => p.octave * 7 + p.step;
 /** Index on the staff (same scale as `bottomLineIndex`): drum notes use a fixed position table. */
 export const staffIdx = (percussion: boolean, p: Pitch) => (percussion ? bottomLineIndex("treble") + drumPos(pitchMidi(p)) : diatonic(p));
 
-/** Split a (possibly dotted) duration into base value and dot flag. */
-export function baseOf(ticks: number): { base: number; dotted: boolean } {
-  let v = 1920;
+/** Split a duration (breve to 64th, up to two dots) into base value and number of dots. */
+export function baseOf(ticks: number): { base: number; dots: number } {
+  let v = 3840;
   while (v >= 30) {
-    if (ticks === v) return { base: v, dotted: false };
-    if (ticks === v + v / 2) return { base: v, dotted: true };
+    if (ticks === v) return { base: v, dots: 0 };
+    if (ticks === v + v / 2) return { base: v, dots: 1 };
+    if (ticks === v + v / 2 + v / 4) return { base: v, dots: 2 };
     v /= 2;
   }
-  return { base: ticks, dotted: false };
+  return { base: ticks, dots: 0 };
 }
 
 const slotWeight = (ticks: number) => 22 + 34 * Math.sqrt(ticks / 480);

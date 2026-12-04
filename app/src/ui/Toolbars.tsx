@@ -49,6 +49,7 @@ export function Toolbars(props: { registry: Registry; ctx: AppContext }) {
         <span class="sep" />
         <Cells ids={ids("note.duration.")} />
         <Cell id="note.dot" />
+        <Cell id="note.doubleDot" />
         <Cell id="note.rest" />
         <span class="sep" />
         <Cells ids={["note.flat", "note.natural", "note.sharp"]} />

@@ -35,7 +35,7 @@ export interface AppContext {
 export const TUPLETS: [actual: number, normal: number, name: string, key?: string][] = [
   [3, 2, "Tresillo", "Ctrl+3"], [5, 4, "Quintillo", "Ctrl+5"], [6, 4, "Seisillo", "Ctrl+6"], [7, 4, "Septillo", "Ctrl+7"], [7, 8, "Septillo"], [2, 3, "Dosillo"], [4, 3, "Cuatrillo"],
 ];
-const DUR_NAMES: Record<number, string> = { 3: "Semicorchea", 4: "Corchea", 5: "Negra", 6: "Blanca", 7: "Redonda" };
+const DUR_NAMES: Record<number, string> = { 1: "Semifusa", 2: "Fusa", 3: "Semicorchea", 4: "Corchea", 5: "Negra", 6: "Blanca", 7: "Redonda", 8: "Cuadrada (breve)" };
 export const TRANSPOSITIONS: [number, string][] = [
   [1, "+1 semitono"], [2, "+2 (un tono)"], [3, "+3 (tercera menor)"], [5, "+5 (cuarta)"], [7, "+7 (quinta)"], [12, "+12 (octava)"],
   [-1, "−1 semitono"], [-2, "−2 (un tono)"], [-3, "−3 (tercera menor)"], [-5, "−5 (cuarta)"], [-7, "−7 (quinta)"], [-12, "−12 (octava)"],
@@ -141,8 +141,9 @@ export function createAppCommands({ ed, files, assistant, fret, text, playback, 
     // the N key also writes the help of the mode in the status bar
     { id: "note.inputKey", label: "Entrada de notas (con ayuda)", keys: ["N"], run: ed.toggleInputModeByKey },
     { id: "note.leaveInput", label: "Salir de la entrada de notas", keys: ["Escape"], run: () => { ed.setInputMode(false); ed.clearSelection(); } },
-    ...Object.keys(BASE).map(Number).map((d): Command => ({ id: `note.duration.${d}`, label: DUR_NAMES[d], button: DUR_LABEL[d], title: `Duración (${d})`, keys: [String(d)], checked: () => ed.dur() === d, run: () => ed.setDur(d) })),
-    { id: "note.dot", label: "Puntillo", button: "·", title: "Puntillo (.)", keys: ["."], checked: ed.dotted, run: () => ed.setDotted(!ed.dotted()) },
+    ...Object.keys(BASE).map(Number).map((d): Command => ({ id: `note.duration.${d}`, label: DUR_NAMES[d], button: DUR_LABEL[d], title: `${DUR_NAMES[d]} (${d})`, keys: [String(d)], checked: () => ed.dur() === d, run: () => ed.chooseDuration(d, fret.fretMode()) })),
+    { id: "note.dot", label: "Puntillo", button: "·", title: "Puntillo (.)", keys: ["."], checked: () => ed.dots() === 1, run: () => ed.chooseDots(1, fret.fretMode()) },
+    { id: "note.doubleDot", label: "Doble puntillo", button: "··", title: "Doble puntillo", checked: () => ed.dots() === 2, run: () => ed.chooseDots(2, fret.fretMode()) },
     { id: "note.sharp", label: "Sostenido", button: "♯", title: "Sostenido (+)", keys: ["+", "="], checked: () => ed.pendingAlter() === 1, run: () => ed.toggleAlter(1) },
     { id: "note.natural", label: "Becuadro", button: "♮", title: "Becuadro", checked: () => ed.pendingAlter() === 0, run: () => ed.toggleAlter(0) },
     { id: "note.flat", label: "Bemol", button: "♭", title: "Bemol (−)", keys: ["-"], checked: () => ed.pendingAlter() === -1, run: () => ed.toggleAlter(-1) },

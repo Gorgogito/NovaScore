@@ -74,9 +74,9 @@ export function createFret(ed: Editor) {
       lastFret = null;
       setStatus(`Cuerda ${fretString()}`);
     } else if (k === "[") {
-      setDur(Math.max(3, dur() - 1));
+      setDur(Math.max(1, dur() - 1));
     } else if (k === "]") {
-      setDur(Math.min(7, dur() + 1));
+      setDur(Math.min(8, dur() + 1));
     } else if (k === "r") {
       lastFret = null;
       await ed.enterRest();

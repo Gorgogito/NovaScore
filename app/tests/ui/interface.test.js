@@ -38,6 +38,9 @@ uiTest("menús, paletas, barras y paneles", async (app, check) => {
     // toolbar
     await cmd("note.input"); check("lápiz: modo entrada", await ev(`document.querySelector(".status .mode").textContent === "ENTRADA"`)); await cmd("note.input");
     await click(`.note-bar [data-command="note.duration.6"]`); check("duración en la barra", await ev(`document.querySelector('.note-bar [data-command="note.duration.6"]').classList.contains("on")`));
+    // outside note entry it also changes the selected note; undo that before going on
+    check("y cambia la nota seleccionada", (await first()).ticks === 960, JSON.stringify(await first()));
+    await click(`.topbar [data-command="edit.undo"]`);
     await click(`.topbar [data-command="edit.undo"]`); check("deshacer en la barra", ((await score()).time_changes ?? []).length === 0);
     await click(`.topbar [data-command="edit.redo"]`); check("rehacer en la barra", ((await score()).time_changes ?? []).length === 1);
     check("pestaña del documento marca cambios", await ev(`document.querySelector(".doc-tab").textContent.endsWith("•")`));

@@ -123,6 +123,7 @@ export const api = {
   cutEvents: (refs: EventRef[]) => invoke<Score>("cut_events", { refs }),
   pasteEvents: (part: number, voice: number, measure: number, start: number) => invoke<Pasted>("paste_events", { part, voice, measure, start }),
   repeatEvents: (refs: EventRef[]) => invoke<Pasted>("repeat_events", { refs }),
+  setDuration: (part: number, voice: number, measure: number, start: number, ticks: number) => invoke<Score>("set_duration", { part, voice, measure, start, ticks }),
   insertMeasures: (at: number, count: number) => invoke<Score>("insert_measures", { at, count }),
   deleteMeasures: (from: number, to: number) => invoke<Score>("delete_measures", { from, to }),
   setTime: (measure: number, num: number, den: number) => invoke<Score>("set_time", { measure, num, den }),

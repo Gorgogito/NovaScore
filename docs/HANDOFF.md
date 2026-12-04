@@ -357,6 +357,13 @@ El punto 4 va por bloques: **4a** duración y barra por compás (hecho), 4b camb
 - Comprobado: 215 pruebas del núcleo, 17 del frontend, 13 de 13 de la interfaz (con 8 comprobaciones nuevas en `clipboard.test.js`).
 - Límites: no copia casillas, claves, armaduras, compás ni tempo; no se copian líneas que sobresalen de la selección; no se pega sobre otra partitura probado en la app; sin ida y vuelta con MuseScore de una partitura pegada; teclado simulado, nada a mano.
 
+### Paridad con MuseScore, fase 1 (c): todas las duraciones, doble puntillo y cambiar la duración (2026-12-04)
+
+- Figuras de semifusa a cuadrada (teclas 1–8, como MuseScore) y doble puntillo (botón y menú). MusicXML y `.mscz` leen y escriben la cuadrada y los dos puntillos. Muestra: `samples/duraciones.musicxml`.
+- **Cambio de comportamiento:** fuera de la entrada de notas (y sin entrada por traste), una tecla de duración o el punto cambian la nota seleccionada. Los silencios no se tocan. Más larga: ocupa lo que sigue y se liga por las barras; más corta: deja silencios; conserva sus marcas (`Score::set_duration`).
+- Comprobado: 218 pruebas del núcleo, 17 del frontend, 14 pruebas de la interfaz (11 comprobaciones en `values.test.js`), dibujo revisado y MuseScore: `IDENTICAL NOTES + IDENTICAL SPANNERS + IDENTICAL MARKS` sobre la muestra.
+- Límites: sin longa ni triple puntillo; la semifusa no admite puntillo; con varias notas seleccionadas solo cambia la duración de entrada; los silencios que rellenan huecos no usan cuadrada ni doble puntillo; teclado simulado, nada a mano.
+
 ### Requisitos de hardware orientativos
 Basic Pitch: CPU, ~1–2 GB RAM. Demucs/MT3/piano de alta precisión: GPU NVIDIA con ≥6–8 GB VRAM recomendable. Audiveris: Java 17+, ~2 GB RAM.
 

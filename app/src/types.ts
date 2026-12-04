@@ -57,7 +57,7 @@ export const notatedTicks = (e: { ticks: number; tuplet?: Tuplet }): number => {
   const { actual: a, normal: n } = e.tuplet;
   if ((e.ticks * a) % n === 0) return (e.ticks * a) / n;
   // ratios that do not divide 480 evenly (7:4): the standard value that sounds within a tick of it
-  for (let v = 1920; v >= 30; v /= 2) {
+  for (let v = 3840; v >= 30; v /= 2) {
     for (const c of v / 2 >= 30 ? [v, v + v / 2] : [v]) if (Math.abs(c * n - e.ticks * a) <= a) return c;
   }
   return Math.round((e.ticks * a) / n);

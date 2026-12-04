@@ -168,6 +168,53 @@ impl Score {
         Ok(())
     }
 
+    /// Give the note or rest at `start` another written value. A longer one takes the room of what follows (tied over
+    /// barlines); a shorter one leaves rests. Its marks stay.
+    pub fn set_duration(&mut self, part: usize, voice: usize, m: usize, start: u32, ticks: u32) -> Result<(), EditError> {
+        if !valid_duration(ticks) {
+            return Err(EditError::BadDuration);
+        }
+        let old = self
+            .parts
+            .get(part)
+            .and_then(|p| p.measures.get(m))
+            .and_then(|me| me.voice(voice))
+            .and_then(|es| es.iter().find(|e| e.start == start))
+            .cloned()
+            .ok_or(EditError::OutOfRange)?;
+        if old.tuplet.is_some() {
+            // inside a tuplet the value is the written one and it cannot leave the group
+            if old.notated_ticks() == ticks {
+                return Ok(());
+            }
+            let t = old.tuplet.ok_or(EditError::BadDuration)?;
+            self.enter_in_tuplet(part, voice, m, start, ticks, old.content.clone(), t)?;
+            let new = self.voice_events_mut(part, voice, m)?.iter_mut().find(|e| e.start == start).ok_or(EditError::OutOfRange)?;
+            *new = Event { start, ticks: new.ticks, tuplet: new.tuplet, ..old };
+            self.drop_ties_of(part, voice, m);
+            return Ok(());
+        }
+        if old.ticks == ticks {
+            return Ok(());
+        }
+        let from = self.timeline()[m] + start;
+        let (new_end, to) = (from + ticks, from + ticks.max(old.ticks));
+        while self.timeline().last().copied().unwrap_or(0) < to {
+            self.insert_measures(self.measures_total(), 1)?;
+        }
+        let at = self.timeline();
+        // slurs and lines stay where they are, except slurs that lose a note to the longer one
+        let abs = |p: SpPos| at.get(p.measure).map_or(u32::MAX, |&s| s + p.tick);
+        let mut spanners = self.parts[part].spanners.clone();
+        let taken = |a: u32| a > from && a < new_end;
+        spanners.retain(|s| !(s.voice as usize == voice && s.kind == SpannerKind::Slur && (taken(abs(s.start)) || taken(abs(s.end)))));
+        let mut event = old;
+        event.ticks = ticks;
+        self.overwrite(part, voice, from, to, vec![ClipEvent { off: 0, event, group_off: 0, extends: Vec::new() }], &at)?;
+        self.parts[part].spanners = spanners;
+        Ok(())
+    }
+
     /// Paste at a position. A clip of one voice goes into `voice`; a larger one keeps its voices and staves.
     pub fn paste(&mut self, clip: &Clip, part: usize, voice: usize, pos: SpPos) -> Result<Pasted, EditError> {
         if part >= self.parts.len() || pos.measure >= self.parts[part].measures.len() || pos.tick >= self.measure_len(pos.measure) || voice >= MAX_VOICES {
@@ -448,6 +495,62 @@ mod tests {
     }
     fn quarters() -> Vec<EventRef> {
         (0..4).map(|i| r(0, 0, 0, i * PPQ)).collect()
+    }
+
+    #[test]
+    fn changing_the_value_of_a_note() {
+        let mut s = score();
+        s.set_dynamic(0, 0, 0, 0, Dynamic::from_name("p")).unwrap();
+        s.add_spanner(0, Spanner { kind: SpannerKind::Crescendo, voice: 0, start: pos(0, 0), end: pos(0, PPQ), endings: 0 }).unwrap();
+        // shorter: a rest takes the room, the marks and the line stay
+        s.set_duration(0, 0, 0, 0, PPQ / 2).unwrap();
+        assert_eq!(voice(&s, 0, 0, 0)[..3], [(0, 240, Some(0), false), (240, 240, None, false), (480, 480, Some(1), false)]);
+        assert_eq!((s.parts[0].measures[0].events[0].dynamic, s.parts[0].spanners.len()), (Dynamic::from_name("p"), 1));
+        // double dotted: 480 + 240 + 120, taking part of the next notes
+        s.set_duration(0, 0, 0, 0, 840).unwrap();
+        assert_eq!(voice(&s, 0, 0, 0)[..2], [(0, 840, Some(0), false), (840, 120, None, false)]);
+        filled(&s);
+        // longer than the measure: tied over the barline
+        s.set_duration(0, 0, 0, PPQ * 3, PPQ * 2).unwrap();
+        assert_eq!(voice(&s, 0, 0, 0).last(), Some(&(1440, 480, Some(3), true)));
+        assert_eq!(voice(&s, 0, 0, 1)[0], (0, 480, Some(3), false));
+        filled(&s);
+        // a breve in 4/4 is two tied wholes, and a value that cannot be written is refused
+        s.set_duration(0, 0, 2, 0, PPQ * 8).unwrap();
+        assert_eq!(voice(&s, 0, 0, 2), vec![(0, 1920, None, false)]);
+        assert!(s.set_duration(0, 0, 0, 0, 45).is_err() && s.set_duration(0, 0, 0, 0, 100).is_err() && s.set_duration(0, 0, 0, 7, 480).is_err());
+    }
+
+    #[test]
+    fn changing_a_value_inside_a_tuplet_and_dropping_slurs_to_notes_taken() {
+        let mut s = score();
+        s.add_spanner(0, Spanner { kind: SpannerKind::Slur, voice: 0, start: pos(0, 0), end: pos(0, PPQ), endings: 0 }).unwrap();
+        s.set_duration(0, 0, 0, 0, PPQ * 2).unwrap();
+        assert!(s.parts[0].spanners.is_empty());
+        s.make_tuplet(0, 0, 0, 0, 3, 2).unwrap();
+        s.set_dynamic(0, 0, 0, 0, Dynamic::from_name("f")).unwrap();
+        // three written quarters in the time of two: a whole note does not fit in the group, a half does
+        s.set_duration(0, 0, 0, 0, PPQ * 4).unwrap_err();
+        s.set_duration(0, 0, 0, 0, PPQ * 2).unwrap();
+        let e = &s.parts[0].measures[0].events[0];
+        assert_eq!((e.ticks, e.notated_ticks(), e.dynamic, e.tuplet.is_some()), (640, 960, Dynamic::from_name("f"), true));
+        filled(&s);
+    }
+
+    #[test]
+    fn long_and_double_dotted_values_survive_the_formats() {
+        let mut s = Score::new("v", TimeSig { num: 4, den: 2 }, 0, 4);
+        s.put_note(0, 0, 0, 0, PPQ * 8, pitch(0)).unwrap();
+        s.put_note(0, 0, 1, 0, 840, pitch(1)).unwrap();
+        s.put_note(0, 0, 1, 840, 120, pitch(2)).unwrap();
+        s.put_note(0, 0, 2, 0, 210, pitch(3)).unwrap();
+        s.put_note(0, 0, 2, 210, 30, pitch(4)).unwrap();
+        let values = |s: &Score| (0..3).map(|m| voice(s, 0, 0, m)).collect::<Vec<_>>();
+        let xml = crate::io::export_musicxml(&s);
+        assert!(xml.contains("<type>breve</type>") && xml.contains("<dot/><dot/>"), "{xml}");
+        assert_eq!(values(&crate::io::import_musicxml(&xml).unwrap().score), values(&s));
+        let bytes = crate::mscx_write::export_mscz(&s, "v").unwrap();
+        assert_eq!(values(&crate::mscx::import_mscz(&bytes).unwrap().score), values(&s));
     }
 
     #[test]

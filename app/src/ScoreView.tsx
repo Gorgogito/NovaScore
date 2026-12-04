@@ -10,7 +10,7 @@ import { followScroll, systemsInBand } from "./viewport";
 const g = (cp: number) => String.fromCodePoint(cp);
 const g2 = g;
 const FONT = String(SP * 4);
-const REST_GLYPH: Record<number, number> = { 1920: 0xe4e3, 960: 0xe4e4, 480: 0xe4e5, 240: 0xe4e6, 120: 0xe4e7, 60: 0xe4e8, 30: 0xe4e9 };
+const REST_GLYPH: Record<number, number> = { 3840: 0xe4e2, 1920: 0xe4e3, 960: 0xe4e4, 480: 0xe4e5, 240: 0xe4e6, 120: 0xe4e7, 60: 0xe4e8, 30: 0xe4e9 };
 const FLAG_UP = [0, 0xe240, 0xe242, 0xe244, 0xe246];
 const FLAG_DOWN = [0, 0xe241, 0xe243, 0xe245, 0xe247];
 const BEAM_T = 5;
@@ -210,7 +210,7 @@ export function ScoreView(props: Props) {
     const part = props.score.parts[partIdx];
     const bottomY = top + STAFF_H;
     const bottomIdx = le.bottom;
-    const { base, dotted } = baseOf(notatedTicks(ev));
+    const { base, dots } = baseOf(notatedTicks(ev));
     const inSelection = () => !!props.selection?.keys.has(`${partIdx}:${lane.voice}:${m.index}:${ev.start}`);
     const selected = () => inSelection() || (props.cursor.part === partIdx && props.cursor.voice === lane.voice && props.cursor.m === m.index && props.cursor.start === ev.start);
     const isPlaying = () => props.playing === `${m.index}:${ev.start}`;
@@ -234,22 +234,23 @@ export function ScoreView(props: Props) {
       const cx = fullMeasure ? m.x + m.headerW + (m.width - m.headerW) / 2 - 6 : le.x;
       // With several voices, odd voices move their rests down and even ones up.
       const voiceShift = lane.multi ? (lane.voice % 2 === 0 ? -2 * SP : 2 * SP) : 0;
-      const y = (glyphBase >= 1920 ? top + SP : top + 2 * SP) + voiceShift;
+      // the whole rest hangs from the fourth line; the breve rest fills the space under it
+      const y = (glyphBase === 1920 ? top + SP : top + 2 * SP) + voiceShift;
       return (
         <g>
           {hl}
           <text x={cx} y={y} font-family="Bravura" font-size={FONT} fill={color()}>{g(REST_GLYPH[glyphBase] ?? REST_GLYPH[480])}</text>
-          <Show when={dotted && !fullMeasure}>
-            <text x={cx + 14} y={top + 1.5 * SP + voiceShift} font-family="Bravura" font-size={FONT} fill={color()}>{g(0xe1e7)}</text>
-          </Show>
+          <For each={fullMeasure ? [] : [...Array(dots).keys()]}>
+            {(i) => <text x={cx + 14 + i * 5} y={top + 1.5 * SP + voiceShift} font-family="Bravura" font-size={FONT} fill={color()}>{g(0xe1e7)}</text>}
+          </For>
         </g>
       );
     }
 
     // ---- note / chord -------------------------------------------------
     const up = le.stemUp;
-    const headW = base >= 1920 ? 16.8 : HEAD_W;
-    const head = base >= 1920 ? 0xe0a2 : base >= 960 ? 0xe0a3 : 0xe0a4;
+    const headW = base >= 3840 ? 24 : base >= 1920 ? 16.8 : HEAD_W;
+    const head = base >= 3840 ? 0xe0a0 : base >= 1920 ? 0xe0a2 : base >= 960 ? 0xe0a3 : 0xe0a4;
     const headOf = (p: Pitch) => (part.percussion && base < 1920 && DRUM_X.has(pitchMidi(p)) ? 0xe0a9 : head);
     const infos = ev.pitches.map((p, i) => {
       const pos = staffIdx(part.percussion, p) - bottomIdx;
@@ -351,11 +352,13 @@ export function ScoreView(props: Props) {
             {g((up ? FLAG_UP : FLAG_DOWN)[flags])}
           </text>
         </Show>
-        <Show when={dotted}>
-          <For each={dotYs}>
-            {(dy) => <text x={dotX} y={dy} font-family="Bravura" font-size={FONT} fill={color()}>{g(0xe1e7)}</text>}
-          </For>
-        </Show>
+        <For each={[...Array(dots).keys()]}>
+          {(i) => (
+            <For each={dotYs}>
+              {(dy) => <text x={dotX + i * 5} y={dy} font-family="Bravura" font-size={FONT} fill={color()}>{g(0xe1e7)}</text>}
+            </For>
+          )}
+        </For>
         <For each={leadTies}>{(d) => <path d={d} fill="none" stroke={color()} stroke-width={1.5} stroke-linecap="round" />}</For>
         <For each={ties}>{(d) => <path d={d} fill="none" stroke={color()} stroke-width={1.5} stroke-linecap="round" />}</For>
         <For each={(ev.articulations ?? []).filter((a) => ORNAMENT_GLYPH[a])}>
@@ -782,7 +785,7 @@ export function ScoreView(props: Props) {
                   <For each={evs}>
                     {(le) => {
                       const ev = le.ev;
-                      const { base, dotted } = baseOf(notatedTicks(ev));
+                      const { base, dots } = baseOf(notatedTicks(ev));
                       const sel = () => {
                         const s = props.selection;
                         if (s?.lanes.has(`${pi}:${lane.voice}`)) return s.keys.has(`${pi}:${lane.voice}:${m.index}:${ev.start}`);
@@ -800,9 +803,9 @@ export function ScoreView(props: Props) {
                           <Show when={ev.kind === "note" && base < 1920}>
                             <line x1={sx(le)} x2={sx(le)} y1={bottom + 3} y2={stemEnd} stroke="var(--ink)" stroke-width={1} />
                           </Show>
-                          <Show when={ev.kind === "note" && dotted}>
-                            <circle cx={sx(le) + 4} cy={stemEnd - 3} r={1.4} fill="var(--ink)" />
-                          </Show>
+                          <For each={ev.kind === "note" ? [...Array(dots).keys()] : []}>
+                            {(i) => <circle cx={sx(le) + 4 + i * 4} cy={stemEnd - 3} r={1.4} fill="var(--ink)" />}
+                          </For>
                           <Show when={ev.kind === "rest"}>
                             <text x={cx} y={ty + tabHeight(n) / 2 + (restBase >= 1920 ? -SP : 0)} font-family="Bravura" font-size={FONT} fill="var(--ink)">{g(REST_GLYPH[restBase] ?? REST_GLYPH[480])}</text>
                           </Show>
