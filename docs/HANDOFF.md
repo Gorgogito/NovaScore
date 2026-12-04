@@ -364,6 +364,14 @@ El punto 4 va por bloques: **4a** duración y barra por compás (hecho), 4b camb
 - Comprobado: 218 pruebas del núcleo, 17 del frontend, 14 pruebas de la interfaz (11 comprobaciones en `values.test.js`), dibujo revisado y MuseScore: `IDENTICAL NOTES + IDENTICAL SPANNERS + IDENTICAL MARKS` sobre la muestra.
 - Límites: sin longa ni triple puntillo; la semifusa no admite puntillo; con varias notas seleccionadas solo cambia la duración de entrada; los silencios que rellenan huecos no usan cuadrada ni doble puntillo; teclado simulado, nada a mano.
 
+### Paridad con MuseScore, fase 1 (d): dobles alteraciones, enarmonía y notas de un acorde (2026-12-04)
+
+- Se elige **una nota del acorde** con clic en su cabeza o con Alt+↑/↓. Sobre ella actúan Supr (la quita), ↑↓, Ctrl+↑↓, las alteraciones y J. Sin nota elegida actúan sobre todo el acorde, y Supr lo borra entero.
+- 𝄫 y 𝄪 en la paleta «Alteraciones» y el menú; J cambia la enarmonía. Todo en `crates/nova-core/src/pitches.rs`, sobre la grafía **escrita** en instrumentos transpositores; las notas ligadas cambian juntas.
+- **Cambio de comportamiento:** fuera de la entrada de notas, una alteración cambia la nota seleccionada (pedirla otra vez vuelve a la armadura). Alt sin Ctrl ahora es atajo solo con las flechas.
+- Comprobado: 223 pruebas del núcleo, 17 del frontend, 15 de la interfaz (14 comprobaciones en `pitches.test.js`), captura revisada y MuseScore sobre `samples/alteraciones.musicxml`: sonidos idénticos y, tras convertir con MuseScore a MusicXML, la grafía de las 15 notas idéntica.
+- Límites: con varias notas seleccionadas las alteraciones solo quedan pendientes; en percusión no se elige con clic; la selección de una nota no se distingue en tablatura; nada probado a mano.
+
 ### Requisitos de hardware orientativos
 Basic Pitch: CPU, ~1–2 GB RAM. Demucs/MT3/piano de alta precisión: GPU NVIDIA con ≥6–8 GB VRAM recomendable. Audiveris: Java 17+, ~2 GB RAM.
 

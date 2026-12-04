@@ -3,6 +3,8 @@ import { invoke } from "@tauri-apps/api/core";
 import type { EventRef } from "./selection";
 
 /** The score after a paste, with the first and last events written. */
+export type PitchEdit = { alter: number } | "enharmonic" | { move: number };
+
 export interface Pasted {
   score: Score;
   first: EventRef;
@@ -124,6 +126,8 @@ export const api = {
   pasteEvents: (part: number, voice: number, measure: number, start: number) => invoke<Pasted>("paste_events", { part, voice, measure, start }),
   repeatEvents: (refs: EventRef[]) => invoke<Pasted>("repeat_events", { refs }),
   setDuration: (part: number, voice: number, measure: number, start: number, ticks: number) => invoke<Score>("set_duration", { part, voice, measure, start, ticks }),
+  editPitch: (part: number, voice: number, measure: number, start: number, which: number | null, edit: PitchEdit) => invoke<Score>("edit_pitch", { part, voice, measure, start, which, edit }),
+  removePitch: (part: number, voice: number, measure: number, start: number, midi: number) => invoke<Score>("remove_pitch", { part, voice, measure, start, midi }),
   insertMeasures: (at: number, count: number) => invoke<Score>("insert_measures", { at, count }),
   deleteMeasures: (from: number, to: number) => invoke<Score>("delete_measures", { from, to }),
   setTime: (measure: number, num: number, den: number) => invoke<Score>("set_time", { measure, num, den }),

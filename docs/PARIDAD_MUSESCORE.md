@@ -30,8 +30,8 @@ Leyenda: ✅ está · 🟡 parcial · ❌ falta
 | Insertar y borrar compases | ✅ | Sin diálogo para insertar varios |
 | Duraciones | ✅ | De semifusa a cuadrada, hasta dos puntillos |
 | Cambiar la duración de una nota existente | ✅ | De una en una |
-| Alteraciones | 🟡 | ♯ ♮ ♭; sin dobles, de cortesía ni cambio enarmónico |
-| Quitar una nota de un acorde | ❌ | El núcleo lo tiene (`remove_pitch`), la interfaz no lo usa |
+| Alteraciones | 🟡 | De 𝄫 a 𝄪 y cambio enarmónico; sin alteraciones de cortesía |
+| Quitar una nota de un acorde | ✅ | Clic en la cabeza o Alt+↑↓, y Supr |
 | Modos de entrada (inserción, por duración, repitch, tiempo real) | ❌ | |
 | Entrada con teclado MIDI | ❌ | |
 | Arrastrar notas y elementos con el ratón | ❌ | |

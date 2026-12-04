@@ -50,8 +50,9 @@ export default function App() {
     if (!ed.score() || files.modalOpen() || assistant.issues()) return;
     const tag = (e.target as HTMLElement).tagName;
     if (tag === "INPUT" || tag === "SELECT") return;
-    if (!e.ctrlKey && !e.metaKey) {
-      if (e.altKey) return;
+    if (e.altKey && !e.ctrlKey && !e.metaKey) {
+      // Alt is only a shortcut with the arrows; the registry knows which
+    } else if (!e.ctrlKey && !e.metaKey) {
       // plain keys never reach the web view (no scrolling, focus changes or reload), bound or not
       e.preventDefault();
       if (e.key.toLowerCase() !== "f2" && (await fret.handleKey(e.key))) return;
@@ -87,7 +88,7 @@ export default function App() {
           <main class="canvas">
             <Show when={ed.score() && ed.layout()} fallback={<p class="loading">Cargando…</p>}>
               <div class="page" style={{ width: `${zoom()}%` }}>
-                <ScoreView score={ed.shown()!} layout={ed.layout()!} cursor={ed.cursor()} selection={ed.selection()} playing={playback.playing()} inputMode={ed.inputMode()} onPick={ed.onPick} onPickMeasure={ed.selectMeasure} onMark={ed.selectMark} mark={ed.mark()} onChordClick={(c, x, y) => text.openChordEditor(c.measure, c.tick, x, y)} onTabClick={ed.cycleString} fretLine={fret.fretMode() && fret.tuning() ? { part: ed.cursor().part, string: fret.fretString() } : null} />
+                <ScoreView score={ed.shown()!} layout={ed.layout()!} cursor={ed.cursor()} chosen={ed.chosenIndex()} selection={ed.selection()} playing={playback.playing()} inputMode={ed.inputMode()} onPick={ed.onPick} onPickMeasure={ed.selectMeasure} onMark={ed.selectMark} mark={ed.mark()} onChordClick={(c, x, y) => text.openChordEditor(c.measure, c.tick, x, y)} onTabClick={ed.cycleString} fretLine={fret.fretMode() && fret.tuning() ? { part: ed.cursor().part, string: fret.fretString() } : null} />
               </div>
             </Show>
           </main>

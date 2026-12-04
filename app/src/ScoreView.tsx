@@ -92,6 +92,8 @@ interface Props {
   score: Score;
   layout: LayoutResult;
   cursor: Cursor;
+  /** Index, within the chord under the cursor, of the one note chosen. */
+  chosen?: number | null;
   playing: string | null;
   inputMode: boolean;
   /** `extend` is true when Shift was held (extend the selection), `toggle` with Ctrl (add or remove one event). */
@@ -215,6 +217,13 @@ export function ScoreView(props: Props) {
     const selected = () => inSelection() || (props.cursor.part === partIdx && props.cursor.voice === lane.voice && props.cursor.m === m.index && props.cursor.start === ev.start);
     const isPlaying = () => props.playing === `${m.index}:${ev.start}`;
     const color = () => (isPlaying() ? "var(--play)" : selected() ? "var(--accent)" : "var(--ink)");
+    /** With one note of the chord chosen, only its head keeps the accent. */
+    const headColor = (i: number) => {
+      const one = props.chosen;
+      if (one === null || one === undefined || isPlaying()) return color();
+      const here = props.cursor.part === partIdx && props.cursor.voice === lane.voice && props.cursor.m === m.index && props.cursor.start === ev.start;
+      return here && i !== one ? "var(--ink)" : color();
+    };
     // The highlight also carries the staff text above the staff, so notes and rests share it.
     const hl = (
       <>
@@ -336,7 +345,7 @@ export function ScoreView(props: Props) {
         </For>
         <For each={le.accs}>
           {(a) => (
-            <text x={le.x - 13 - a.col * 10 - (anyDisp && !up ? headW : 0)} y={infos[a.pitchIndex].y} font-family="Bravura" font-size={FONT} fill={color()}>
+            <text x={le.x - 13 - a.col * 10 - (anyDisp && !up ? headW : 0)} y={infos[a.pitchIndex].y} font-family="Bravura" font-size={FONT} fill={headColor(a.pitchIndex)}>
               {g(ACC_GLYPH[a.alter])}
             </text>
           )}
@@ -345,7 +354,7 @@ export function ScoreView(props: Props) {
           <line x1={sx} x2={sx} y1={tailY} y2={tipY} stroke={color()} stroke-width={1.2} />
         </Show>
         <For each={infos}>
-          {(n) => <text x={headX(n)} y={n.y} font-family="Bravura" font-size={FONT} fill={color()}>{g(headOf(n.p))}</text>}
+          {(n) => <text x={headX(n)} y={n.y} font-family="Bravura" font-size={FONT} fill={headColor(n.i)}>{g(headOf(n.p))}</text>}
         </For>
         <Show when={flags > 0 && !beamed}>
           <text x={sx - 0.6} y={tipY} font-family="Bravura" font-size={FONT} fill={color()}>

@@ -1,13 +1,13 @@
 /** Core state of the open score (cursor, selection, input settings) and the editing operations on it. */
 import { batch, createMemo, createSignal } from "solid-js";
-import { api, type Pasted } from "../api";
+import { api, type Pasted, type PitchEdit } from "../api";
 import { BASE, dotsFit, dottedTicks, KEY_NAMES, LETTER_STEP, pitchFromMidi } from "../constants";
 import { drumFromPos, DRUM_KEYS } from "../drum";
 import { INSTRUMENTS, stavesOf } from "../instruments";
-import { baseOf, bottomLineIndex, keyAlter, layoutScore } from "../layout";
+import { baseOf, bottomLineIndex, diatonic, keyAlter, layoutScore } from "../layout";
 import { existingRefs, eventsOf, findEvent, firstOfParts, lanesOf, mainLanes, makeSelection, Mark, rangeRefs, refKey, Selection, sortRefs, toRef, type EventRef } from "../selection";
 import { playableStrings, tabPositions } from "../tab";
-import { ArticKind, clefAt, Cursor, displayScore, Jump, Marker, measureLen, measureNumber, notatedTicks, ottavaShiftAt, partKeyAt, Pitch, pitchMidi, Score, soundingPitch, SpannerKind, voiceEvents, keyAt } from "../types";
+import { ArticKind, clefAt, Cursor, displayScore, Jump, Marker, measureLen, measureNumber, notatedTicks, ottavaShiftAt, partKeyAt, Pitch, pitchMidi, Score, soundingPitch, SpannerKind, voiceEvents, keyAt, writtenPitch } from "../types";
 
 export function createEditor() {
   const [score, setScore] = createSignal<Score | null>(null);
@@ -26,7 +26,10 @@ export function createEditor() {
   const [picked, setPicked] = createSignal<EventRef[]>([]);
   /** A slur, dynamic, text... picked with the mouse. */
   const [mark, setMark] = createSignal<Mark | null>(null);
+  /** One note of a chord, picked on its head or with Alt+arrows. */
+  const [chosen, setChosen] = createSignal<{ at: string; midi: number } | null>(null);
   const clearSelection = () => {
+    setChosen(null);
     setAnchor(null);
     setAllVoices(false);
     setPicked([]);
@@ -83,6 +86,47 @@ export function createEditor() {
     return voiceEvents(s.parts[c.part].measures[c.m], c.voice)?.find((e) => e.start === c.start);
   };
 
+  // ---- one note of a chord ------------------------------------------------
+  const place = (c: Cursor) => `${c.part}:${c.voice}:${c.m}:${c.start}`;
+  const chordPitches = () => {
+    const ev = cursorEvent();
+    return ev?.kind === "note" && ev.pitches.length > 1 ? ev.pitches.map(pitchMidi) : null;
+  };
+  /** Sounding MIDI of the chosen note; `null` means the whole chord. */
+  const chosenPitch = (): number | null => {
+    const ch = chosen();
+    if (!ch || inputMode() || many() || ch.at !== place(cursor())) return null;
+    return chordPitches()?.includes(ch.midi) ? ch.midi : null;
+  };
+  const chosenIndex = () => {
+    const one = chosenPitch();
+    return one === null ? null : chordPitches()!.indexOf(one);
+  };
+  const choosePitch = (midi: number) => {
+    setChosen({ at: place(cursor()), midi });
+    setStatus("Nota del acorde elegida: Supr la quita; ↑ ↓, las alteraciones y J actúan solo sobre ella.");
+  };
+  /** Alt+arrows: walk through the notes of the chord. */
+  const stepInChord = (delta: number) => {
+    const list = chordPitches();
+    if (!list || inputMode() || many()) return;
+    const now = chosenPitch();
+    const i = now === null ? (delta > 0 ? 0 : list.length - 1) : Math.max(0, Math.min(list.length - 1, list.indexOf(now) + delta));
+    choosePitch(list[i]);
+  };
+  /** The head clicked, as a staff position above the bottom line. */
+  const pitchAtPos = (c: Cursor, pos: number): number | null => {
+    const s = score()!;
+    if (s.parts[c.part].percussion) return null;
+    const ev = voiceEvents(s.parts[c.part].measures[c.m], c.voice)?.find((e) => e.start === c.start);
+    const drawn = voiceEvents(shown()!.parts[c.part].measures[c.m], c.voice)?.find((e) => e.start === c.start);
+    if (ev?.kind !== "note" || drawn?.kind !== "note" || ev.pitches.length < 2) return null;
+    const bottom = bottomLineIndex(clefAt(s.parts[c.part], c.m, c.start));
+    const far = drawn.pitches.map((p) => Math.abs(diatonic(p) - bottom - pos));
+    const best = Math.min(...far);
+    return best <= 1 ? pitchMidi(ev.pitches[far.indexOf(best)]) : null;
+  };
+
   // ---- cursor movement -------------------------------------------------
   const positions = () => {
     const s = score()!;
@@ -95,6 +139,7 @@ export function createEditor() {
     const c = cursor();
     const i = list.findIndex((p) => p.m === c.m && p.start === c.start);
     const n = list[Math.max(0, Math.min(list.length - 1, i + delta))];
+    setChosen(null);
     setCursorRaw({ ...c, ...n });
   };
   /** Move the cursor; with Shift the range between the anchor and the cursor is selected. */
@@ -316,7 +361,38 @@ export function createEditor() {
     await changeValue(dottedTicks(written.base, next));
   };
 
-  const toggleAlter = (alter: number) => setPendingAlter(pendingAlter() === alter ? null : alter);
+  /** Change the pitch under the cursor (the chosen note, or all of them) and keep it chosen. */
+  const editPitch = async (edit: PitchEdit) => {
+    const c = cursor();
+    const which = chosenPitch();
+    const before = cursorEvent();
+    if (!(await run(api.editPitch(c.part, c.voice, c.m, c.start, which, edit)))) return;
+    const after = cursorEvent();
+    if (before?.kind !== "note" || after?.kind !== "note") return;
+    if (which !== null) {
+      const old = new Set(before.pitches.map(pitchMidi));
+      const now = after.pitches.map(pitchMidi).find((x) => !old.has(x));
+      setChosen({ at: place(c), midi: now ?? which });
+    }
+    setLastMidi(pitchMidi(after.pitches[after.pitches.length - 1]));
+  };
+  /** An accidental changes the selected note; in note entry (or on a rest) it waits for the next one. */
+  const toggleAlter = async (alter: number) => {
+    const note = noteToChange();
+    if (!note) {
+      setPendingAlter(pendingAlter() === alter ? null : alter);
+      return;
+    }
+    const c = cursor();
+    const which = chosenPitch();
+    const written = note.pitches.filter((p) => which === null || pitchMidi(p) === which).map((p) => writtenPitch(p, score()!.parts[c.part].transpose));
+    // asking again for the accidental it has goes back to the key signature
+    const same = written.every((p) => p.alter === alter);
+    await editPitch({ alter: same ? keyAlter(keyFifths(c.part, c.m), written[0].step) : alter });
+  };
+  const enharmonic = async () => {
+    if (!many() && cursorEvent()?.kind === "note") await editPitch("enharmonic");
+  };
 
   /** The note that chord/tie commands act on: the selected note, else the last one entered. */
   const targetNote = (): Cursor | null => {
@@ -354,6 +430,12 @@ export function createEditor() {
 
   const deleteSelected = async () => {
     if (await deleteMark()) return true;
+    const one = chosenPitch();
+    if (one !== null) {
+      const c = cursor();
+      if (await run(api.removePitch(c.part, c.voice, c.m, c.start, one))) setChosen(null);
+      return true;
+    }
     const sel = many();
     if (!sel) return false;
     if (await run(api.deleteEvents(sel.refs))) setPicked([]);
@@ -579,6 +661,10 @@ export function createEditor() {
     }
     const c = cursor();
     if (cursorEvent()?.kind !== "note") return;
+    if (chosenPitch() !== null) {
+      await editPitch({ move: semi });
+      return;
+    }
     if (await run(api.transpose(c.part, c.voice, c.m, c.start, semi))) {
       const e = cursorEvent();
       if (e?.kind === "note") setLastMidi(pitchMidi(e.pitches[e.pitches.length - 1]));
@@ -614,6 +700,10 @@ export function createEditor() {
       return;
     }
     setCursor({ part, voice, m, start });
+    if (!inputMode() && pos !== null) {
+      const midi = pitchAtPos({ part, voice, m, start }, pos);
+      if (midi !== null) choosePitch(midi);
+    }
     if (inputMode() && pos !== null) {
       const s = score()!;
       if (s.parts[part].percussion) {
@@ -667,7 +757,7 @@ export function createEditor() {
     score, cursor, setCursor, dur, setDur, dots, chooseDuration, chooseDots, pendingAlter, setPendingAlter, inputMode, setInputMode,
     setLastMidi, status, setStatus, dirty, setDirty, newInstrument, setNewInstrument, transposeScope, setTransposeScope,
     shown, layout, ticks, selection, mark, clearSelection, selectMeasure, selectAll, extendStaff, extendToEnd, selectMark, apply, run, goToStart, cursorEvent, positions, move, moveWithSelection,
-    enterSounding, enterLetter, enterRest, toggleInputMode, toggleInputModeByKey, toggleAlter, targetNote, addToChord, toggleTie,
+    enterSounding, enterLetter, enterRest, toggleInputMode, toggleInputModeByKey, toggleAlter, enharmonic, chosenPitch, chosenIndex, stepInChord, targetNote, addToChord, toggleTie,
     deleteAtCursor, deleteBackwards, addSpanner, setDynamic, toggleArtic, addVolta, toggleRepeat, toggleMarker, setJump, removeSpanners,
     copy, cut, paste, repeatSelection, insertMeasure, deleteMeasures, setVoice, makeTuplet, clearTuplet, transpose, transposeRange, onPick, cycleString, selectPart, addInstrument,
   };

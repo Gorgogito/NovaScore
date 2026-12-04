@@ -9,6 +9,7 @@ pub mod clipboard;
 pub mod clefs;
 pub use clefs::ClefChange;
 pub mod measures;
+pub mod pitches;
 pub mod tempo;
 pub use tempo::TempoChange;
 pub use measures::{Barline, BarlineMark, MeasureLength};
@@ -1170,24 +1171,6 @@ impl Score {
             }
             Content::Rest => Err(EditError::OutOfRange),
         }
-    }
-
-    /// Remove one pitch from a chord; removing the last pitch turns the event into a rest.
-    pub fn remove_pitch(&mut self, part: usize, voice: usize, m: usize, start: u32, midi: i32) -> Result<(), EditError> {
-        {
-            let events = self.voice_events_mut(part, voice, m)?;
-            let e = events.iter_mut().find(|e| e.start == start).ok_or(EditError::OutOfRange)?;
-            if let Content::Note { pitches, .. } = &mut e.content {
-                if pitches.len() > 1 {
-                    pitches.retain(|p| p.midi() != midi);
-                    e.strings.clear();
-                    return Ok(());
-                }
-            } else {
-                return Err(EditError::OutOfRange);
-            }
-        }
-        self.delete_event(part, voice, m, start)
     }
 
     pub fn toggle_tie(&mut self, part: usize, voice: usize, m: usize, start: u32) -> Result<(), EditError> {

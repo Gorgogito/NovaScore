@@ -40,13 +40,14 @@ export function parseShortcut(s: string): string {
 }
 
 /** Chords a key press may stand for, most specific first. A shortcut written without Shift (or without Alt, with
- *  Ctrl) also answers with it held, unless another command claims that exact chord. Alt alone is never a shortcut. */
+ *  Ctrl) also answers with it held, unless another command claims that exact chord. Alt without Ctrl only makes a
+ *  shortcut with the arrows (it types nothing), and then only for a command that asks for exactly that. */
 export function chordsFor(e: KeyPress): string[] {
   const key = e.key === " " ? "space" : e.key.toLowerCase();
   const ctrl = !!(e.ctrlKey || e.metaKey);
   const alt = !!e.altKey;
   const shift = !!e.shiftKey;
-  if (alt && !ctrl) return [];
+  if (alt && !ctrl) return key.startsWith("arrow") ? [chord(key, false, true, shift)] : [];
   const list = [chord(key, ctrl, alt, shift), chord(key, ctrl, alt, false), chord(key, ctrl, false, shift), chord(key, ctrl, false, false)];
   return [...new Set(list)];
 }

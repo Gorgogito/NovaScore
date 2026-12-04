@@ -17,7 +17,8 @@ uiTest("menús, paletas, barras y paneles", async (app, check) => {
     // every palette applies what it shows
     await palette("mark.dynamic.mf"); check("Dinámicas", (await first()).dynamic === "mf");
     await palette("mark.artic.accent"); check("Articulaciones", (await first()).articulations?.includes("accent"));
-    await palette("note.sharp"); check("Alteraciones marca el sostenido pendiente", await ev(`document.querySelector('.note-bar [data-command="note.sharp"]').classList.contains("on")`)); await palette("note.sharp");
+    await palette("note.sharp"); check("Alteraciones cambia la nota seleccionada", (await first()).pitches[0].alter === 1, JSON.stringify(await first())); await palette("note.sharp");
+    await cmd("note.input"); await palette("note.sharp"); check("en la entrada de notas queda pendiente", await ev(`document.querySelector('.note-bar [data-command="note.sharp"]').classList.contains("on")`)); await palette("note.sharp"); await cmd("note.input");
     await palette("mark.slur"); check("Líneas", (await score()).parts[0].spanners?.some((s) => s.kind === "slur"));
     await palette("mark.line.ottava8va"); check("Altura", (await score()).parts[0].spanners?.some((s) => s.kind === "ottava8va"));
     await palette("key.set.2"); check("Armaduras", (await score()).fifths === 2 && await ev(`document.querySelector('.palettes [data-command="key.set.2"]').classList.contains("on")`));

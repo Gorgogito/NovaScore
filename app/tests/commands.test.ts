@@ -37,6 +37,7 @@ test("shortcut text", () => {
   assert.equal(parseShortcut("Ctrl++"), "ctrl++");
   assert.equal(parseShortcut("+"), "+");
   assert.deepEqual(chordsFor({ key: "a", altKey: true }), []);
+  assert.deepEqual(chordsFor({ key: "ArrowUp", altKey: true }), ["alt+arrowup"]);
   assert.equal(displayShortcut("Shift+ArrowLeft"), "Mayús+←");
   assert.equal(displayShortcut("Ctrl+Shift+Z"), "Ctrl+Mayús+Z");
   assert.equal(displayShortcut("Space"), "Espacio");

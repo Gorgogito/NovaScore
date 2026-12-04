@@ -43,7 +43,7 @@ export function Palettes(props: { registry: Registry; ctx: AppContext }) {
     { name: "Barras de compás", ids: [...ids("barline."), "mark.repeatStart", "mark.repeatEnd"], hint: "Al final del compás seleccionado" },
     { name: "Tempo", ids: [...ids("tempo.set."), "tempo.remove"], layout: "list", hint: "Desde la nota seleccionada" },
     { name: "Altura", ids: ids("mark.line.ottava") },
-    { name: "Alteraciones", ids: ["note.flat", "note.natural", "note.sharp"] },
+    { name: "Alteraciones", ids: ["note.doubleFlat", "note.flat", "note.natural", "note.sharp", "note.doubleSharp"] },
     { name: "Dinámicas", ids: [...ids("mark.dynamic."), "mark.crescendo", "mark.decrescendo"] },
     { name: "Articulaciones", ids: [...ids("mark.artic."), "mark.line.trill"] },
     { name: "Líneas", ids: ["mark.slur", "mark.crescendo", "mark.decrescendo", "mark.line.pedal", "mark.line.trill", "mark.volta1", "mark.volta2", "mark.remove"] },
