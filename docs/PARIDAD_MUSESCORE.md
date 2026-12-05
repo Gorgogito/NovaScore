@@ -58,7 +58,7 @@ Leyenda: ✅ está · 🟡 parcial · ❌ falta
 | Cabezas de nota y notas pequeñas | ❌ | Solo la cruz de percusión |
 | Repeticiones, casillas, D.C./D.S./coda | ✅ | |
 | Compás de repetición (%) | ❌ | |
-| Silencios multicompás | 🟡 | Solo en los PDF de partes |
+| Silencios multicompás | 🟡 | En las vistas y los PDF de partes |
 | Números de compás, marcas de ensayo | ✅ | Marcas recuadradas con letra automática o texto libre; números en todos, por sistema, cada 5 o 10, u ocultos. Sin ajustar su estilo |
 | Octavas y pedal | ✅ | |
 | Otras líneas, flechas, corchetes de acorde, ámbito | ❌ | |
@@ -74,7 +74,7 @@ Leyenda: ✅ está · 🟡 parcial · ❌ falta
 | Cambio de instrumento a mitad de pieza | 🟡 | Desde el principio de un compás; no en percusión ni tablatura, sin cambiar de clave |
 | Ocultar pentagramas vacíos, propiedades de pentagrama | 🟡 | Oculta instrumentos enteros que solo tienen silencios; sin ajustes por pentagrama |
 | Notación cruzada entre pentagramas | 🟡 | Notas y acordes enteros (no notas sueltas de un acorde); las vigas entre dos pentagramas son horizontales; las alteraciones se calculan en el pentagrama de origen |
-| Partes | 🟡 | Solo extracto a PDF; no son vistas editables y enlazadas con diseño propio |
+| Partes | 🟡 | Pestaña por instrumento, editable y enlazada, y PDF; sin diseño propio por parte ni intercambio con MuseScore todavía |
 
 ### Especializada
 | Función | Estado | Detalle |

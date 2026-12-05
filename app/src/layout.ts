@@ -120,6 +120,8 @@ export interface LayoutResult {
   width: number;
   height: number;
   systems: LSystem[];
+  /** Staves drawn when this is the view of a part. */
+  only?: number[];
   staffTops: (system: LSystem) => number[];
   /** Top of the first system (the page margin and the title above it) and the side margins. */
   top?: number;
@@ -222,6 +224,8 @@ function applyVoiceOffsets(lanes: LLane[], percussion: boolean[]) {
 export interface LayoutOptions {
   /** Draw runs of two or more measures of rests as one block with a number (as parts are printed). */
   multiRests?: boolean;
+  /** Draw only these staves (the view of a part); everything keeps its index. */
+  only?: number[];
 }
 
 export function layoutScore(score: Score, width?: number, opts: LayoutOptions = {}): LayoutResult {
@@ -229,15 +233,17 @@ export function layoutScore(score: Score, width?: number, opts: LayoutOptions = 
   const pageWidth = width ?? page.width;
   const breakAfter = (m: number) => score.parts[0]?.measures[m]?.layout_break;
   const nMeasures = Math.max(...score.parts.map((p) => p.measures.length));
+  const inView = (i: number) => !opts.only || opts.only.includes(i);
+  const viewed = score.parts.filter((_, i) => inView(i));
   // Transposing staves read their own key; the header is as wide as the widest one.
   const partKey = (p: { transpose?: Transpose; key?: PartKey }, m: number) => partKeyAt(score, p, m);
   const keyBlockW = (n: number) => (n ? n * 11 + 8 : 0);
-  const sysKeyW = (idx: number) => keyBlockW(Math.max(...score.parts.map((p) => Math.abs(partKey(p, idx)))));
+  const sysKeyW = (idx: number) => keyBlockW(Math.max(...viewed.map((p) => Math.abs(partKey(p, idx)))));
   /** Signs drawn where the key changes: naturals for what is cancelled, then the new signs. */
   const changeSigns = (idx: number, p: { transpose?: Transpose; key?: PartKey }) => (partKey(p, idx) === partKey(p, idx - 1) ? 0 : cancelledSigns(partKey(p, idx - 1), partKey(p, idx)) + Math.abs(partKey(p, idx)));
   /** The key changes at this measure in the score or in any part with a key of its own. */
-  const isKeyChange = (idx: number) => idx > 0 && score.parts.some((p) => partKey(p, idx) !== partKey(p, idx - 1));
-  const changeW = (idx: number) => (isKeyChange(idx) ? keyBlockW(Math.max(...score.parts.map((p) => changeSigns(idx, p)))) : 0);
+  const isKeyChange = (idx: number) => idx > 0 && viewed.some((p) => partKey(p, idx) !== partKey(p, idx - 1));
+  const changeW = (idx: number) => (isKeyChange(idx) ? keyBlockW(Math.max(...viewed.map((p) => changeSigns(idx, p)))) : 0);
   const clefW = 42;
   const staffRanges = instruments(score);
   /** A move to another staff counts only within a pitched instrument. */
@@ -270,6 +276,7 @@ export function layoutScore(score: Score, width?: number, opts: LayoutOptions = 
     const lanes: LLane[] = [];
 
     score.parts.forEach((p, pi) => {
+      if (!inView(pi)) return;
       const meas = p.measures[m];
       // in a pick-up bar the beats count from its end
       const beatOffset = m === 0 ? Math.max(0, (score.time.num * PPQ * 4) / score.time.den - mlen) : 0;
@@ -399,7 +406,7 @@ export function layoutScore(score: Score, width?: number, opts: LayoutOptions = 
       p.percussion || p.tab_only ? [] : (p.clef_changes ?? [])
         .filter((c) => (c.measure === m && c.tick > 0) || (c.measure === m + 1 && c.tick === 0))
         .map((c) => ({ part, clef: c.clef, onset: c.measure === m ? onsets.findIndex((o) => o >= c.tick) : -1 })),
-    );
+    ).filter((c) => inView(c.part));
     const slotW = onsets.map((o, i) => {
       const next = i + 1 < onsets.length ? onsets[i + 1] : mlen;
       const clefRoom = clefs.some((c) => c.onset === i) ? SMALL_CLEF_W : 0;
@@ -411,7 +418,7 @@ export function layoutScore(score: Score, width?: number, opts: LayoutOptions = 
   // Runs of empty measures become one block: only measures that are rests in every part, with nothing written in them
   // (no text, dynamics, lyrics, articulations, repeats, markers, chord symbols or spanners) and no signature change inside.
   const plainRest = (m: number) =>
-    score.parts.every((p) => {
+    viewed.every((p) => {
       const me = p.measures[m];
       if (!me) return true;
       if (me.start_repeat || me.end_repeat || me.markers?.length || me.jump || me.rehearsal || me.frame) return false;
@@ -421,10 +428,11 @@ export function layoutScore(score: Score, width?: number, opts: LayoutOptions = 
     !(score.measure_lengths ?? []).some((c) => c.measure === m) &&
     !(score.barlines ?? []).some((c) => c.measure === m || c.measure === m - 1) &&
     !(score.tempo_changes ?? []).some((c) => !c.hidden && c.measure === m) &&
-    !score.parts.some((p) => (p.clef_changes ?? []).some((c) => c.measure === m || (c.measure === m + 1 && c.tick === 0))) &&
-    !score.parts.some((p) => (p.spanners ?? []).some((sp) => sp.start.measure <= m && m <= sp.end.measure));
+    !viewed.some((p) => (p.clef_changes ?? []).some((c) => c.measure === m || (c.measure === m + 1 && c.tick === 0))) &&
+    // endings belong to the whole score, whichever staff holds them
+    !score.parts.some((p, i) => (p.spanners ?? []).some((sp) => (inView(i) || sp.kind === "volta") && sp.start.measure <= m && m <= sp.end.measure));
   const REST_BLOCK_W = 90;
-  const changesInstrument = (m: number) => score.parts.some((p) => p.instrument_changes?.some((c) => c.measure === m));
+  const changesInstrument = (m: number) => viewed.some((p) => p.instrument_changes?.some((c) => c.measure === m));
   const blocks: Prepared[] = [];
   for (let i = 0; i < prepared.length; i++) {
     let j = i;
@@ -466,8 +474,8 @@ export function layoutScore(score: Score, width?: number, opts: LayoutOptions = 
 
   const nParts = score.parts.length;
   // Lyrics hang below each staff, one line per verse, so the gap grows with the verses in use.
-  const verses = score.parts.reduce((a, p) => Math.max(a, ...p.measures.flatMap((m) => [m.events, ...(m.voices ?? [])]).flatMap((evs) => evs.flatMap((e) => (e.lyrics ?? []).map((y) => y.verse + 1)))), 0);
-  const lyricGap = verses ? verses * LYRIC_LINE + 4 + (score.parts.some((p) => p.tab_only) ? TAB_LYRIC_DY : 0) : 0;
+  const verses = viewed.reduce((a, p) => Math.max(a, ...p.measures.flatMap((m) => [m.events, ...(m.voices ?? [])]).flatMap((evs) => evs.flatMap((e) => (e.lyrics ?? []).map((y) => y.verse + 1)))), 0);
+  const lyricGap = verses ? verses * LYRIC_LINE + 4 + (viewed.some((p) => p.tab_only) ? TAB_LYRIC_DY : 0) : 0;
   const partGap = PART_GAP + lyricGap;
   // A part with a tuning also holds a tablature staff under its staff.
   const tabDy = STAFF_H + 56 + lyricGap;
@@ -490,7 +498,9 @@ export function layoutScore(score: Score, width?: number, opts: LayoutOptions = 
     return { offsets, height: y };
   };
   /** The instruments that only rest in these measures, if the score hides them. */
+  const outOfView = opts.only ? score.parts.map((_, i) => !inView(i)) : undefined;
   const emptyStaves = (line: Prepared[], first: boolean): boolean[] | undefined => {
+    if (opts.only) return outOfView;
     if (!score.hide_empty || nParts < 2 || (first && !score.hide_in_first)) return undefined;
     const from = line[0].index;
     const to = line[line.length - 1].index + (line[line.length - 1].restSpan ?? 1) - 1;
@@ -502,7 +512,7 @@ export function layoutScore(score: Score, width?: number, opts: LayoutOptions = 
     // a system always shows something
     return off.some(Boolean) && !off.every(Boolean) ? off : undefined;
   };
-  const systemH = stack().height;
+  const systemH = stack(outOfView).height;
   const systems: LSystem[] = [];
   // rehearsal marks and system texts need a line of their own above the system
   const headed = score.parts.some((p) => p.measures.some((m) => m.rehearsal || [m.events, ...(m.voices ?? [])].some((evs) => evs.some((e) => e.system_text))));
@@ -577,6 +587,7 @@ export function layoutScore(score: Score, width?: number, opts: LayoutOptions = 
     top: page.firstTop,
     left: page.left,
     right: page.right,
+    only: opts.only,
     staffTops: (s) => stack(s.off).offsets.map((y) => s.top + y),
     tabDy,
   };

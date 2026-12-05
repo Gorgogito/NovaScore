@@ -325,23 +325,15 @@ export interface Cursor {
   start: number;
 }
 
-/**
- * An extract of the score with only some of its parts (in the given order): the same key, time signatures, tempo and
- * chord symbols, the parts untouched. Used to print the part of each player.
- */
-export const extractParts = (s: Score, indices: number[]): Score => {
-  // the whole instrument of every part asked for
-  const chosen = instruments(s).filter((r) => r.some((i) => indices.includes(i)));
-  return {
-    ...s,
-    // a part is what its player reads, with every staff of theirs
-    concert_pitch: false,
-    hide_empty: false,
-    title: chosen.length === 1 ? `${s.title} — ${s.parts[chosen[0][0]].name}` : s.title,
-    // the breaks were chosen for the full score
-    parts: chosen.flat().map((i) => ({ ...s.parts[i], measures: s.parts[i].measures.map((m) => (m.layout_break ? { ...m, layout_break: undefined } : m)) })),
-  };
-};
+/** The score as the PDF of one part prints it: lay it out with `only` set to the staves of the instrument. */
+export const partScore = (s: Score, staves: number[]): Score => ({
+  ...s,
+  concert_pitch: false,
+  hide_empty: false,
+  title: `${s.title} — ${s.parts[staves[0]].name}`,
+  // the breaks were chosen for the full score
+  parts: s.parts.map((p) => ({ ...p, measures: p.measures.map((m) => (m.layout_break ? { ...m, layout_break: undefined } : m)) })),
+});
 
 /** The staves (part indices) of every instrument, in order. */
 export const instruments = (s: Pick<Score, "parts">): number[][] => {

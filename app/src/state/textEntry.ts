@@ -6,14 +6,14 @@ import { chordName, keyAt, transposeAt, voiceEvents } from "../types";
 import type { Editor } from "./editor";
 
 export function createTextEntry(ed: Editor) {
-  const { score, cursor, setCursor, setStatus, run } = ed;
+  const { score, viewed, viewStaves, cursor, setCursor, setStatus, run } = ed;
 
   // ---- chord symbols --------------------------------------------------------
   /** Editor del símbolo de acorde (clic en un acorde, o K en la posición del cursor). */
   const [chordEdit, setChordEdit] = createSignal<{ measure: number; tick: number; text: string; x: number; y: number } | null>(null);
   const openChordEditor = (measure: number, tick: number, x = 260, y = 230) => {
     const cur = score()?.chords?.find((c) => c.measure === measure && c.tick === tick);
-    setChordEdit({ measure, tick, text: cur ? chordName(cur, keyAt(score()!, measure), transposeAt(score()!, score()!.parts[0] ?? {}, measure)) : "", x, y });
+    setChordEdit({ measure, tick, text: cur ? chordName(cur, keyAt(score()!, measure), transposeAt(viewed()!, viewed()!.parts[viewStaves()?.[0] ?? 0] ?? {}, measure)) : "", x, y });
   };
   const commitChord = async (text: string) => {
     const e = chordEdit();

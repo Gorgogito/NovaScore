@@ -501,6 +501,15 @@ La fase 3 (grabado y página) va en cuatro bloques: **a** página y saltos (hech
 - Verificado: núcleo, `tests/ui/cross.test.js`, PDF y MuseScore 4.6 en los dos sentidos (`samples/notacion-cruzada.musicxml`).
 - Límites: no se pasan notas sueltas de un acorde; alteraciones calculadas en el pentagrama de origen; sin ajuste de la inclinación de las vigas cruzadas; no se evita el choque de lo cruzado con silencios, dinámicas u otras voces del pentagrama de destino. NovaScore agrupa las corcheas por pulso y MuseScore (en 4/4) de cuatro en cuatro, así que una misma pieza puede cruzar la viga en uno y no en el otro.
 
+### Paridad con MuseScore, fase 4 (d-1): vistas de parte (2026-12-05)
+- Decisiones del usuario para 4d: partes enlazadas **como MuseScore**, ajustes a mano propios de cada parte e **intercambio `.mscz`**.
+- Diseño: la música existe una sola vez; lo propio de cada parte se guardará en cada elemento (d-2). En `.mscz` se escribirán copias enlazadas reales (d-3). Las notas no difieren entre partitura y parte (tampoco en MuseScore).
+- `LayoutOptions.only` dibuja solo unos pentagramas sin cambiar índices (los datos comunes siguen en `parts[0]`). En `state/editor.ts`, `partMode` + `viewStaves` (el instrumento del cursor) y `viewed` (siempre transpuesta y completa). «Seleccionar todo» y Mayús+arriba/abajo no salen de la parte. Los silencios multicompás se abren al introducir notas.
+- El PDF de una parte usa la misma vista (`partScore`): antes perdía las casillas de repetición en los instrumentos que no eran el primero.
+- Verificado: `tests/ui/partview.test.js`, la batería de interfaz, captura en pantalla y PDF de una parte.
+- Pendiente d-2: página, tamaño, saltos y título propios; ajustes y visibilidad propios; elementos solo en la parte. Los textos de sistema escritos en otro pentagrama no se ven en la parte. Hoy las partes usan la página de la partitura y comparten los ajustes a mano.
+- Pendiente d-3: leer y escribir `Excerpts/` de `.mscz`. **Hoy, al guardar un `.mscz` que traía partes, se pierden** (según el código; sin probar). Formato observado en MuseScore 4.7: `Excerpts/0_Nombre/0_Nombre.mscx` y `.mss`, listados en `META-INF/container.xml`; `<eid>` en la partitura y `<linkedTo>` en la parte; los multicompás van como compases extra con `<multiMeasureRest>`. `MuseScore4.exe --score-parts` genera partes por línea de órdenes.
+
 ### Requisitos de hardware orientativos
 Basic Pitch: CPU, ~1–2 GB RAM. Demucs/MT3/piano de alta precisión: GPU NVIDIA con ≥6–8 GB VRAM recomendable. Audiveris: Java 17+, ~2 GB RAM.
 

@@ -1,5 +1,6 @@
 /** Composition root: creates the state modules, the command registry and the layout. */
-import { createSignal, onCleanup, onMount, Show } from "solid-js";
+import { For, createSignal, onCleanup, onMount, Show } from "solid-js";
+import { instruments } from "./types";
 import { api } from "./api";
 import { measureNumber } from "./types";
 import { AppContext, createAppCommands, Help, Panel } from "./appCommands";
@@ -115,7 +116,19 @@ export default function App() {
         </Show>
         <div class="document">
           <Show when={ed.score()}>
-            <div class="doc-tabs"><span class="doc-tab" title={[files.file() ?? "Todavía sin archivo", ed.dirty() ? "Hay cambios sin guardar" : ""].filter(Boolean).join("\n")}>{ed.score()!.title || "Sin título"}{ed.dirty() ? " •" : ""}</span></div>
+            <div class="doc-tabs">
+              <button class="doc-tab" classList={{ on: !ed.partMode() }} onClick={() => ed.showPart(null)} title={[files.file() ?? "Todavía sin archivo", ed.dirty() ? "Hay cambios sin guardar" : ""].filter(Boolean).join("\n")}>{ed.score()!.title || "Sin título"}{ed.dirty() ? " •" : ""}</button>
+              <Show when={instruments(ed.score()!).length > 1}>
+                <For each={instruments(ed.score()!)}>
+                  {(r) => <button class="doc-tab part" classList={{ on: !!ed.viewStaves()?.includes(r[0]) }} onClick={() => ed.showPart(r[0])} title="La parte de este instrumento">{ed.score()!.parts[r[0]].name}</button>}
+                </For>
+              </Show>
+              <Show when={ed.partMode()}>
+                <label class="doc-option" title="Los compases seguidos de silencio, en un solo bloque (se abren al introducir notas)">
+                  <input type="checkbox" checked={ed.multiRests()} onChange={(e) => ed.setMultiRests(e.currentTarget.checked)} /> Silencios multicompás
+                </label>
+              </Show>
+            </div>
           </Show>
           <main class="canvas">
             <Show when={ed.score() && ed.layout()} fallback={<p class="loading">Cargando…</p>}>

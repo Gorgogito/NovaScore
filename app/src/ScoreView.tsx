@@ -921,6 +921,8 @@ export function ScoreView(props: Props) {
   /** A line or slur where it was put by hand. */
   const renderSpanner = (pi: number, sp: Spanner) => {
     if (sp.adjust?.hidden && props.printMode) return null;
+    // in the view of a part, only its own lines (and the endings, which are everybody's)
+    if (sp.kind !== "volta" && props.layout.only && !props.layout.only.includes(pi)) return null;
     return <g class="spanner" transform={`translate(${sp.adjust?.x ?? 0} ${sp.adjust?.y ?? 0})`}>{drawSpanner(pi, sp)}</g>;
   };
 
@@ -1423,7 +1425,7 @@ export function ScoreView(props: Props) {
             return (
               <g>
                 {/* the line that ties the staves of a system together */}
-                <Show when={props.score.parts.length > 1}>
+                <Show when={(props.layout.only ?? props.score.parts).length > 1}>
                   <line class="system-line" x1={first.x} x2={first.x} y1={tops[0]} y2={tops[tops.length - 1] + STAFF_H} stroke="var(--ink)" stroke-width={1} />
                 </Show>
                 <For each={instruments(props.score).filter((r) => r.length > 1 && !sys.off?.[r[0]])}>
@@ -1467,7 +1469,7 @@ export function ScoreView(props: Props) {
                             {g(part.percussion ? 0xe069 : CLEFS[clefAt(part, first.index, 0)].glyph)}
                           </text>
                         </Show>
-                        <Show when={!part.joined && (sys === props.layout.systems[0] || instruments(props.score).length > 1) && !part.instrument_changes?.some((c) => c.measure === first.index)}>
+                        <Show when={!part.joined && (sys === props.layout.systems[0] || (instruments(props.score).length > 1 && !props.layout.only)) && !part.instrument_changes?.some((c) => c.measure === first.index)}>
                           <text x={first.x + 4} y={top - 20} font-size="10" fill="var(--ink-dim)" font-family="system-ui" font-style="italic">{changeAt(part, first.index)?.name ?? part.name}</text>
                         </Show>
                         <For each={part.joined ? [] : (part.instrument_changes ?? []).filter((c) => sys.measures.some((m) => m.index === c.measure))}>
@@ -1500,6 +1502,10 @@ export function ScoreView(props: Props) {
                                   }}
                                 </For>
                                 <Show when={(m.restSpan ?? 0) > 1 && !part.tab_only}>
+                                  {/* the cursor is somewhere inside the block */}
+                                  <Show when={!props.printMode && props.cursor.part === pi() && props.cursor.m >= m.index && props.cursor.m < m.index + m.restSpan!}>
+                                    <rect class="rest-cursor" x={m.x + (m.firstInSystem ? m.headerW : 0) + 4} y={top - 4} width={m.width - (m.firstInSystem ? m.headerW : 0) - 8} height={STAFF_H + 8} fill="var(--accent)" opacity={0.12} />
+                                  </Show>
                                   <line x1={m.x + m.headerW + 8} x2={m.x + m.width - 8} y1={top + 2 * SP} y2={top + 2 * SP} stroke="var(--ink)" stroke-width={SP * 0.5} />
                                   <line x1={m.x + m.headerW + 8} x2={m.x + m.headerW + 8} y1={top + 1.2 * SP} y2={top + 2.8 * SP} stroke="var(--ink)" stroke-width={1.6} />
                                   <line x1={m.x + m.width - 8} x2={m.x + m.width - 8} y1={top + 1.2 * SP} y2={top + 2.8 * SP} stroke="var(--ink)" stroke-width={1.6} />
@@ -1556,7 +1562,7 @@ export function ScoreView(props: Props) {
                                   );
                                 })()}
                                 {barline(m.x + m.width, top, lineH(), m.index)}
-                                <Show when={m === last && m.index === props.score.parts[0].measures.length - 1 && !props.score.barlines?.some((b) => b.measure === m.index)}>
+                                <Show when={m === last && m.index + (m.restSpan ?? 1) === props.score.parts[0].measures.length && !props.score.barlines?.some((b) => b.measure === m.index)}>
                                   <line x1={m.x + m.width + 4} x2={m.x + m.width + 4} y1={top} y2={top + lineH()} stroke="var(--ink)" stroke-width={3.5} />
                                 </Show>
                               </g>
@@ -1577,7 +1583,7 @@ export function ScoreView(props: Props) {
                     const m = sys.measures.find((x) => x.index === c.measure)!;
                     const x = tickX(m, c.tick);
                     return (
-                      <text class="chord-symbol" x={x - 2} y={tops[0] - 8 + shift(keys.chords(index()))} fill="var(--ink)" style={props.onChordClick ? { cursor: "pointer" } : undefined} onClick={(e) => props.onChordClick?.(c, e.clientX, e.clientY)} {...textAttrs(props.score, "chord")}>{chordName(c, keyAt(props.score, c.measure), transposeAt(props.score, props.score.parts[0], c.measure))}<title>{c.manual ? "Fijado a mano (se conserva al actualizar)" : "Detectado (se recalcula al actualizar)"}</title></text>
+                      <text class="chord-symbol" x={x - 2} y={tops[0] - 8 + shift(keys.chords(index()))} fill="var(--ink)" style={props.onChordClick ? { cursor: "pointer" } : undefined} onClick={(e) => props.onChordClick?.(c, e.clientX, e.clientY)} {...textAttrs(props.score, "chord")}>{chordName(c, keyAt(props.score, c.measure), transposeAt(props.score, props.score.parts[props.layout.only?.[0] ?? 0], c.measure))}<title>{c.manual ? "Fijado a mano (se conserva al actualizar)" : "Detectado (se recalcula al actualizar)"}</title></text>
                     );
                   }}
                 </For>

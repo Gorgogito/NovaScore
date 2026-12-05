@@ -35,7 +35,8 @@ export const printedTempos = (score: Score) => {
 
 /** Where something written at a tick of a measure starts: at the first event of the first staff from there on. */
 export const tickX = (m: LMeasure, tick: number) => {
-  const first = m.lanes.filter((l) => l.part === 0).flatMap((l) => l.events).filter((le) => le.ev.start >= tick).sort((a, b) => a.ev.start - b.ev.start)[0];
+  const top = Math.min(...m.lanes.map((l) => l.part));
+  const first = m.lanes.filter((l) => l.part === top).flatMap((l) => l.events).filter((le) => le.ev.start >= tick).sort((a, b) => a.ev.start - b.ev.start)[0];
   return first ? first.x : m.x + m.headerW + 6;
 };
 

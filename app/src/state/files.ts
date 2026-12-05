@@ -6,7 +6,7 @@ import { getCurrentWindow } from "@tauri-apps/api/window";
 import { open, save } from "@tauri-apps/plugin-dialog";
 import { api, AudioOptions } from "../api";
 import { scoreToSvgPages } from "../pdfExport";
-import { instruments, extractParts } from "../types";
+import { instruments, partScore } from "../types";
 import { AUDIO_EXTENSIONS, fileKind, openFilters, PRINT_EXTENSIONS } from "../fileTypes";
 import type { Editor } from "./editor";
 
@@ -192,6 +192,10 @@ export function createFiles(ed: Editor) {
       setStatus(`No se pudo exportar el PDF: ${e}`);
     }
   };
+  const partPages = (s: Parameters<typeof partScore>[0], part: number) => {
+    const only = instruments(s).find((r) => r.includes(part))!;
+    return scoreToSvgPages(partScore(s, only), { only, multiRests: true });
+  };
   /** Parts for the players: one PDF with the part under the cursor, or one PDF per part in a folder. Runs of rests are grouped. */
   const exportParts = async (kind: "one" | "all") => {
     const s = score()!;
@@ -201,7 +205,7 @@ export function createFiles(ed: Editor) {
         const path = await save({ filters: [{ name: "PDF", extensions: ["pdf"] }], defaultPath: `${safe(`${s.title} - ${s.parts[i].name}`)}.pdf` });
         if (!path) return;
         setStatus("Generando la parte…");
-        await api.exportPdf(path, scoreToSvgPages(extractParts(s, [i]), { multiRests: true }));
+        await api.exportPdf(path, partPages(s, i));
         setStatus(`Parte «${s.parts[i].name}» exportada: ${path}`);
       } else {
         const dir = await open({ directory: true, title: "Carpeta para los PDF de las partes" });
@@ -212,7 +216,7 @@ export function createFiles(ed: Editor) {
           const p = s.parts[i];
           // two instruments with the same name must not overwrite each other
           const dup = heads.filter((h) => s.parts[h].name === p.name).length > 1 ? ` (${k + 1})` : "";
-          await api.exportPdf(`${dir}/${safe(s.title)} - ${safe(p.name)}${dup}.pdf`, scoreToSvgPages(extractParts(s, [i]), { multiRests: true }));
+          await api.exportPdf(`${dir}/${safe(s.title)} - ${safe(p.name)}${dup}.pdf`, partPages(s, i));
         }
         setStatus(`${heads.length} partes exportadas en ${dir}`);
       }
@@ -350,7 +354,7 @@ export function createFiles(ed: Editor) {
         await document.fonts.load("40px Bravura");
         const part = await api.startupExportPart();
         const s = score()!;
-        await api.exportPdf(out, part != null && part < s.parts.length ? scoreToSvgPages(extractParts(s, [part]), { multiRests: true }) : scoreToSvgPages(s));
+        await api.exportPdf(out, part != null && part < s.parts.length ? partPages(s, part) : scoreToSvgPages(s));
       } finally {
         await api.quit();
       }
