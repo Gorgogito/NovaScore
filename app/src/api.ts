@@ -102,6 +102,13 @@ export const api = {
     invoke<Entered>("enter_chord", { part, voice, measure, start, ticks, pitches }),
   midiRefresh: () => invoke<MidiStatus>("midi_refresh"),
   midiSelect: (device: string | null) => invoke<MidiStatus>("midi_select", { device }),
+  midiOutRefresh: () => invoke<MidiStatus>("midi_out_refresh"),
+  midiOutSelect: (device: string | null) => invoke<MidiStatus>("midi_out_select", { device }),
+  /** A playback to the MIDI device begins now; its number goes with every message. */
+  midiOutStart: () => invoke<number>("midi_out_start"),
+  /** `[milliseconds from the start, bytes]`, sent ahead of time. */
+  midiOutSend: (session: number, messages: [number, number[]][]) => invoke<void>("midi_out_send", { session, messages }),
+  midiOutStop: (session: number) => invoke<void>("midi_out_stop", { session }),
   addPitch: (part: number, voice: number, measure: number, start: number, p: Pitch) =>
     invoke<Score>("add_pitch", { part, voice, measure, start, step: p.step, alter: p.alter, octave: p.octave }),
   toggleTie: (part: number, voice: number, measure: number, start: number) => invoke<Score>("toggle_tie", { part, voice, measure, start }),

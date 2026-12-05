@@ -1,7 +1,7 @@
 import { createSignal, onCleanup } from "solid-js";
 import { save } from "@tauri-apps/plugin-dialog";
 import { api } from "../api";
-import { Player, SOUNDFONT_URL } from "../playback";
+import { Player, SOUNDFONT_URL, type MidiOut } from "../playback";
 import type { Editor } from "./editor";
 
 export const SPEEDS = [25, 50, 60, 70, 80, 90, 100, 110, 125, 150, 200];
@@ -57,7 +57,7 @@ export function createPlayback(ed: Editor) {
     setIsPlaying(true);
     try {
       const sounds = await api.getSounds();
-      await player.play(ed.score()!, sounds, { ...passage, speed: speed(), countIn: count, loop: loop(), metronome }, setPlaying, stop);
+      await player.play(ed.score()!, sounds, { ...passage, speed: speed(), countIn: count, loop: loop(), metronome }, setPlaying, stop, (e) => ed.setStatus(String(e)));
     } catch (e) {
       setIsPlaying(false);
       ed.setStatus(`No se pudo reproducir: ${e}`);
@@ -140,9 +140,19 @@ export function createPlayback(ed: Editor) {
     if (path) await writeAudio(path);
   };
 
+  /** Play on a MIDI device, or (`null`) on the built-in synthesizer. */
+  const setOutput = (out: MidiOut | null) => {
+    if (player.out === out) return;
+    if (isPlaying()) {
+      player.stop();
+      stop();
+    }
+    player.out = out;
+  };
+
   const key = (midi: number, velocity: number, program: number, percussion: boolean) => player.key(midi, velocity, program, percussion);
 
-  return { playing, isPlaying, init, toggle, key, metronome, toggleMetronome, countIn, toggleCountIn, loop, toggleLoop, speed, setSpeed, soundfont, setSoundfont, exportAudio };
+  return { playing, isPlaying, init, toggle, key, metronome, toggleMetronome, countIn, toggleCountIn, loop, toggleLoop, speed, setSpeed, soundfont, setSoundfont, exportAudio, setOutput };
 }
 
 export type Playback = ReturnType<typeof createPlayback>;

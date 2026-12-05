@@ -556,6 +556,13 @@ La fase 3 (grabado y página) va en cuatro bloques: **a** página y saltos (hech
 - Pruebas de interfaz: los diálogos de archivo se contestan interceptando `fetch` (Tauri no deja sustituir `invoke`). Comprobar el patrón antes de ejecutar: si no coincide, se abre un diálogo real y la prueba se cuelga.
 - Límites: **nada impreso en papel ni audio escuchado**; sin MP3/OGG/FLAC; la exportación de audio no se puede cancelar; imprimir y exportar una parte a imagen no tienen prueba automática de la vista de parte.
 
+### Paridad con MuseScore, fase 5 (d): salida MIDI (2026-12-05)
+- **VST3 queda aplazado** (decisión del usuario): el sonido se genera en la vista web y alojar complementos exigiría un motor de audio nativo. Con esto la fase 5 se da por cerrada.
+- Herramientas → «Salida MIDI»: «Sonido interno» (por defecto) o un dispositivo, recordado en `midi-out.json`. Con dispositivo, las notas, programas, pedal y controladores del mezclador van a él y el sintetizador calla; el metrónomo y las teclas del teclado MIDI de entrada siguen en el interno (así no hay realimentación con puertos virtuales).
+- `src-tauri/src/midi_out.rs`: la interfaz envía `[ms desde el inicio, bytes]` con 0,35 s de antelación y un hilo los entrega a su hora (siestas de 2 ms: `sleep` es preciso en Windows, la espera de una variable de condición no). Al parar, al terminar y al cerrar la ventana se sueltan notas y pedal. Cada reproducción tiene un número: lo que envíe una anterior se ignora.
+- Pruebas: 28 de Tauri (tiempos con un destino fingido), `tests/ui/midiout.test.js` (dispositivo «Registro de prueba», solo con `NOVASCORE_MIDI_OUT_LOG`): intervalos de 499–500 ms a 120. Puerto real probado solo hasta abrir y enviar sin error (Microsoft GS Wavetable Synth). **No probado con un equipo externo ni escuchado.**
+- Límites: ventana minimizada = temporizadores de la vista web limitados, igual que con el sonido interno; sin reloj MIDI, sin elegir canal ni dispositivo por instrumento; no se envía selección de banco.
+
 ### Requisitos de hardware orientativos
 Basic Pitch: CPU, ~1–2 GB RAM. Demucs/MT3/piano de alta precisión: GPU NVIDIA con ≥6–8 GB VRAM recomendable. Audiveris: Java 17+, ~2 GB RAM.
 

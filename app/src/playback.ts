@@ -15,6 +15,13 @@ export interface PlayOptions extends PassageOptions {
   metronome: () => boolean;
 }
 
+/** Where the notes go instead of the built-in synthesizer. Times are milliseconds from `start`. */
+export interface MidiOut {
+  start: () => Promise<number>;
+  send: (session: number, messages: [number, number[]][]) => Promise<void>;
+  stop: (session: number) => Promise<void>;
+}
+
 /** SoundFont playback (MuseScore_General, MIT) through SpessaSynth (Apache-2.0). */
 export class Player {
   private ctx: AudioContext | null = null;
@@ -24,6 +31,11 @@ export class Player {
   private timer = 0;
   private channels = new Set<number>();
   private clicks = new Set<OscillatorNode>();
+  /** A MIDI device to play on, and the playback in course on it. */
+  out: MidiOut | null = null;
+  private session: { out: MidiOut; id: number } | null = null;
+  /** Counts the stops: a `play` still waiting for something must not go on after one. */
+  private stops = 0;
   /** The user's own SoundFont, if any: its sounds take the place of the bundled ones it also has. */
   private custom: (() => Promise<ArrayBuffer>) | null = null;
   private customFailed: (error: unknown) => void = () => {};
@@ -75,15 +87,40 @@ export class Player {
   }
 
   /** The sounds come from the Rust core with ties already merged. */
-  async play(score: Score, playback: Playback, options: PlayOptions, onTick: (key: string | null) => void, onEnd: () => void) {
+  async play(score: Score, playback: Playback, options: PlayOptions, onTick: (key: string | null) => void, onEnd: () => void, onProblem: (error: unknown) => void) {
     this.stop();
+    const asked = this.stops;
     await this.init();
     const ctx = this.ctx!;
     const synth = this.synth!;
     await ctx.resume();
+    if (asked !== this.stops) return;
+
+    // the MIDI device counts from here; the audio clock stays the one everything follows
+    const out = this.out;
+    let origin = 0;
+    if (out) {
+      const before = ctx.currentTime;
+      const id = await out.start();
+      origin = (before + ctx.currentTime) / 2;
+      if (asked !== this.stops) return void out.stop(id);
+      this.session = { out, id };
+    }
+    /** Messages waiting to be sent to the device. */
+    let batch: [number, number[]][] = [];
+    const when = (time: number) => (time - origin) * 1000;
+    const flush = () => {
+      if (!this.session || !batch.length) return;
+      this.session.out.send(this.session.id, batch).catch(onProblem);
+      batch = [];
+    };
 
     score.parts.forEach((p, i) => {
-      for (const [controller, value] of mixer(p)) synth.controllerChange(playback.channels[i], controller as 7, value);
+      const ch = playback.channels[i];
+      for (const [controller, value] of mixer(p)) {
+        if (out) batch.push([when(ctx.currentTime), [0xb0 | ch, controller, value]]);
+        else synth.controllerChange(ch, controller as 7, value);
+      }
     });
     const { events, clicks, timeline, countIn, length, tail } = plan(score, playback, options);
     for (const e of events) this.channels.add(e.ch);
@@ -104,7 +141,8 @@ export class Player {
         while (next < events.length && base + events[next].at <= horizon) {
           const e = events[next++];
           const time = t0 + base + e.at;
-          if (e.program !== undefined) synth.programChange(e.ch, e.program, { time });
+          if (out) batch.push([when(time), e.program !== undefined ? [0xc0 | e.ch, e.program] : e.pedal !== undefined ? [0xb0 | e.ch, 64, e.pedal] : [(e.on ? 0x90 : 0x80) | e.ch, e.midi, e.vel]]);
+          else if (e.program !== undefined) synth.programChange(e.ch, e.program, { time });
           else if (e.pedal !== undefined) synth.controllerChange(e.ch, MIDIControllers.sustainPedal, e.pedal, { time });
           else if (e.on) synth.noteOn(e.ch, e.midi, e.vel, { time });
           else synth.noteOff(e.ch, e.midi, { time });
@@ -116,6 +154,7 @@ export class Player {
         beat = clicks.findIndex((c) => !c.count);
         if (beat < 0) beat = clicks.length;
       }
+      flush();
     };
     pump();
     this.timer = window.setInterval(pump, 40);
@@ -177,6 +216,10 @@ export class Player {
     clearInterval(this.timer);
     this.raf = 0;
     this.timer = 0;
+    this.stops++;
+    // releases what the device holds and forgets what was still to come
+    void this.session?.out.stop(this.session.id);
+    this.session = null;
     for (const ch of this.channels) this.synth?.controllerChange(ch, MIDIControllers.sustainPedal, 0);
     this.synth?.stopAll(true);
     // beats already scheduled must not be heard after stopping

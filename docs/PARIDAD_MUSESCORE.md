@@ -121,7 +121,8 @@ Es la distancia más grande: la maquetación actual (`layout.ts`) son unas 400 l
 | Elegir SoundFont propio | ✅ | .sf2, .sf3 y .dls, encima del incluido |
 | Metrónomo, cuenta previa, bucle, velocidad de práctica | ✅ | Pulsos según el compás (compuestos a la negra con puntillo), bucle de los compases seleccionados, 25–200 %. Sin elegir el sonido ni el volumen del metrónomo |
 | Swing | ✅ | De corcheas o semicorcheas, desde cualquier compás, para toda la partitura. Sin swing por pentagrama ni proporción libre en la interfaz |
-| VST/VSTi, ASIO | ❌ | |
+| Salida MIDI a un dispositivo | ✅ | Reproducir en un teclado, módulo o puerto virtual. Sin reloj MIDI ni un dispositivo por instrumento |
+| VST/VSTi, ASIO | ❌ | Aplazado (decisión de 2026-12-05): exige un motor de audio nativo |
 | MuseSounds, sonidos en línea, *sound flags* | ❌ | Ver «Fuera de alcance» |
 | Salida/control MIDI | ❌ | |
 
@@ -187,7 +188,7 @@ Es el bloque más caro y el que más se nota en la calidad del resultado.
 Instrumentos de varios pentagramas · llaves y corchetes · catálogo amplio y plantillas · reordenar · cambio de instrumento · ocultar pentagramas vacíos · notación cruzada · altura de concierto · partes enlazadas y editables.
 
 ### Fase 5 — Sonido y exportación (M–L)
-Metrónomo, cuenta previa, bucle, velocidad · swing · panorama y efectos · SoundFont propio · exportar audio, PNG y SVG · imprimir · salida MIDI. VST3 al final (L por sí solo).
+Metrónomo, cuenta previa, bucle, velocidad · swing · panorama y efectos · SoundFont propio · exportar audio, PNG y SVG · imprimir · salida MIDI (hechos). VST3 aplazado (L por sí solo).
 
 ### Fase 6 — Escritura especializada (L)
 Guitarra completa (capo, afinaciones, bends reales, diagramas) · percusión · digitaciones · bajo cifrado · arpa, acordeón · importar Guitar Pro.

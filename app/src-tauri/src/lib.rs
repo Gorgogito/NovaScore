@@ -1,6 +1,7 @@
 mod audio;
 mod deskew;
 mod midi_in;
+mod midi_out;
 mod omr;
 mod images;
 mod pdf;
@@ -995,6 +996,45 @@ fn midi_select(app: tauri::AppHandle, midi: State<midi_in::Midi>, device: Option
     Ok(midi_status(&midi, error))
 }
 
+fn midi_out_status(output: &midi_out::Output, error: Option<String>) -> MidiStatus {
+    let (devices, listing) = match midi_out::devices() {
+        Ok(d) => (d, None),
+        Err(e) => (Vec::new(), Some(e)),
+    };
+    MidiStatus { devices, current: output.current(), error: error.or(listing) }
+}
+
+/// Look for MIDI destinations and open the one chosen before, if any.
+#[tauri::command]
+fn midi_out_refresh(app: tauri::AppHandle, output: State<midi_out::Output>) -> Result<MidiStatus, String> {
+    let wanted = midi_out::chosen(&data_dir(&app)?);
+    let error = output.open(wanted.as_deref()).err();
+    Ok(midi_out_status(&output, error))
+}
+
+#[tauri::command]
+fn midi_out_select(app: tauri::AppHandle, output: State<midi_out::Output>, device: Option<String>) -> Result<MidiStatus, String> {
+    midi_out::remember(&data_dir(&app)?, device.as_deref())?;
+    let error = output.open(device.as_deref()).err();
+    Ok(midi_out_status(&output, error))
+}
+
+#[tauri::command]
+fn midi_out_start(output: State<midi_out::Output>) -> Result<u64, String> {
+    output.start()
+}
+
+/// Messages of a playback: `[milliseconds from its start, bytes]`.
+#[tauri::command]
+fn midi_out_send(output: State<midi_out::Output>, session: u64, messages: Vec<(f64, Vec<u8>)>) -> Result<(), String> {
+    output.send(session, messages)
+}
+
+#[tauri::command]
+fn midi_out_stop(output: State<midi_out::Output>, session: u64) {
+    output.stop(session);
+}
+
 /// Feed messages as if a device had sent them: only for the interface tests, which move the data folder.
 #[tauri::command]
 fn midi_simulate(app: tauri::AppHandle, keys: State<Mutex<midi_in::Keys>>, messages: Vec<Vec<u8>>) -> Result<(), String> {
@@ -1416,12 +1456,19 @@ pub fn run() {
         .manage(Clipboard(Mutex::new(None)))
         .manage(midi_in::Midi::default())
         .manage(Mutex::new(midi_in::Keys::default()))
+        .manage(midi_out::Output::default())
+        // closing the window while playing must not leave notes held on a device
+        .on_window_event(|window, event| {
+            if let tauri::WindowEvent::Destroyed = event {
+                window.state::<midi_out::Output>().silence();
+            }
+        })
         .setup(|app| {
             start_omr_from_args(app.handle());
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
-            get_score, toggle_repeat, toggle_marker, set_jump, set_dynamic, set_text, set_lyric, set_lyric_extend, set_string, toggle_articulation, toggle_spanner, remove_spanners, add_part, remove_part, update_part, new_score, enter_note, add_pitch, toggle_tie, get_sounds, export_pdf, export_mscz, startup_export, startup_export_part, quit, export_midi, export_musicxml, import_musicxml, import_midi, import_mscz, import_audio, omr_startup, omr_status, set_omr_path, import_omr, cancel_omr, piano_model_status, download_piano_model, cancel_piano_download, delete_piano_model, enter_rest, make_tuplet, clear_tuplet, delete_event, transpose_event, add_measures, insert_measures, delete_measures, copy_events, cut_events, paste_events, repeat_events, set_duration, enter_chord, midi_refresh, midi_select, midi_simulate, set_header, set_style, set_group, set_view, set_instrument_change, move_to_staff, move_instrument, set_frame, load_style, save_style, edit_pitch, remove_pitch, delete_events, transpose_events, toggle_articulation_events, toggle_hold, toggle_effect, set_page, toggle_break, set_part_layout, set_text_of, set_rehearsal, set_adjust, set_numbering, set_stem, set_beam, add_grace, edit_grace, remove_grace, toggle_grace_slur, set_dynamic_events, toggle_spanners, remove_spanners_spans,
+            get_score, toggle_repeat, toggle_marker, set_jump, set_dynamic, set_text, set_lyric, set_lyric_extend, set_string, toggle_articulation, toggle_spanner, remove_spanners, add_part, remove_part, update_part, new_score, enter_note, add_pitch, toggle_tie, get_sounds, export_pdf, export_mscz, startup_export, startup_export_part, quit, export_midi, export_musicxml, import_musicxml, import_midi, import_mscz, import_audio, omr_startup, omr_status, set_omr_path, import_omr, cancel_omr, piano_model_status, download_piano_model, cancel_piano_download, delete_piano_model, enter_rest, make_tuplet, clear_tuplet, delete_event, transpose_event, add_measures, insert_measures, delete_measures, copy_events, cut_events, paste_events, repeat_events, set_duration, enter_chord, midi_refresh, midi_select, midi_simulate, midi_out_refresh, midi_out_select, midi_out_start, midi_out_send, midi_out_stop, set_header, set_style, set_group, set_view, set_instrument_change, move_to_staff, move_instrument, set_frame, load_style, save_style, edit_pitch, remove_pitch, delete_events, transpose_events, toggle_articulation_events, toggle_hold, toggle_effect, set_page, toggle_break, set_part_layout, set_text_of, set_rehearsal, set_adjust, set_numbering, set_stem, set_beam, add_grace, edit_grace, remove_grace, toggle_grace_slur, set_dynamic_events, toggle_spanners, remove_spanners_spans,
             set_tech, set_time, set_measure_len, set_barline, set_fifths, set_key, transpose_range, set_tempo_at, remove_tempo, set_swing, read_soundfont, export_images, write_wav, set_joined, set_clef_at, remove_clef, detect_chords, set_chord, add_accompaniment, continue_phrase, harmonize, review_score, clear_chords, undo, redo, save_score, startup_file, open_score, recent_files, add_recent, clear_recent, autosave, recovery_info, recover_score, discard_recovery
         ])
         .run(tauri::generate_context!())
