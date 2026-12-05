@@ -23,7 +23,8 @@ function titleOf(s: Score, m: Mark): string {
 
 export function Properties(props: { ed: Editor }) {
   const { ed } = props;
-  const score = () => ed.score()!;
+  // what is on screen: in a part, its own adjustments
+  const score = () => ed.viewed()!;
   /** The notes and rests the panel acts on when no mark is picked. */
   const refs = () => (ed.selection()?.refs ?? [toRef(ed.cursor())]).filter((r) => findEvent(score(), r));
   const notes = (): Item[] => refs().map((at) => ({ type: "event", at, of: "note" }));

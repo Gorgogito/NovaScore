@@ -34,6 +34,20 @@ impl PageSetup {
     }
 }
 
+/// How the part of an instrument differs from the full score.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PartLayout {
+    /// The name of the part, when it is not that of the instrument.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+    /// Its own page and staff size; the score's when there is none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub page: Option<PageSetup>,
+    /// Write every measure of rest on its own.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub no_multi_rests: bool,
+}
+
 /// A break after a measure.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -152,6 +166,33 @@ impl Score {
         Ok(())
     }
 
+    /// Change what is particular to the part of the instrument `part` belongs to.
+    pub fn set_part_layout(&mut self, part: usize, mut layout: PartLayout) -> Result<(), EditError> {
+        if part >= self.parts.len() {
+            return Err(EditError::OutOfRange);
+        }
+        if let Some(page) = layout.page {
+            layout.page = Some(page.checked().ok_or(EditError::OutOfRange)?);
+        }
+        layout.name = layout.name.map(|n| n.trim().to_string()).filter(|n| !n.is_empty());
+        let head = self.instrument_staves(part).start;
+        self.parts[head].excerpt = (layout != PartLayout::default()).then_some(layout);
+        Ok(())
+    }
+
+    /// A break in the part of the instrument `part` belongs to; the same one again takes it away.
+    pub fn toggle_part_break(&mut self, part: usize, measure: usize, kind: LayoutBreak) -> Result<(), EditError> {
+        if part >= self.parts.len() || self.parts.iter().any(|p| measure >= p.measures.len()) {
+            return Err(EditError::OutOfRange);
+        }
+        let staves = self.instrument_staves(part);
+        let new = (self.parts[staves.start].measures[measure].part_break != Some(kind)).then_some(kind);
+        for p in &mut self.parts[staves] {
+            p.measures[measure].part_break = new;
+        }
+        Ok(())
+    }
+
     /// Put a break after a measure; the same one again takes it away.
     pub fn toggle_break(&mut self, measure: usize, kind: LayoutBreak) -> Result<(), EditError> {
         if self.parts.is_empty() || self.parts.iter().any(|p| measure >= p.measures.len()) {
@@ -189,6 +230,51 @@ mod tests {
         s.toggle_break(1, LayoutBreak::System).unwrap();
         s.toggle_break(3, LayoutBreak::Page).unwrap();
         s
+    }
+
+    #[test]
+    fn a_part_has_breaks_page_and_adjustments_of_its_own() {
+        use crate::adjust::{Item, Patch, Target};
+        use crate::selection::EventRef;
+        let mut s = marked();
+        s.toggle_part_break(1, 2, LayoutBreak::System).unwrap();
+        assert_eq!(s.parts[1].measures[2].part_break, Some(LayoutBreak::System));
+        assert!(s.parts[0].measures[2].part_break.is_none() && s.parts[1].measures[2].layout_break.is_none());
+        let page = PageSetup { space: 200, ..PageSetup::A4 };
+        s.set_part_layout(1, PartLayout { name: Some(" Flauta 1 ".into()), page: Some(page), no_multi_rests: true }).unwrap();
+        assert_eq!(s.parts[1].excerpt.as_ref().unwrap().name.as_deref(), Some("Flauta 1"));
+        assert_eq!(s.page, marked().page);
+        assert!(s.set_part_layout(1, PartLayout { page: Some(PageSetup { left: 20000, ..page }), ..Default::default() }).is_err());
+
+        s.put_note(1, 0, 0, 0, 480, vec![crate::Pitch { step: 0, alter: 0, octave: 5 }]).unwrap();
+        s.set_dynamic(1, 0, 0, 0, Some(crate::Dynamic::F)).unwrap();
+        let at = EventRef { part: 1, voice: 0, measure: 0, start: 0 };
+        let item = Item::Event { at, of: Target::Dynamic };
+        s.set_adjust_in(Some(1), &[item], Patch { y: Some(-20), ..Default::default() }).unwrap();
+        let e = s.event(at).unwrap();
+        assert_eq!((e.part_adjust.len(), e.adjust.len()), (1, 0));
+        // the view of another instrument cannot touch it
+        assert!(s.set_adjust_in(Some(0), &[item], Patch { y: Some(5), ..Default::default() }).is_err());
+        s.set_rehearsal(1, "A").unwrap();
+        s.set_adjust_in(Some(1), &[Item::Rehearsal { measure: 1 }], Patch { x: Some(7), ..Default::default() }).unwrap();
+        assert_eq!((s.parts[1].measures[1].part_rehearsal_adjust.x, s.parts[0].measures[1].part_rehearsal_adjust.x, s.parts[1].measures[1].rehearsal_adjust.x), (7, 0, 0));
+
+        // a line moved by hand, in either place, is still the same line to take away
+        let line = crate::Spanner { kind: crate::SpannerKind::Crescendo, voice: 0, start: crate::SpPos { measure: 0, tick: 0 }, end: crate::SpPos { measure: 0, tick: 960 }, endings: 0, adjust: Default::default(), part_adjust: Default::default() };
+        s.add_spanner(1, line).unwrap();
+        let item = Item::Spanner { part: 1, kind: line.kind, voice: 0, start: line.start, end: line.end };
+        s.set_adjust_in(Some(1), &[item], Patch { y: Some(9), ..Default::default() }).unwrap();
+        s.add_spanner(1, line).unwrap();
+        assert_eq!(s.parts[1].spanners.len(), 1);
+        assert_eq!((s.parts[1].spanners[0].part_adjust.y, s.parts[1].spanners[0].adjust.y), (9, 0));
+        assert!(!s.toggle_spanner(1, line).unwrap());
+        assert!(s.parts[1].spanners.is_empty());
+
+        // everything survives the project file, and clearing the layout leaves no trace
+        let back: Score = serde_json::from_str(&serde_json::to_string(&s).unwrap()).unwrap();
+        assert_eq!(back, s);
+        s.set_part_layout(1, PartLayout::default()).unwrap();
+        assert!(s.parts[1].excerpt.is_none());
     }
 
     #[test]

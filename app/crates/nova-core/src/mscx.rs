@@ -1431,7 +1431,7 @@ pub fn import_mscx_styled(text: &str, style: Option<String>) -> Result<ImportRep
                 }
                 let ok = vi < MAX_VOICES && start < end && end.measure < part.measures.len() && end.tick <= lens.get(end.measure).copied().unwrap_or(0);
                 let adjust = line_adjusts.get(&(si, kind, vi, start.measure, start.tick)).copied().unwrap_or_default();
-                ok.then_some(Spanner { kind, voice: vi as u8, start, end, endings, adjust })
+                ok.then_some(Spanner { kind, voice: vi as u8, start, end, endings, adjust, part_adjust: Default::default() })
             })
             .collect();
         part.volume = info.volume;

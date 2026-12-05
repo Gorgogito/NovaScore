@@ -510,6 +510,15 @@ La fase 3 (grabado y página) va en cuatro bloques: **a** página y saltos (hech
 - Pendiente d-2: página, tamaño, saltos y título propios; ajustes y visibilidad propios; elementos solo en la parte. Los textos de sistema escritos en otro pentagrama no se ven en la parte. Hoy las partes usan la página de la partitura y comparten los ajustes a mano.
 - Pendiente d-3: leer y escribir `Excerpts/` de `.mscz`. **Hoy, al guardar un `.mscz` que traía partes, se pierden** (según el código; sin probar). Formato observado en MuseScore 4.7: `Excerpts/0_Nombre/0_Nombre.mscx` y `.mss`, listados en `META-INF/container.xml`; `<eid>` en la partitura y `<linkedTo>` en la parte; los multicompás van como compases extra con `<multiMeasureRest>`. `MuseScore4.exe --score-parts` genera partes por línea de órdenes.
 
+### Paridad con MuseScore, fase 4 (d-2): diseño propio de cada parte (2026-12-05)
+- Lo propio de la parte vive junto a cada elemento, así que se mueve con él al insertar, borrar o copiar: `Event.part_adjust`, `Spanner.part_adjust`, `Measure.part_break` y `part_rehearsal_adjust` (en los pentagramas del instrumento) y `Part.excerpt: PartLayout {name, page, no_multi_rests}` en su primer pentagrama.
+- Núcleo: `set_adjust_in(view, …)`, `toggle_part_break`, `set_part_layout`. Las órdenes `set_adjust` y `toggle_break` reciben `view` (primer pentagrama de la parte, o nada).
+- Interfaz: `partView(score, staves)` (types.ts) pone lo de la parte en el lugar de lo general; la usan la pantalla y el PDF. **Lo que lea ajustes, saltos o página debe usar `ed.viewed()`, no `ed.score()`.** Los textos de sistema de otros pentagramas se copian en la vista.
+- La parte empieza limpia: no hereda posiciones, color, formato ni visibilidad puestos a mano en la partitura. Para que algo salga solo en la parte, se oculta en la partitura (y al revés).
+- Las líneas se identifican ahora con `Spanner::same_line`: antes, una ligadura ajustada a mano no se podía quitar con su orden.
+- Verificado: núcleo, `tests/ui/partview.test.js`, la batería completa y PDF de una parte con página, salto y ajustes propios.
+- Límites: las casillas de repetición tienen un único ajuste para todas las partes; los marcos, estilos de texto, encabezado y pie son los de la partitura; un texto de sistema traído de otro pentagrama no se puede mover en la parte; una marca de ensayo corta el silencio multicompás aunque lo encabece (ya ocurría).
+
 ### Requisitos de hardware orientativos
 Basic Pitch: CPU, ~1–2 GB RAM. Demucs/MT3/piano de alta precisión: GPU NVIDIA con ≥6–8 GB VRAM recomendable. Audiveris: Java 17+, ~2 GB RAM.
 

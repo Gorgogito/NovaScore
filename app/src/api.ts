@@ -1,6 +1,6 @@
 import type { Item } from "./adjust";
 import type { starterOf } from "./instruments";
-import type { Group, InstrumentChange } from "./types";
+import type { Group, InstrumentChange, PartLayout } from "./types";
 import type { AdjustPatch, Frame, HeaderFooter, StyleKind, TextStyle } from "./types";
 import type { TempoMap } from "./tempo";
 import { invoke } from "@tauri-apps/api/core";
@@ -144,9 +144,11 @@ export const api = {
   toggleGraceSlur: (part: number, voice: number, measure: number, start: number) => invoke<Score>("toggle_grace_slur", { part, voice, measure, start }),
   setTextOf: (part: number, voice: number, measure: number, start: number, kind: TextKind, text: string) => invoke<Score>("set_text_of", { part, voice, measure, start, kind, text }),
   setRehearsal: (measure: number, text: string) => invoke<Score>("set_rehearsal", { measure, text }),
-  setAdjust: (items: Item[], patch: AdjustPatch) => invoke<Score>("set_adjust", { items, patch }),
+  /** `view` is the first staff of the part being looked at, or `null` for the full score. */
+  setAdjust: (items: Item[], patch: AdjustPatch, view: number | null) => invoke<Score>("set_adjust", { items, patch, view }),
+  setPartLayout: (part: number, layout: PartLayout) => invoke<Score>("set_part_layout", { part, layout }),
   setPage: (page: PageSetup | null) => invoke<Score>("set_page", { page }),
-  toggleBreak: (measure: number, kind: LayoutBreak) => invoke<Score>("toggle_break", { measure, kind }),
+  toggleBreak: (measure: number, kind: LayoutBreak, view: number | null) => invoke<Score>("toggle_break", { measure, kind, view }),
   setNumbering: (kind: Numbering) => invoke<Score>("set_numbering", { kind }),
   moveToStaff: (refs: EventRef[], up: boolean) => invoke<Score>("move_to_staff", { refs, up }),
   setStem: (events: EventRef[], dir: StemDir | null) => invoke<Score>("set_stem", { events, dir }),

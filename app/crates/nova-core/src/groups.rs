@@ -343,7 +343,7 @@ mod tests {
         let mut s = band();
         s.set_group(0, 1, Some(BRACKET)).unwrap();
         s.set_group(4, 5, Some(BRACKET)).unwrap();
-        s.parts[0].spanners.push(Spanner { kind: SpannerKind::Volta, voice: 0, start: SpPos { measure: 1, tick: 0 }, end: SpPos { measure: 1, tick: 1920 }, endings: 1, adjust: Default::default() });
+        s.parts[0].spanners.push(Spanner { kind: SpannerKind::Volta, voice: 0, start: SpPos { measure: 1, tick: 0 }, end: SpPos { measure: 1, tick: 1920 }, endings: 1, adjust: Default::default(), part_adjust: Default::default() });
         // the piano goes up past the oboe: the first group is now flute and piano
         s.move_instrument(3, true).unwrap();
         assert_eq!(names(&s), ["Flauta", "Piano", "Piano", "Oboe", "Violín", "Violonchelo"]);

@@ -12,7 +12,7 @@ import { stackPages } from "../paginate";
 import { itemOf, refreshMark, type Item } from "../adjust";
 import { existingRefs, eventsOf, findEvent, firstOfParts, lanesOf, mainLanes, makeSelection, Mark, rangeRefs, refKey, Selection, sortRefs, toRef, type EventRef } from "../selection";
 import { playableStrings, tabPositions } from "../tab";
-import { instruments, ArticKind, BeamMode, StemDir, EffectKind, GraceKind, HoldKind, clefAt, Cursor, displayScore, Jump, Marker, measureLen, measureNumber, notatedTicks, ottavaShiftAt, partKeyAt, transposeAt, Pitch, pitchMidi, Score, soundingPitch, SpannerKind, voiceEvents, keyAt, writtenPitch } from "../types";
+import { instruments, partView, PartLayout, ArticKind, BeamMode, StemDir, EffectKind, GraceKind, HoldKind, clefAt, Cursor, displayScore, Jump, Marker, measureLen, measureNumber, notatedTicks, ottavaShiftAt, partKeyAt, transposeAt, Pitch, pitchMidi, Score, soundingPitch, SpannerKind, voiceEvents, keyAt, writtenPitch } from "../types";
 
 export function createEditor() {
   const [score, setScore] = createSignal<Score | null>(null);
@@ -55,7 +55,6 @@ export function createEditor() {
   // ---- the view of a part ----------------------------------------------------
   // The part on screen is always the one of the instrument under the cursor: moving to another instrument turns the page.
   const [partMode, setPartMode] = createSignal(false);
-  const [multiRests, setMultiRests] = createSignal(true);
   const viewStaves = createMemo<number[] | undefined>(
     () => {
       const s = score();
@@ -64,8 +63,15 @@ export function createEditor() {
     undefined,
     { equals: (a, b) => a?.join() === b?.join() },
   );
-  /** The score as it is read on screen: a part is always transposed and complete. */
-  const viewed = createMemo(() => (score() && partMode() ? { ...score()!, concert_pitch: false, hide_empty: false } : score()));
+  /** The score as it is read on screen: the part has its own adjustments, breaks, page and name. */
+  const viewed = createMemo(() => (score() && viewStaves() ? partView(score()!, viewStaves()!) : score()));
+  /** First staff of the part on screen, or `null` for the full score. */
+  const viewPart = () => viewStaves()?.[0] ?? null;
+  /** Change what the part on screen has of its own. */
+  const setPartLayout = (patch: PartLayout) => {
+    const part = viewPart();
+    return part === null ? Promise.resolve(false) : run(api.setPartLayout(part, { ...score()!.parts[part].excerpt, ...patch }));
+  };
 
   // What is drawn: notes under an octave line sit an octave away from where they sound.
   const shown = createMemo(() => (viewed() ? displayScore(viewed()!) : null));
@@ -79,7 +85,7 @@ export function createEditor() {
     if (!shown()) return null;
     const only = viewStaves();
     // runs of rests open up while notes are being entered
-    const opts = only ? { only, multiRests: multiRests() && !inputMode() } : {};
+    const opts = only ? { only, multiRests: !score()!.parts[only[0]]?.excerpt?.no_multi_rests && !inputMode() } : {};
     if (!pageView()) return layoutEngraved(shown()!, undefined, opts);
     const { layout, page } = layoutOnPage(shown()!, opts);
     return stackPages(layout, page);
@@ -328,8 +334,8 @@ export function createEditor() {
   /** Change how elements are drawn by hand; the mark picked stays picked. */
   const adjust = async (items: Item[], patch: AdjustPatch) => {
     const m = mark();
-    if (!(await run(api.setAdjust(items, patch)))) return;
-    if (m) setMark(refreshMark(score()!, m));
+    if (!(await run(api.setAdjust(items, patch, viewPart())))) return;
+    if (m) setMark(refreshMark(viewed()!, m));
   };
   const adjustMark = (m: Mark, patch: AdjustPatch) => {
     setMark(m);
@@ -974,7 +980,7 @@ export function createEditor() {
   return {
     score, cursor, setCursor, dur, setDur, dots, chooseDuration, chooseDots, pendingAlter, setPendingAlter, inputMode, setInputMode,
     setLastMidi, status, setStatus, dirty, setDirty, newInstrument, setNewInstrument, transposeScope, setTransposeScope,
-    shown, viewed, partMode, viewStaves, showPart: (part: number | null) => batch(() => { setPartMode(part !== null); if (part !== null && !viewStaves()?.includes(part)) selectPart(part); }), multiRests, setMultiRests, layout, ticks, selection, mark, clearSelection, selectMeasure, selectAll, extendStaff, extendToEnd, selectMark, deleteMark, adjust, adjustMark, setFrame, insertFrame, apply, run, goToStart, cursorEvent, positions, move, moveWithSelection,
+    shown, viewed, partMode, viewStaves, showPart: (part: number | null) => batch(() => { setPartMode(part !== null); if (part !== null && !viewStaves()?.includes(part)) selectPart(part); }), viewPart, setPartLayout, layout, ticks, selection, mark, clearSelection, selectMeasure, selectAll, extendStaff, extendToEnd, selectMark, deleteMark, adjust, adjustMark, setFrame, insertFrame, apply, run, goToStart, cursorEvent, positions, move, moveWithSelection,
     enterSounding, enterLetter, enterMidi, dragPitch, enterRest, toggleInputMode, toggleInputModeByKey, toggleAlter, enharmonic, chosenPitch, chosenIndex, stepInChord, targetNote, addToChord, toggleTie,
     deleteAtCursor, deleteBackwards, addSpanner, setDynamic, toggleArtic, pageView, setPageView, toggleHold, toggleEffect, moveStaff, setStem, setBeam, addGrace, toggleGraceSlur, chooseGrace, chosenGrace, stepGrace, addVolta, toggleRepeat, toggleMarker, setJump, removeSpanners,
     copy, cut, paste, repeatSelection, insertMeasure, deleteMeasures, setVoice, makeTuplet, clearTuplet, transpose, transposeRange, onPick, cycleString, selectPart, addInstrument,

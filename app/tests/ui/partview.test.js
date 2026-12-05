@@ -51,6 +51,51 @@ uiTest("vista de parte", async (app, ok) => {
   await settle(250);
   check("deshacer devuelve las notas", (await notes())[1] === after[1], await notes());
 
+  // what the part has of its own: breaks, hidden elements, page and name
+  await open("Oboe");
+  await key("Home");
+  const systems = () => ev(`document.querySelectorAll("svg.score .system-line, svg.score text.clef").length`);
+  const one = await systems();
+  await key("Enter");
+  await settle(300);
+  let oboe = (await score()).parts[1];
+  check("el salto es solo de la parte", oboe.measures[0].part_break === "system" && !oboe.measures[0].layout_break && !(await score()).parts[0].measures[0].layout_break, oboe.measures[0]);
+  check("y la parte se parte en dos sistemas", (await systems()) > one, [one, await systems()]);
+
+  await ev(`[...document.querySelectorAll(".tabs button")].find((b) => b.textContent === "Propiedades").click()`);
+  await settle(150);
+  await ev(`document.querySelector('[data-prop="visible"]').click()`);
+  await settle(300);
+  oboe = (await score()).parts[1];
+  const first = oboe.measures[0].events[0];
+  check("ocultar en la parte no oculta en la partitura", first.part_adjust?.[0]?.hidden === true && !first.adjust?.length, first);
+  check("la casilla refleja la parte", (await ev(`document.querySelector('[data-prop="visible"]').checked`)) === false);
+  await open((await score()).title);
+  await key("Home");
+  await settle(150);
+  check("en la partitura sigue visible", (await ev(`[...document.querySelectorAll("svg.score text")].every((t) => t.getAttribute("fill") !== "#bdbdb4")`)) === true);
+
+  await open("Oboe");
+  const type = (selector, value) => ev(`(() => { const i = document.querySelector(${JSON.stringify(selector)}); i.value = ${JSON.stringify(value)}; i.dispatchEvent(new Event("change", { bubbles: true })); })()`);
+  await type("input.part-name", "Oboe I");
+  await settle(300);
+  check("el nombre propio va a la pestaña y al título", (await tabs())[1] === "Oboe I" && (await ev(`[...document.querySelectorAll("svg.score text")].some((t) => t.textContent.endsWith("— Oboe I"))`)), await tabs());
+
+  await ev(`[...document.querySelectorAll(".menu-title")].find((m) => m.textContent.trim() === "Archivo").click()`);
+  await settle(150);
+  await app.command("file.page");
+  await settle(200);
+  check("la página que se abre es la de la parte", (await ev(`document.querySelector(".page-dialog h2").textContent`)).includes("Oboe I"));
+  await type('.page-dialog input[name="space"]', "2.2");
+  await ev(`document.querySelector('.page-dialog button[type="submit"]').click()`);
+  await settle(300);
+  const own = await score();
+  check("el tamaño del pentagrama es solo de la parte", own.parts[1].excerpt?.page?.space === 220 && !own.page, [own.parts[1].excerpt, own.page]);
+
+  await ev(`document.querySelector("input.multi-rests").click()`);
+  await settle(300);
+  check("los silencios multicompás se pueden quitar", (await score()).parts[1].excerpt?.no_multi_rests === true && (await score()).parts[1].excerpt?.name === "Oboe I");
+
   await open("Piano");
   check("el piano muestra sus dos pentagramas", (await names()).join() === "Piano" && (await ev(`document.querySelectorAll("svg.score .clef").length`)) >= 2, await names());
   await open((await score()).title);

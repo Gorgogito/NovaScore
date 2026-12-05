@@ -119,9 +119,9 @@ fn set_text_of(state: State<AppState>, part: usize, voice: usize, measure: usize
 
 /// Move, reshape, hide or colour elements by hand.
 #[tauri::command]
-fn set_adjust(state: State<AppState>, items: Vec<nova_core::adjust::Item>, patch: nova_core::adjust::Patch) -> Res {
+fn set_adjust(state: State<AppState>, items: Vec<nova_core::adjust::Item>, patch: nova_core::adjust::Patch, view: Option<usize>) -> Res {
     let mut doc = lock(&state);
-    doc.edit(|s| s.set_adjust(&items, patch)).map_err(|e| e.to_string())?;
+    doc.edit(|s| s.set_adjust_in(view, &items, patch)).map_err(|e| e.to_string())?;
     Ok(doc.score.clone())
 }
 
@@ -143,9 +143,21 @@ fn set_page(state: State<AppState>, page: Option<nova_core::page::PageSetup>) ->
 
 /// Put or take away a system or page break after a measure.
 #[tauri::command]
-fn toggle_break(state: State<AppState>, measure: usize, kind: nova_core::page::LayoutBreak) -> Res {
+fn toggle_break(state: State<AppState>, measure: usize, kind: nova_core::page::LayoutBreak, view: Option<usize>) -> Res {
     let mut doc = lock(&state);
-    doc.edit(|s| s.toggle_break(measure, kind)).map_err(|e| e.to_string())?;
+    doc.edit(|s| match view {
+        Some(part) => s.toggle_part_break(part, measure, kind),
+        None => s.toggle_break(measure, kind),
+    })
+    .map_err(|e| e.to_string())?;
+    Ok(doc.score.clone())
+}
+
+/// What the part of an instrument has of its own: name, page and multimeasure rests.
+#[tauri::command]
+fn set_part_layout(state: State<AppState>, part: usize, layout: nova_core::page::PartLayout) -> Res {
+    let mut doc = lock(&state);
+    doc.edit(|s| s.set_part_layout(part, layout)).map_err(|_| "Los márgenes no dejan sitio para la música.".to_string())?;
     Ok(doc.score.clone())
 }
 
@@ -278,7 +290,7 @@ fn toggle_spanner(state: State<AppState>, part: usize, kind: String, voice: u8, 
         "volta" => SpannerKind::Volta,
         _ => return Err("unknown spanner kind".into()),
     };
-    let sp = Spanner { kind, voice, start: SpPos { measure: start_measure, tick: start_tick }, end: SpPos { measure: end_measure, tick: end_tick }, endings: endings.unwrap_or(0), adjust: Default::default() };
+    let sp = Spanner { kind, voice, start: SpPos { measure: start_measure, tick: start_tick }, end: SpPos { measure: end_measure, tick: end_tick }, endings: endings.unwrap_or(0), adjust: Default::default(), part_adjust: Default::default() };
     let mut doc = lock(&state);
     doc.edit(|s| s.toggle_spanner(part, sp).map(|_| ())).map_err(|e| e.to_string())?;
     Ok(doc.score.clone())
@@ -1350,7 +1362,7 @@ pub fn run() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
-            get_score, toggle_repeat, toggle_marker, set_jump, set_dynamic, set_text, set_lyric, set_lyric_extend, set_string, toggle_articulation, toggle_spanner, remove_spanners, add_part, remove_part, update_part, new_score, enter_note, add_pitch, toggle_tie, get_sounds, export_pdf, export_mscz, startup_export, startup_export_part, quit, export_midi, export_musicxml, import_musicxml, import_midi, import_mscz, import_audio, omr_startup, omr_status, set_omr_path, import_omr, cancel_omr, piano_model_status, download_piano_model, cancel_piano_download, delete_piano_model, enter_rest, make_tuplet, clear_tuplet, delete_event, transpose_event, add_measures, insert_measures, delete_measures, copy_events, cut_events, paste_events, repeat_events, set_duration, enter_chord, midi_refresh, midi_select, midi_simulate, set_header, set_style, set_group, set_view, set_instrument_change, move_to_staff, move_instrument, set_frame, load_style, save_style, edit_pitch, remove_pitch, delete_events, transpose_events, toggle_articulation_events, toggle_hold, toggle_effect, set_page, toggle_break, set_text_of, set_rehearsal, set_adjust, set_numbering, set_stem, set_beam, add_grace, edit_grace, remove_grace, toggle_grace_slur, set_dynamic_events, toggle_spanners, remove_spanners_spans,
+            get_score, toggle_repeat, toggle_marker, set_jump, set_dynamic, set_text, set_lyric, set_lyric_extend, set_string, toggle_articulation, toggle_spanner, remove_spanners, add_part, remove_part, update_part, new_score, enter_note, add_pitch, toggle_tie, get_sounds, export_pdf, export_mscz, startup_export, startup_export_part, quit, export_midi, export_musicxml, import_musicxml, import_midi, import_mscz, import_audio, omr_startup, omr_status, set_omr_path, import_omr, cancel_omr, piano_model_status, download_piano_model, cancel_piano_download, delete_piano_model, enter_rest, make_tuplet, clear_tuplet, delete_event, transpose_event, add_measures, insert_measures, delete_measures, copy_events, cut_events, paste_events, repeat_events, set_duration, enter_chord, midi_refresh, midi_select, midi_simulate, set_header, set_style, set_group, set_view, set_instrument_change, move_to_staff, move_instrument, set_frame, load_style, save_style, edit_pitch, remove_pitch, delete_events, transpose_events, toggle_articulation_events, toggle_hold, toggle_effect, set_page, toggle_break, set_part_layout, set_text_of, set_rehearsal, set_adjust, set_numbering, set_stem, set_beam, add_grace, edit_grace, remove_grace, toggle_grace_slur, set_dynamic_events, toggle_spanners, remove_spanners_spans,
             set_tech, set_time, set_measure_len, set_barline, set_fifths, set_key, transpose_range, set_tempo_at, remove_tempo, set_joined, set_clef_at, remove_clef, detect_chords, set_chord, add_accompaniment, continue_phrase, harmonize, review_score, clear_chords, undo, redo, save_score, startup_file, open_score, recent_files, add_recent, clear_recent, autosave, recovery_info, recover_score, discard_recovery
         ])
         .run(tauri::generate_context!())

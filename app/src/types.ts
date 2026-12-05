@@ -47,7 +47,7 @@ export type HoldKind = "normal" | "angled" | "square" | "comma" | "caesura";
 export type Tech = "hammer" | "slide" | { bend: number };
 export type EventData = { start: number; ticks: number; tuplet?: Tuplet; dynamic?: string; articulations?: ArticKind[]; lyrics?: Lyric[]; text?: string; strings?: number[]; tech?: Tech; fermata?: FermataKind; breath?: BreathKind; grace?: Grace[]; arpeggio?: "normal" | "up" | "down"; tremolo?: { single: number } | { pair: number }; gliss?: "straight" | "wavy"; stem?: StemDir; beam?: BeamMode; system_text?: string; expression?: string;
   /** Elements of the event drawn differently from usual. */
-  adjust?: (Adjust & { of: AdjustTarget })[]; /** Set by `displayScore` on tablature parts: the sounding MIDI pitches (the drawn ones are shifted). */ snd?: number[]; /** Written on the staff above (-1) or below (1) of its instrument. */ cross?: number } & (
+  adjust?: (Adjust & { of: AdjustTarget })[]; /** The same, in the part of its instrument. */ part_adjust?: (Adjust & { of: AdjustTarget })[]; /** Set by `displayScore` on tablature parts: the sounding MIDI pitches (the drawn ones are shifted). */ snd?: number[]; /** Written on the staff above (-1) or below (1) of its instrument. */ cross?: number } & (
   | { kind: "note"; pitches: Pitch[]; tie: boolean }
   | { kind: "rest" }
 );
@@ -66,6 +66,9 @@ export interface Measure {
   jump?: Jump;
   rehearsal?: string;
   rehearsal_adjust?: Adjust;
+  /** The same two things in the part of this staff's instrument. */
+  part_rehearsal_adjust?: Adjust;
+  part_break?: LayoutBreak;
   frame?: Frame;
   layout_break?: LayoutBreak;
 }
@@ -172,6 +175,7 @@ export interface AdjustPatch extends Omit<Adjust, "color"> {
 /** A slur between two notes of a voice, or a hairpin over a stretch of time. */
 export interface Spanner {
   adjust?: Adjust;
+  part_adjust?: Adjust;
   kind: SpannerKind;
   voice: number;
   start: SpPos;
@@ -180,7 +184,16 @@ export interface Spanner {
   endings?: number;
 }
 
+/** What the part of an instrument has of its own (see `nova-core/src/page.rs`). */
+export interface PartLayout {
+  name?: string;
+  page?: PageSetup;
+  no_multi_rests?: boolean;
+}
+
 export interface Part {
+  /** First staff of an instrument: its part. */
+  excerpt?: PartLayout;
   name: string;
   clef: ClefKind;
   /** Clef changes after the initial `clef`, sorted by position. */
@@ -325,15 +338,46 @@ export interface Cursor {
   start: number;
 }
 
-/** The score as the PDF of one part prints it: lay it out with `only` set to the staves of the instrument. */
-export const partScore = (s: Score, staves: number[]): Score => ({
-  ...s,
-  concert_pitch: false,
-  hide_empty: false,
-  title: `${s.title} — ${s.parts[staves[0]].name}`,
-  // the breaks were chosen for the full score
-  parts: s.parts.map((p) => ({ ...p, measures: p.measures.map((m) => (m.layout_break ? { ...m, layout_break: undefined } : m)) })),
-});
+/** What the part of the instrument on `staves` is called. */
+export const partName = (s: Score, staves: number[]): string => s.parts[staves[0]].excerpt?.name ?? s.parts[staves[0]].name;
+
+/**
+ * The score as the part of one instrument reads it: the same music, with the adjustments, breaks, page and name of the
+ * part in place of those of the full score. Lay it out with `only: staves`; every index stays the same.
+ */
+export const partView = (s: Score, staves: number[]): Score => {
+  const head = s.parts[staves[0]];
+  const name = partName(s, staves);
+  const events = (list: EventData[]) => list.map((e) => ({ ...e, adjust: e.part_adjust }));
+  const parts = s.parts.map((p, i) => {
+    const own = staves.includes(i);
+    return {
+      ...p,
+      name: i === staves[0] ? name : p.name,
+      // the endings are drawn in every part, whichever staff holds them
+      spanners: p.spanners?.map((x) => (own || x.kind === "volta" ? { ...x, adjust: x.part_adjust } : x)),
+      measures: p.measures.map((m, k) => ({
+        ...m,
+        layout_break: head.measures[k]?.part_break,
+        rehearsal_adjust: head.measures[k]?.part_rehearsal_adjust,
+        ...(own ? { events: events(m.events), voices: m.voices?.map(events) } : {}),
+      })),
+    };
+  });
+  // a system text is for everybody, wherever it was written
+  s.parts.forEach((p, i) => {
+    if (staves.includes(i)) return;
+    p.measures.forEach((m, k) => {
+      for (const from of [m.events, ...(m.voices ?? [])].flat()) {
+        if (!from.system_text) continue;
+        const list = parts[staves[0]].measures[k]?.events;
+        const at = list ? list.filter((e) => e.start <= from.start).length - 1 : -1;
+        if (at >= 0 && !list![at].system_text) list![at] = { ...list![at], system_text: from.system_text };
+      }
+    });
+  });
+  return { ...s, concert_pitch: false, hide_empty: false, page: head.excerpt?.page ?? s.page, title: `${s.title} — ${name}`, parts };
+};
 
 /** The staves (part indices) of every instrument, in order. */
 export const instruments = (s: Pick<Score, "parts">): number[][] => {

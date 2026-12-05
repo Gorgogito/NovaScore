@@ -293,7 +293,7 @@ mod tests {
     }
 
     fn line(s: &mut Score, kind: SpannerKind, start: SpPos, end: SpPos) {
-        s.add_spanner(0, Spanner { kind, voice: 0, start, end, endings: 0, adjust: Default::default() }).unwrap();
+        s.add_spanner(0, Spanner { kind, voice: 0, start, end, endings: 0, adjust: Default::default(), part_adjust: Default::default() }).unwrap();
     }
 
     fn spans(s: &Score) -> Vec<(SpannerKind, SpPos, SpPos)> {

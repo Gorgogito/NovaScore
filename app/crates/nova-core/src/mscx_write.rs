@@ -1272,7 +1272,7 @@ mod tests {
         assert_eq!(ev[0].lyrics, vec![Lyric { verse: 0, text: "la".into(), syllabic: Syllabic::Single, extend_to: None }]);
         assert!(ev[0].extras.iter().any(|x| x.place == ExtraPlace::Note(72) && x.xml.contains("Fingering")));
         assert!(ev[1].extras.iter().all(|x| !x.xml.contains("Slur")), "slurs become real spanners, not copied markup");
-        assert_eq!(s.parts[0].spanners, vec![Spanner { kind: SpannerKind::Slur, voice: 0, start: SpPos { measure: 0, tick: 0 }, end: SpPos { measure: 0, tick: 960 }, endings: 0, adjust: Default::default() }]);
+        assert_eq!(s.parts[0].spanners, vec![Spanner { kind: SpannerKind::Slur, voice: 0, start: SpPos { measure: 0, tick: 0 }, end: SpPos { measure: 0, tick: 960 }, endings: 0, adjust: Default::default(), part_adjust: Default::default() }]);
         assert!(ev[1].extras.iter().any(|x| x.place == ExtraPlace::After && x.xml.contains("Fermata")));
         assert!(s.parts[0].measures[0].start_repeat && s.parts[0].measures[0].extras.is_empty()); // <startRepeat/> is native now
         assert!(r.warnings.iter().any(|w| w.contains("Se conservan") && w.contains("calderones")), "{:?}", r.warnings);
@@ -1338,7 +1338,7 @@ mod tests {
         s.put_note(0, 0, 0, 0, 960, vec![p(0, 6)]).unwrap(); // C6 sounding
         s.put_note(0, 0, 0, 960, 960, vec![p(1, 6)]).unwrap();
         s.put_note(0, 0, 1, 0, 1920, vec![p(0, 2)]).unwrap();
-        let sp = |kind, a: (usize, u32), b: (usize, u32)| Spanner { kind, voice: 0, start: SpPos { measure: a.0, tick: a.1 }, end: SpPos { measure: b.0, tick: b.1 }, endings: 0, adjust: Default::default() };
+        let sp = |kind, a: (usize, u32), b: (usize, u32)| Spanner { kind, voice: 0, start: SpPos { measure: a.0, tick: a.1 }, end: SpPos { measure: b.0, tick: b.1 }, endings: 0, adjust: Default::default(), part_adjust: Default::default() };
         s.add_spanner(0, sp(SpannerKind::Ottava8va, (0, 0), (0, 1920))).unwrap();
         s.add_spanner(0, sp(SpannerKind::Ottava15mb, (1, 0), (1, 1920))).unwrap();
         s.add_spanner(0, sp(SpannerKind::Pedal, (0, 0), (1, 1920))).unwrap();
@@ -1370,7 +1370,7 @@ mod tests {
         }
         s.toggle_repeat(0, true).unwrap();
         s.toggle_repeat(2, false).unwrap();
-        let sp = |kind, a: (usize, u32), b: (usize, u32), endings| Spanner { kind, voice: 0, start: SpPos { measure: a.0, tick: a.1 }, end: SpPos { measure: b.0, tick: b.1 }, endings, adjust: Default::default() };
+        let sp = |kind, a: (usize, u32), b: (usize, u32), endings| Spanner { kind, voice: 0, start: SpPos { measure: a.0, tick: a.1 }, end: SpPos { measure: b.0, tick: b.1 }, endings, adjust: Default::default(), part_adjust: Default::default() };
         for x in [
             sp(SpannerKind::Volta, (2, 0), (2, 1920), 0b01),
             sp(SpannerKind::Volta, (3, 0), (3, 1920), 0b11), // "1, 2"

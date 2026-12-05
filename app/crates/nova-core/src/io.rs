@@ -1617,7 +1617,7 @@ pub(crate) fn build_measures(voices: &[Vec<Vec<Raw>>], max_measures: usize, lens
                     let tuplet = r.tup.filter(|&(a, n, _)| tuplet_notated(r.ticks, a, n).map_or(false, valid_duration) && r.start + r.ticks <= mlen);
                     if let Some((a, n, gs)) = tuplet {
                         let content = if r.rest { Content::Rest } else { Content::note(r.pitches.clone(), r.tie) };
-                        events.push(Event { start: r.start, ticks: r.ticks, content, tuplet: Some(Tuplet { actual: a, normal: n, start: gs }), fermata: r.fermata, breath: r.breath, grace: r.grace.clone(), arpeggio: r.arpeggio, tremolo: r.tremolo, gliss: r.gliss, cross: r.cross, stem: r.stem, beam: r.beam, system_text: r.system_text.clone(), expression: r.expression.clone(), extras: r.extras.clone(), dynamic: r.dynamic, articulations: r.articulations.clone(), lyrics: r.lyrics.clone(), text: r.text.clone(), strings: r.strings.clone(), tech: r.tech, adjust: r.adjust.clone() });
+                        events.push(Event { start: r.start, ticks: r.ticks, content, tuplet: Some(Tuplet { actual: a, normal: n, start: gs }), fermata: r.fermata, breath: r.breath, grace: r.grace.clone(), arpeggio: r.arpeggio, tremolo: r.tremolo, gliss: r.gliss, part_adjust: Vec::new(), cross: r.cross, stem: r.stem, beam: r.beam, system_text: r.system_text.clone(), expression: r.expression.clone(), extras: r.extras.clone(), dynamic: r.dynamic, articulations: r.articulations.clone(), lyrics: r.lyrics.clone(), text: r.text.clone(), strings: r.strings.clone(), tech: r.tech, adjust: r.adjust.clone() });
                         pos = r.start + r.ticks;
                         continue;
                     }
@@ -1661,7 +1661,7 @@ pub(crate) fn build_measures(voices: &[Vec<Vec<Raw>>], max_measures: usize, lens
           while extra.last().map_or(false, |v| v.is_empty()) {
               extra.pop();
           }
-          out.push(Measure { events: first, voices: extra, extras: Vec::new(), start_repeat: false, end_repeat: 0, markers: Vec::new(), jump: None, rehearsal: None, layout_break: None, rehearsal_adjust: Default::default(), frame: None });
+          out.push(Measure { events: first, voices: extra, extras: Vec::new(), start_repeat: false, end_repeat: 0, markers: Vec::new(), jump: None, rehearsal: None, layout_break: None, rehearsal_adjust: Default::default(), part_rehearsal_adjust: Default::default(), part_break: None, frame: None });
         }
     out
 }
@@ -2669,7 +2669,7 @@ pub fn import_musicxml(text: &str) -> Result<ImportReport, String> {
                     end = SpPos { measure: end.measure - 1, tick: lens[end.measure - 1] };
                 }
                 let ok = vi < MAX_VOICES && start < end && end.measure < part.measures.len() && end.tick <= lens.get(end.measure).copied().unwrap_or(0);
-                ok.then_some(Spanner { kind, voice: vi as u8, start, end, endings, adjust })
+                ok.then_some(Spanner { kind, voice: vi as u8, start, end, endings, adjust, part_adjust: Default::default() })
             })
             .collect();
         part.percussion = perc;
@@ -3573,7 +3573,7 @@ mod tests {
             s.put_note(0, 0, 0, st, 480, vec![p(i as u8, 5)]).unwrap();
         }
         s.put_note(0, 0, 1, 0, 1920, vec![p(2, 5)]).unwrap();
-        let sp = |kind, a: (usize, u32), b: (usize, u32)| Spanner { kind, voice: 0, start: SpPos { measure: a.0, tick: a.1 }, end: SpPos { measure: b.0, tick: b.1 }, endings: 0, adjust: Default::default() };
+        let sp = |kind, a: (usize, u32), b: (usize, u32)| Spanner { kind, voice: 0, start: SpPos { measure: a.0, tick: a.1 }, end: SpPos { measure: b.0, tick: b.1 }, endings: 0, adjust: Default::default(), part_adjust: Default::default() };
         for x in [
             sp(SpannerKind::Slur, (0, 0), (0, 960)),
             sp(SpannerKind::Slur, (0, 1440), (1, 0)), // across the barline
@@ -3613,7 +3613,7 @@ mod tests {
         assert_eq!((snd[2].ticks, snd[2].velocity), (480, 69)); // accent adds 20
         assert_eq!(snd[4].velocity, 96); // f from the next measure on
         // a crescendo over measure 0 ramps towards the next marking (f = 96)
-        s.add_spanner(0, Spanner { kind: SpannerKind::Crescendo, voice: 0, start: SpPos { measure: 0, tick: 0 }, end: SpPos { measure: 0, tick: 1920 }, endings: 0, adjust: Default::default() }).unwrap();
+        s.add_spanner(0, Spanner { kind: SpannerKind::Crescendo, voice: 0, start: SpPos { measure: 0, tick: 0 }, end: SpPos { measure: 0, tick: 1920 }, endings: 0, adjust: Default::default(), part_adjust: Default::default() }).unwrap();
         let ramp = sounds(&s);
         assert_eq!(ramp[0].velocity, 49);
         assert!(ramp[1].velocity > 49 && ramp[3].velocity > ramp[1].velocity && ramp[3].velocity < 96);
@@ -3730,7 +3730,7 @@ mod tests {
         let mut s = Score::new("o", TimeSig { num: 4, den: 4 }, 0, 2);
         s.put_note(0, 0, 0, 0, 1920, vec![p(0, 6)]).unwrap();
         s.put_note(0, 0, 1, 0, 1920, vec![p(0, 2)]).unwrap();
-        let sp = |kind, a: (usize, u32), b: (usize, u32)| Spanner { kind, voice: 0, start: SpPos { measure: a.0, tick: a.1 }, end: SpPos { measure: b.0, tick: b.1 }, endings: 0, adjust: Default::default() };
+        let sp = |kind, a: (usize, u32), b: (usize, u32)| Spanner { kind, voice: 0, start: SpPos { measure: a.0, tick: a.1 }, end: SpPos { measure: b.0, tick: b.1 }, endings: 0, adjust: Default::default(), part_adjust: Default::default() };
         for x in [
             sp(SpannerKind::Ottava15ma, (0, 0), (0, 1920)),
             sp(SpannerKind::Ottava8vb, (1, 0), (1, 1920)),
@@ -3789,7 +3789,7 @@ mod tests {
         s.toggle_repeat(0, true).unwrap();
         s.toggle_repeat(2, false).unwrap();
         s.parts[0].measures[4].end_repeat = 3;
-        let sp = |kind, a: (usize, u32), b: (usize, u32), endings| Spanner { kind, voice: 0, start: SpPos { measure: a.0, tick: a.1 }, end: SpPos { measure: b.0, tick: b.1 }, endings, adjust: Default::default() };
+        let sp = |kind, a: (usize, u32), b: (usize, u32), endings| Spanner { kind, voice: 0, start: SpPos { measure: a.0, tick: a.1 }, end: SpPos { measure: b.0, tick: b.1 }, endings, adjust: Default::default(), part_adjust: Default::default() };
         for x in [
             sp(SpannerKind::Volta, (2, 0), (2, 1920), 0b01),
             sp(SpannerKind::Volta, (3, 0), (3, 1920), 0b10),
@@ -3850,7 +3850,7 @@ mod tests {
         s.put_note(0, 0, 0, 480, 1440, vec![p(2, 0, 5)]).unwrap();
         s.put_note(0, 0, 1, 480, 1440, vec![p(2, 0, 5)]).unwrap();
         for m in 0..2 {
-            s.parts[0].spanners.push(Spanner { kind: SpannerKind::Trill, voice: 0, start: SpPos { measure: m, tick: 480 }, end: SpPos { measure: m, tick: 1920 }, endings: 0, adjust: Default::default() });
+            s.parts[0].spanners.push(Spanner { kind: SpannerKind::Trill, voice: 0, start: SpPos { measure: m, tick: 480 }, end: SpPos { measure: m, tick: 1920 }, endings: 0, adjust: Default::default(), part_adjust: Default::default() });
         }
         let snd = sounds(&s);
         let notes = |from: u32, to: u32| snd.iter().filter(|x| x.start >= from && x.start < to).map(|x| x.midi).collect::<std::collections::BTreeSet<_>>();
@@ -3866,7 +3866,7 @@ mod tests {
         let mut s = Score::new("t", TimeSig { num: 4, den: 4 }, 2, 1); // D major
         s.put_note(0, 0, 0, 0, 480, vec![p(2, 5)]).unwrap(); // E5 -> F#5 (a semitone is not in D major: F# is)
         s.put_note(0, 0, 0, 480, 480, vec![p(1, 5)]).unwrap(); // D5, not trilled
-        s.add_spanner(0, Spanner { kind: SpannerKind::Trill, voice: 0, start: SpPos { measure: 0, tick: 0 }, end: SpPos { measure: 0, tick: 480 }, endings: 0, adjust: Default::default() }).unwrap();
+        s.add_spanner(0, Spanner { kind: SpannerKind::Trill, voice: 0, start: SpPos { measure: 0, tick: 0 }, end: SpPos { measure: 0, tick: 480 }, endings: 0, adjust: Default::default(), part_adjust: Default::default() }).unwrap();
         let snd = sounds(&s);
         assert_eq!(snd.len(), 8 + 1); // eight 32nds and the plain D
         assert!(snd[..8].iter().enumerate().all(|(i, x)| x.midi == if i % 2 == 0 { 76 } else { 78 } && x.ticks == 60 && x.start == i as u32 * 60));

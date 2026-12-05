@@ -6,7 +6,7 @@ import { getCurrentWindow } from "@tauri-apps/api/window";
 import { open, save } from "@tauri-apps/plugin-dialog";
 import { api, AudioOptions } from "../api";
 import { scoreToSvgPages } from "../pdfExport";
-import { instruments, partScore } from "../types";
+import { instruments, partName, partView, type Score } from "../types";
 import { AUDIO_EXTENSIONS, fileKind, openFilters, PRINT_EXTENSIONS } from "../fileTypes";
 import type { Editor } from "./editor";
 
@@ -192,9 +192,10 @@ export function createFiles(ed: Editor) {
       setStatus(`No se pudo exportar el PDF: ${e}`);
     }
   };
-  const partPages = (s: Parameters<typeof partScore>[0], part: number) => {
+  const partOf = (s: Score, part: number) => partName(s, instruments(s).find((r) => r.includes(part))!);
+  const partPages = (s: Score, part: number) => {
     const only = instruments(s).find((r) => r.includes(part))!;
-    return scoreToSvgPages(partScore(s, only), { only, multiRests: true });
+    return scoreToSvgPages(partView(s, only), { only, multiRests: !s.parts[only[0]].excerpt?.no_multi_rests });
   };
   /** Parts for the players: one PDF with the part under the cursor, or one PDF per part in a folder. Runs of rests are grouped. */
   const exportParts = async (kind: "one" | "all") => {
@@ -202,21 +203,21 @@ export function createFiles(ed: Editor) {
     try {
       if (kind === "one") {
         const i = cursor().part;
-        const path = await save({ filters: [{ name: "PDF", extensions: ["pdf"] }], defaultPath: `${safe(`${s.title} - ${s.parts[i].name}`)}.pdf` });
+        const path = await save({ filters: [{ name: "PDF", extensions: ["pdf"] }], defaultPath: `${safe(`${s.title} - ${partOf(s, i)}`)}.pdf` });
         if (!path) return;
         setStatus("Generando la parte…");
         await api.exportPdf(path, partPages(s, i));
-        setStatus(`Parte «${s.parts[i].name}» exportada: ${path}`);
+        setStatus(`Parte «${partOf(s, i)}» exportada: ${path}`);
       } else {
         const dir = await open({ directory: true, title: "Carpeta para los PDF de las partes" });
         if (!dir || Array.isArray(dir)) return;
         setStatus("Generando las partes…");
         const heads = instruments(s).map((r) => r[0]);
         for (const [k, i] of heads.entries()) {
-          const p = s.parts[i];
+          const name = partOf(s, i);
           // two instruments with the same name must not overwrite each other
-          const dup = heads.filter((h) => s.parts[h].name === p.name).length > 1 ? ` (${k + 1})` : "";
-          await api.exportPdf(`${dir}/${safe(s.title)} - ${safe(p.name)}${dup}.pdf`, partPages(s, i));
+          const dup = heads.filter((h) => partOf(s, h) === name).length > 1 ? ` (${k + 1})` : "";
+          await api.exportPdf(`${dir}/${safe(s.title)} - ${safe(name)}${dup}.pdf`, partPages(s, i));
         }
         setStatus(`${heads.length} partes exportadas en ${dir}`);
       }

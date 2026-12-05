@@ -181,16 +181,20 @@ impl Patch {
     }
 }
 
+fn put(list: &mut Vec<Adjusted>, of: Target, how: Adjust) {
+    list.retain(|a| a.of != of);
+    if !how.is_default() {
+        list.push(Adjusted { of, how });
+    }
+}
+
 impl crate::Event {
     pub fn adjust_of(&self, of: Target) -> Adjust {
         self.adjust.iter().find(|a| a.of == of).map_or_else(Adjust::default, |a| a.how)
     }
 
     pub fn set_adjust_of(&mut self, of: Target, how: Adjust) {
-        self.adjust.retain(|a| a.of != of);
-        if !how.is_default() {
-            self.adjust.push(Adjusted { of, how });
-        }
+        put(&mut self.adjust, of, how);
     }
 
     /// Whether the element an adjustment would be for is there.
@@ -213,12 +217,23 @@ impl Score {
 
     /// Change how several elements are drawn, as one step. Fails when none of them exists or nothing changes.
     pub fn set_adjust(&mut self, items: &[Item], patch: Patch) -> Result<(), EditError> {
+        self.set_adjust_in(None, items, patch)
+    }
+
+    /// The same for the part of the instrument `view` belongs to, or for the full score (`None`).
+    pub fn set_adjust_in(&mut self, view: Option<usize>, items: &[Item], patch: Patch) -> Result<(), EditError> {
+        let staves = view.map(|v| self.instrument_staves(v));
+        let outside = |part: usize| staves.as_ref().is_some_and(|r| !r.contains(&part));
         let mut changed = false;
         for item in items {
             match *item {
                 Item::Event { at, of } => {
+                    if outside(at.part) {
+                        continue;
+                    }
                     let Some(e) = self.event_mut(at).filter(|e| e.has(of)) else { continue };
-                    let before = e.adjust_of(of);
+                    let list = if staves.is_some() { &e.part_adjust } else { &e.adjust };
+                    let before = list.iter().find(|a| a.of == of).map_or_else(Adjust::default, |a| a.how);
                     let mut how = before;
                     patch.apply(&mut how);
                     // a note or rest stays where the music puts it
@@ -230,22 +245,30 @@ impl Score {
                         (how.size, how.bold, how.italic) = (0, None, None);
                     }
                     changed |= how != before;
-                    e.set_adjust_of(of, how);
+                    put(if staves.is_some() { &mut e.part_adjust } else { &mut e.adjust }, of, how);
                 }
-                Item::Spanner { .. } => {
+                Item::Spanner { part, kind, .. } => {
+                    // the endings of the repeats are seen in every part
+                    if outside(part) && kind != SpannerKind::Volta {
+                        continue;
+                    }
+                    let in_part = staves.is_some();
                     let Some(s) = self.spanner_of(item) else { continue };
-                    let before = s.adjust;
-                    patch.apply(&mut s.adjust);
-                    (s.adjust.size, s.adjust.bold, s.adjust.italic) = (0, None, None);
-                    changed |= s.adjust != before;
+                    let how = if in_part { &mut s.part_adjust } else { &mut s.adjust };
+                    let before = *how;
+                    patch.apply(how);
+                    (how.size, how.bold, how.italic) = (0, None, None);
+                    changed |= *how != before;
                 }
                 Item::Rehearsal { measure } => {
-                    // the mark is the same in every part, and so is its place
-                    for p in &mut self.parts {
+                    // the mark is the same in every staff, and so is its place
+                    let range = staves.clone().unwrap_or(0..self.parts.len());
+                    for p in &mut self.parts[range] {
                         let Some(m) = p.measures.get_mut(measure).filter(|m| m.rehearsal.is_some()) else { continue };
-                        let before = m.rehearsal_adjust;
-                        patch.apply(&mut m.rehearsal_adjust);
-                        changed |= m.rehearsal_adjust != before;
+                        let how = if staves.is_some() { &mut m.part_rehearsal_adjust } else { &mut m.rehearsal_adjust };
+                        let before = *how;
+                        patch.apply(how);
+                        changed |= *how != before;
                     }
                 }
             }
@@ -262,12 +285,18 @@ impl Score {
         for m in self.parts.iter_mut().flat_map(|p| p.measures.iter_mut()) {
             if m.rehearsal.is_none() {
                 m.rehearsal_adjust = Adjust::default();
+                m.part_rehearsal_adjust = Adjust::default();
             }
             for e in m.events.iter_mut().chain(m.voices.iter_mut().flatten()) {
                 if !e.adjust.is_empty() {
                     let mut keep = std::mem::take(&mut e.adjust);
                     keep.retain(|a| e.has(a.of));
                     e.adjust = keep;
+                }
+                if !e.part_adjust.is_empty() {
+                    let mut keep = std::mem::take(&mut e.part_adjust);
+                    keep.retain(|a| e.has(a.of));
+                    e.part_adjust = keep;
                 }
             }
         }
@@ -304,7 +333,7 @@ mod tests {
         assert_eq!(s.event(FIRST).unwrap().adjust_of(Target::Note).color, None);
 
         let (start, end) = (SpPos { measure: 0, tick: 0 }, SpPos { measure: 0, tick: 480 });
-        s.toggle_spanner(0, Spanner { kind: SpannerKind::Slur, voice: 0, start, end, endings: 0, adjust: Adjust::default() }).unwrap();
+        s.toggle_spanner(0, Spanner { kind: SpannerKind::Slur, voice: 0, start, end, endings: 0, adjust: Adjust::default(), part_adjust: Default::default() }).unwrap();
         let slur = Item::Spanner { part: 0, kind: SpannerKind::Slur, voice: 0, start, end };
         s.set_adjust(&[slur], Patch { bulge: Some(8), x2: Some(5000), ..Default::default() }).unwrap();
         assert_eq!((s.parts[0].spanners[0].adjust.bulge, s.parts[0].spanners[0].adjust.x2), (8, LIMIT));
@@ -359,7 +388,7 @@ mod format_tests {
         s.set_rehearsal(1, "A").unwrap();
         let spans = [(SpannerKind::Slur, (0, 0), (0, 960)), (SpannerKind::Crescendo, (1, 0), (1, 1440))];
         for (kind, a, b) in spans {
-            s.toggle_spanner(0, Spanner { kind, voice: 0, start: SpPos { measure: a.0, tick: a.1 }, end: SpPos { measure: b.0, tick: b.1 }, endings: 0, adjust: Adjust::default() }).unwrap();
+            s.toggle_spanner(0, Spanner { kind, voice: 0, start: SpPos { measure: a.0, tick: a.1 }, end: SpPos { measure: b.0, tick: b.1 }, endings: 0, adjust: Adjust::default(), part_adjust: Default::default() }).unwrap();
         }
         let moved = Patch { x: Some(5), y: Some(-20), color: Some(ColorChoice::Rgb([200, 30, 30])), ..Default::default() };
         let marks = [(0, 0, Target::Dynamic), (0, 480, Target::Text), (0, 960, Target::Expression), (0, 1440, Target::System)];

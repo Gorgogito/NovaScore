@@ -6,7 +6,7 @@ import type { PageSetup } from "../types";
 const PAPERS: [name: string, width: number, height: number][] = [["A3", 297, 420], ["A4", 210, 297], ["A5", 148, 210], ["Carta", 215.9, 279.4], ["Oficio (Legal)", 215.9, 355.6]];
 type Field = keyof PageSetup;
 
-export function PageDialog(props: { page?: PageSetup; onCancel: () => void; onApply: (page: PageSetup | null) => void }) {
+export function PageDialog(props: { page?: PageSetup; /** Name of the part whose page this is. */ part?: string; onCancel: () => void; onApply: (page: PageSetup | null) => void }) {
   const inMm = (p: PageSetup) => Object.fromEntries(Object.entries(p).map(([k, v]) => [k, v / 100])) as Record<Field, number>;
   const [values, setValues] = createSignal(inMm(props.page ?? DEFAULT_SETUP));
   const set = (patch: Partial<Record<Field, number>>) => setValues({ ...values(), ...patch });
@@ -39,7 +39,7 @@ export function PageDialog(props: { page?: PageSetup; onCancel: () => void; onAp
           if (fits()) props.onApply(setup());
         }}
       >
-        <h2>Configuración de página</h2>
+        <h2>{props.part ? `Página de la parte «${props.part}»` : "Configuración de página"}</h2>
         <div class="grid">
           <label>
             Papel

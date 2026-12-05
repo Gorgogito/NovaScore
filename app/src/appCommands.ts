@@ -323,7 +323,7 @@ export function createAppCommands({ ed, files, assistant, fret, text, playback, 
     })),
     { id: "view.pages", label: "Vista de página", title: "Las páginas como se imprimen (si no, los sistemas seguidos)", checked: () => ed.pageView(), run: () => ed.setPageView(!ed.pageView()) },
     ...([["system", "Salto de sistema", "↵", "Enter", "El sistema termina en el compás seleccionado (otra vez lo quita)"], ["page", "Salto de página", "⤓", "Ctrl+Enter", "La página termina en el compás seleccionado (otra vez lo quita)"]] as const).map(
-      ([kind, label, button, key, title]): Command => ({ id: `layout.${kind}Break`, label, button, title, keys: [key], checked: () => hasScore() && ed.score()!.parts[0]?.measures[ed.cursor().m]?.layout_break === kind, run: () => ed.run(api.toggleBreak(ed.cursor().m, kind)) }),
+      ([kind, label, button, key, title]): Command => ({ id: `layout.${kind}Break`, label, button, title, keys: [key], checked: () => hasScore() && ed.viewed()!.parts[0]?.measures[ed.cursor().m]?.layout_break === kind, run: () => ed.run(api.toggleBreak(ed.cursor().m, kind, ed.viewPart())) }),
     ),
     { id: "file.properties", label: "Propiedades de la partitura…", title: "Título, subtítulo, compositor, letrista y derechos (o doble clic sobre el título)", run: () => setScoreDialog(true) },
     { id: "measure.properties", label: "Propiedades del compás…", title: "Duración del compás seleccionado: anacrusa o compás irregular", run: () => setMeasureDialog(true) },

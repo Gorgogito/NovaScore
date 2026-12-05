@@ -1,6 +1,6 @@
 /** Composition root: creates the state modules, the command registry and the layout. */
 import { For, createSignal, onCleanup, onMount, Show } from "solid-js";
-import { instruments } from "./types";
+import { instruments, partName } from "./types";
 import { api } from "./api";
 import { measureNumber } from "./types";
 import { AppContext, createAppCommands, Help, Panel } from "./appCommands";
@@ -120,13 +120,18 @@ export default function App() {
               <button class="doc-tab" classList={{ on: !ed.partMode() }} onClick={() => ed.showPart(null)} title={[files.file() ?? "Todavía sin archivo", ed.dirty() ? "Hay cambios sin guardar" : ""].filter(Boolean).join("\n")}>{ed.score()!.title || "Sin título"}{ed.dirty() ? " •" : ""}</button>
               <Show when={instruments(ed.score()!).length > 1}>
                 <For each={instruments(ed.score()!)}>
-                  {(r) => <button class="doc-tab part" classList={{ on: !!ed.viewStaves()?.includes(r[0]) }} onClick={() => ed.showPart(r[0])} title="La parte de este instrumento">{ed.score()!.parts[r[0]].name}</button>}
+                  {(r) => <button class="doc-tab part" classList={{ on: !!ed.viewStaves()?.includes(r[0]) }} onClick={() => ed.showPart(r[0])} title="La parte de este instrumento">{partName(ed.score()!, r)}</button>}
                 </For>
               </Show>
-              <Show when={ed.partMode()}>
-                <label class="doc-option" title="Los compases seguidos de silencio, en un solo bloque (se abren al introducir notas)">
-                  <input type="checkbox" checked={ed.multiRests()} onChange={(e) => ed.setMultiRests(e.currentTarget.checked)} /> Silencios multicompás
-                </label>
+              <Show when={ed.viewStaves()}>
+                <div class="doc-option">
+                  <label title="El nombre que llevan la pestaña, el título y el pentagrama de esta parte (vacío: el del instrumento)">
+                    Nombre <input type="text" class="part-name" size="14" value={partName(ed.score()!, ed.viewStaves()!)} onChange={(e) => ed.setPartLayout({ name: e.currentTarget.value === ed.score()!.parts[ed.viewStaves()![0]].name ? undefined : e.currentTarget.value })} />
+                  </label>
+                  <label title="Los compases seguidos de silencio, en un solo bloque (se abren al introducir notas)">
+                    <input type="checkbox" class="multi-rests" checked={!ed.score()!.parts[ed.viewStaves()![0]].excerpt?.no_multi_rests} onChange={(e) => ed.setPartLayout({ no_multi_rests: !e.currentTarget.checked })} /> Silencios multicompás
+                  </label>
+                </div>
               </Show>
             </div>
           </Show>
@@ -209,12 +214,16 @@ export default function App() {
       </Show>
       <Show when={pageDialog() && ed.score()}>
         <PageDialog
-          page={ed.score()!.page}
+          page={ed.viewed()!.page}
+          part={ed.viewStaves() && partName(ed.score()!, ed.viewStaves()!)}
           onCancel={() => setPageDialog(false)}
           onApply={(page) => {
             setPageDialog(false);
             // nothing changed: no undo step and no unsaved mark
-            if (JSON.stringify(page) !== JSON.stringify(ed.score()!.page ?? (page ? DEFAULT_SETUP : null))) void ed.run(api.setPage(page));
+            if (JSON.stringify(page) === JSON.stringify(ed.viewed()!.page ?? (page ? DEFAULT_SETUP : null))) return;
+            // in a part, its own page; the default there is to follow the score
+            if (ed.viewStaves()) void ed.setPartLayout({ page: page ?? undefined });
+            else void ed.run(api.setPage(page));
           }}
         />
       </Show>
