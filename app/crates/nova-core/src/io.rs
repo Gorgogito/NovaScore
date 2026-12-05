@@ -386,7 +386,60 @@ fn xml_on_staff(body: &str, k: usize) -> String {
         out
     };
     let s = insert(&s, ["<note>", "<note "], "</note>", &["<notations", "<lyric"]);
-    insert(&s, ["<direction>", "<direction "], "</direction>", &["<sound"])
+    let mut s = insert(&s, ["<direction>", "<direction "], "</direction>", &["<sound"]);
+    for c in [-3i32, -2, -1, 1, 2, 3] {
+        let mark = format!("<!--cross{c}-->");
+        while let Some(at) = s.find(&mark) {
+            s.replace_range(at..at + mark.len(), "");
+            // the staff of this note comes after its mark
+            if let Some(from) = s[at..].find(&staff).map(|i| at + i) {
+                s.replace_range(from..from + staff.len(), &format!("<staff>{}</staff>", k as i32 + 1 + c));
+            }
+        }
+    }
+    s
+}
+
+/// The staff each voice of a part belongs to, for the voices that also have notes on another staff (cross-staff
+/// notation). A voice number that sounds on two staves at once is two voices, as some programs number them.
+fn voice_homes(part: roxmltree::Node, by_numbers: bool) -> std::collections::HashMap<String, u32> {
+    // (measure, from, to, staff) of the notes of every voice
+    let mut notes: std::collections::HashMap<String, Vec<(usize, i64, i64, u32)>> = Default::default();
+    for (mi, measure) in part.children().filter(|n| n.has_tag_name("measure")).enumerate() {
+        let mut pos = 0i64;
+        for el in measure.children().filter(|n| n.is_element()) {
+            let dur = num_of(el, "duration").unwrap_or(0) as i64;
+            match el.tag_name().name() {
+                "note" if !el.children().any(|c| c.has_tag_name("chord") || c.has_tag_name("grace")) => {
+                    let staff = num_of(el, "staff").unwrap_or(1).max(1) as u32;
+                    notes.entry(text_of(el, "voice").unwrap_or_else(|| "1".into())).or_default().push((mi, pos, pos + dur, staff));
+                    pos += dur;
+                }
+                "forward" => pos += dur,
+                "backup" => pos -= dur,
+                _ => {}
+            }
+        }
+    }
+    notes
+        .into_iter()
+        .filter_map(|(voice, list)| {
+            let twice = list.iter().any(|a| list.iter().any(|b| a.0 == b.0 && a.3 != b.3 && a.1 < b.2 && b.1 < a.2));
+            if twice {
+                return None;
+            }
+            // MuseScore and NovaScore number four voices per staff; for others, where most of the voice is
+            let home = match voice.parse::<u32>() {
+                Ok(v) if by_numbers && v > 0 => (v - 1) / 4 + 1,
+                _ => {
+                    let mut count: std::collections::BTreeMap<u32, usize> = Default::default();
+                    list.iter().for_each(|n| *count.entry(n.3).or_default() += 1);
+                    count.into_iter().max_by_key(|&(staff, n)| (n, std::cmp::Reverse(staff)))?.0
+                }
+            };
+            list.iter().any(|n| n.3 != home).then_some((voice, home))
+        })
+        .collect()
 }
 
 /// `<direction>` of a segno, coda, "To Coda" or fine marker.
@@ -1263,6 +1316,10 @@ pub fn export_musicxml(score: &Score) -> String {
                                     let _ = write!(s, "<lyric number=\"{}\"><extend type=\"{}\"/></lyric>", verse as u32 + 1, if last { "stop" } else { "continue" });
                                 }
                             }
+                            // another staff than the one of its voice: marked here, resolved where the staves are numbered
+                            if score.cross_target(pi, e.cross).is_some() {
+                                let _ = write!(s, "<!--cross{}-->", e.cross);
+                            }
                             s.push_str("</note>");
                             x.push_str(&s);
                             x.push('\n');
@@ -1518,6 +1575,7 @@ pub(crate) struct Raw {
     pub arpeggio: Option<Arpeggio>,
     pub tremolo: Option<Tremolo>,
     pub gliss: Option<Gliss>,
+    pub cross: i8,
     pub grace: Vec<Grace>,
     pub fermata: Option<Fermata>,
     pub breath: Option<Breath>,
@@ -1559,7 +1617,7 @@ pub(crate) fn build_measures(voices: &[Vec<Vec<Raw>>], max_measures: usize, lens
                     let tuplet = r.tup.filter(|&(a, n, _)| tuplet_notated(r.ticks, a, n).map_or(false, valid_duration) && r.start + r.ticks <= mlen);
                     if let Some((a, n, gs)) = tuplet {
                         let content = if r.rest { Content::Rest } else { Content::note(r.pitches.clone(), r.tie) };
-                        events.push(Event { start: r.start, ticks: r.ticks, content, tuplet: Some(Tuplet { actual: a, normal: n, start: gs }), fermata: r.fermata, breath: r.breath, grace: r.grace.clone(), arpeggio: r.arpeggio, tremolo: r.tremolo, gliss: r.gliss, stem: r.stem, beam: r.beam, system_text: r.system_text.clone(), expression: r.expression.clone(), extras: r.extras.clone(), dynamic: r.dynamic, articulations: r.articulations.clone(), lyrics: r.lyrics.clone(), text: r.text.clone(), strings: r.strings.clone(), tech: r.tech, adjust: r.adjust.clone() });
+                        events.push(Event { start: r.start, ticks: r.ticks, content, tuplet: Some(Tuplet { actual: a, normal: n, start: gs }), fermata: r.fermata, breath: r.breath, grace: r.grace.clone(), arpeggio: r.arpeggio, tremolo: r.tremolo, gliss: r.gliss, cross: r.cross, stem: r.stem, beam: r.beam, system_text: r.system_text.clone(), expression: r.expression.clone(), extras: r.extras.clone(), dynamic: r.dynamic, articulations: r.articulations.clone(), lyrics: r.lyrics.clone(), text: r.text.clone(), strings: r.strings.clone(), tech: r.tech, adjust: r.adjust.clone() });
                         pos = r.start + r.ticks;
                         continue;
                     }
@@ -1585,6 +1643,7 @@ pub(crate) fn build_measures(voices: &[Vec<Vec<Raw>>], max_measures: usize, lens
                     ev.arpeggio = r.arpeggio;
                     ev.tremolo = r.tremolo;
                     ev.gliss = r.gliss;
+                    ev.cross = r.cross;
                     ev.stem = r.stem;
                     ev.beam = r.beam;
                     ev.system_text = r.system_text.clone();
@@ -1768,11 +1827,14 @@ pub fn import_musicxml(text: &str) -> Result<ImportReport, String> {
         }
     }
 
+    let by_numbers = root.descendants().any(|n| n.has_tag_name("software") && n.text().is_some_and(|t| t == "NovaScore" || t.starts_with("MuseScore")));
+
     for part in root.children().filter(|n| n.has_tag_name("part")) {
         let pid = part.attribute("id").unwrap_or("").to_string();
         let (pname, prog, perc) = infos.get(&pid).cloned().unwrap_or(("Instrumento".into(), 0, false));
         let mut divisions = 1.0f64;
         let mut voice_ids: std::collections::HashMap<(u32, String), usize> = Default::default();
+        let homes = voice_homes(part, by_numbers);
         // (staff, voice, kind, start, end) of finished slurs/hairpins; staves are resolved after the part.
         let mut part_spans: Vec<(u32, usize, SpannerKind, SpPos, SpPos)> = Vec::new();
         let mut pending_adjust: std::collections::HashMap<(u32, Target), Adjust> = Default::default();
@@ -2162,6 +2224,10 @@ pub fn import_musicxml(text: &str) -> Result<ImportReport, String> {
                         let grace = el.children().any(|c| c.has_tag_name("grace"));
                         let chord = el.children().any(|c| c.has_tag_name("chord"));
                         let dur = (num_of(el, "duration").unwrap_or(0) as f64 * PPQ as f64 / divisions).round() as i64;
+                        // a note of a voice that lives on another staff stays in that voice, moved across
+                        let home = homes.get(&voice).copied().unwrap_or(staff);
+                        let cross = (staff as i64 - home as i64).clamp(-3, 3) as i8;
+                        let staff = home;
                         // Voices of a staff map to our voice slots in order of appearance.
                         let vi = match voice_ids.get(&(staff, voice.clone())) {
                             Some(&v) => Some(v),
@@ -2387,7 +2453,7 @@ pub fn import_musicxml(text: &str) -> Result<ImportReport, String> {
                                 adjust.push(Adjusted { of, how });
                             }
                         }
-                        ms[mi].push(Raw { adjust, start: start.max(0) as u32, ticks: dur.max(0) as u32, pitches: pitch.into_iter().collect(), rest: rest || pitch.is_none(), tie, tup, extras: Vec::new(), dynamic: pending_dyn.remove(&staff), articulations, lyrics, text: pending_text.remove(&staff), strings: Vec::new(), tech: xml_tech_of(&el), fermata: el.descendants().find(|c| c.has_tag_name("fermata")).and_then(|f| Fermata::from_xml(f.text().unwrap_or("").trim())), breath: el.descendants().find_map(|c| if c.has_tag_name("breath-mark") { Some(Breath::Comma) } else if c.has_tag_name("caesura") { Some(Breath::Caesura) } else { None }), grace: pending_grace.remove(&(staff, vi)).filter(|_| !rest && pitch.is_some()).unwrap_or_default(), arpeggio: xml_arpeggio(&el), tremolo: el.descendants().find(|c| c.has_tag_name("tremolo")).and_then(|t| {
+                        ms[mi].push(Raw { cross, adjust, start: start.max(0) as u32, ticks: dur.max(0) as u32, pitches: pitch.into_iter().collect(), rest: rest || pitch.is_none(), tie, tup, extras: Vec::new(), dynamic: pending_dyn.remove(&staff), articulations, lyrics, text: pending_text.remove(&staff), strings: Vec::new(), tech: xml_tech_of(&el), fermata: el.descendants().find(|c| c.has_tag_name("fermata")).and_then(|f| Fermata::from_xml(f.text().unwrap_or("").trim())), breath: el.descendants().find_map(|c| if c.has_tag_name("breath-mark") { Some(Breath::Comma) } else if c.has_tag_name("caesura") { Some(Breath::Caesura) } else { None }), grace: pending_grace.remove(&(staff, vi)).filter(|_| !rest && pitch.is_some()).unwrap_or_default(), arpeggio: xml_arpeggio(&el), tremolo: el.descendants().find(|c| c.has_tag_name("tremolo")).and_then(|t| {
                             let n = t.text()?.trim().parse::<u8>().ok().filter(|n| (1..=3).contains(n))?;
                             match t.attribute("type") {
                                 Some("start") => Some(Tremolo::Pair(n)),
@@ -2615,6 +2681,7 @@ pub fn import_musicxml(text: &str) -> Result<ImportReport, String> {
         }
     }
     score.unify_instruments();
+    score.drop_lost_crosses();
     for (from, to, group) in xml_groups(&root, &first_staves) {
         let _ = score.set_group(from, to, Some(group));
     }

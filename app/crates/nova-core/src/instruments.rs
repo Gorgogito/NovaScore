@@ -113,6 +113,46 @@ impl Score {
         Ok(())
     }
 
+    /// The staff a note of `part` moved by `cross` is written on: only another pitched staff of the same instrument.
+    pub fn cross_target(&self, part: usize, cross: i8) -> Option<usize> {
+        let t = part.checked_add_signed(cross as isize)?;
+        let ok = cross != 0 && part < self.parts.len() && self.instrument_staves(part).contains(&t) && [part, t].iter().all(|&i| !self.parts[i].percussion && self.parts[i].tuning.is_none());
+        ok.then_some(t)
+    }
+
+    /// Move the selected notes one staff up or down, within their instrument.
+    pub fn move_to_staff(&mut self, refs: &[crate::selection::EventRef], up: bool) -> Result<(), EditError> {
+        let mut moved = false;
+        for r in self.notes_of(refs) {
+            let now = self.parts.get(r.part).and_then(|p| p.measures.get(r.measure)).and_then(|m| m.voice(r.voice)).and_then(|v| v.iter().find(|e| e.start == r.start)).map(|e| e.cross);
+            let Some(now) = now else { continue };
+            // a mark that no longer points anywhere counts as none
+            let now = if self.cross_target(r.part, now).is_some() { now } else { 0 };
+            let new = now + if up { -1 } else { 1 };
+            if new == 0 || self.cross_target(r.part, new).is_some() {
+                let e = self.event_mut(r).ok_or(EditError::OutOfRange)?;
+                e.cross = new;
+                e.extras.retain(|x| !x.xml.starts_with("<move") && !x.xml.starts_with("<staffMove"));
+                moved = true;
+            }
+        }
+        moved.then_some(()).ok_or(EditError::OutOfRange)
+    }
+
+    /// Forget the moves that lead to no staff (after joining, separating or removing staves).
+    pub fn drop_lost_crosses(&mut self) {
+        for i in 0..self.parts.len() {
+            let valid: Vec<i8> = [-3, -2, -1, 1, 2, 3].into_iter().filter(|&c| self.cross_target(i, c).is_some()).collect();
+            for m in &mut self.parts[i].measures {
+                for e in m.events.iter_mut().chain(m.voices.iter_mut().flatten()) {
+                    if e.cross != 0 && !valid.contains(&e.cross) {
+                        e.cross = 0;
+                    }
+                }
+            }
+        }
+    }
+
     /// The score the application starts with: a piano on two staves.
     pub fn new_piano(title: &str, time: TimeSig, fifths: i8, measures: usize) -> Score {
         let mut s = Score::new(title, time, fifths, measures);
@@ -147,6 +187,7 @@ impl Score {
         self.parts[touched].iter_mut().for_each(|p| p.ms = None);
         self.parts[part].joined = joined;
         self.unify_instruments();
+        self.drop_lost_crosses();
         self.unify_groups();
         Ok(())
     }
@@ -331,5 +372,35 @@ mod tests {
         s.set_instrument_change(0, 3, None).unwrap();
         s.set_instrument_change(1, 4, None).unwrap();
         assert!(s.parts.iter().all(|p| p.instrument_changes.is_empty()));
+    }
+
+    #[test]
+    fn notes_move_between_the_staves_of_their_instrument_and_survive_both_formats() {
+        use crate::{selection::EventRef, Content, Event, Pitch};
+        let mut s = Score::new_piano("t", TimeSig { num: 4, den: 4 }, 0, 3);
+        let note = |start, octave| Event::new(start, 480, Content::note(vec![Pitch { step: 0, alter: 0, octave }], false));
+        s.parts[0].measures[0].events = (0..4).map(|k| note(k * 480, 4)).collect();
+        // a whole measure of the lower staff goes up
+        s.parts[1].measures[1].events = (0..4).map(|k| note(k * 480, 4)).collect();
+        let at = |part, measure, start| EventRef { part, voice: 0, measure, start };
+        assert!(s.move_to_staff(&[at(0, 0, 0)], true).is_err(), "there is no staff above");
+        s.move_to_staff(&[at(0, 0, 960), at(0, 0, 1440)], false).unwrap();
+        s.move_to_staff(&(0..4).map(|k| at(1, 1, k * 480)).collect::<Vec<_>>(), true).unwrap();
+        let crosses = |s: &Score| s.parts.iter().map(|p| p.measures.iter().flat_map(|m| m.events.iter().filter(|e| !matches!(e.content, Content::Rest)).map(|e| e.cross)).collect::<Vec<_>>()).collect::<Vec<_>>();
+        assert_eq!(crosses(&s), vec![vec![0, 0, 1, 1], vec![-1, -1, -1, -1]]);
+        let xml = crate::io::export_musicxml(&s);
+        let mscz = crate::mscx_write::export_mscz(&s, "t").unwrap();
+        for r in [crate::io::import_musicxml(&xml).unwrap(), crate::mscx::import_mscz(&mscz).unwrap()] {
+            assert_eq!(crosses(&r.score), crosses(&s));
+        }
+        // a deleted note leaves a plain rest
+        let mut d = s.clone();
+        d.delete_event(0, 0, 0, 960).unwrap();
+        assert!(d.parts[0].measures[0].events.iter().all(|e| !matches!(e.content, Content::Rest) || e.cross == 0));
+        // moving back, and losing the staff to move to
+        s.move_to_staff(&[at(0, 0, 960)], true).unwrap();
+        assert_eq!(crosses(&s)[0], [0, 0, 0, 1]);
+        s.set_joined(1, false).unwrap();
+        assert!(crosses(&s).iter().flatten().all(|&c| c == 0));
     }
 }

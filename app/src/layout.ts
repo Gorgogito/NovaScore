@@ -54,14 +54,19 @@ export interface LEvent {
   accs: LAccidental[];
   accCols: number;
   stemUp: boolean;
-  /** Bottom staff line of the clef in force at this event. */
+  /** Bottom staff line of the clef in force at this event (of the staff it is written on). */
   bottom: number;
+  /** Staves up or down it is written on, and (set when drawing) how far that is from its own staff. */
+  cross?: number;
+  dy?: number;
 }
 
 export interface LBeam {
   from: number; // inclusive indices into the lane's event list
   to: number;
   stemUp: boolean;
+  /** Between two staves: the beam goes in the middle and each note reaches it from its side. */
+  knee?: boolean;
 }
 
 /** One voice of one staff inside a measure. */
@@ -234,6 +239,13 @@ export function layoutScore(score: Score, width?: number, opts: LayoutOptions = 
   const isKeyChange = (idx: number) => idx > 0 && score.parts.some((p) => partKey(p, idx) !== partKey(p, idx - 1));
   const changeW = (idx: number) => (isKeyChange(idx) ? keyBlockW(Math.max(...score.parts.map((p) => changeSigns(idx, p)))) : 0);
   const clefW = 42;
+  const staffRanges = instruments(score);
+  /** A move to another staff counts only within a pitched instrument. */
+  const crossOf = (pi: number, cross?: number) => {
+    const t = pi + (cross ?? 0);
+    const ok = !!cross && !!staffRanges.find((r) => r.includes(pi))?.includes(t) && [pi, t].every((i) => !score.parts[i].percussion && !score.parts[i].tuning);
+    return ok ? cross! : 0;
+  };
   const timeW = 30;
   const hasTime = (idx: number) => idx === 0 || (score.time_changes ?? []).some((c) => c.measure === idx);
 
@@ -270,9 +282,10 @@ export function layoutScore(score: Score, width?: number, opts: LayoutOptions = 
         if (!evs && v > 0) continue;
         const events: LEvent[] = (evs ?? []).map((ev) => {
           const mid = midOf(ev, p.percussion);
-          const bottom = bottomAt(ev.start);
+          const cross = ev.kind === "note" ? crossOf(pi, ev.cross) : 0;
+          const bottom = cross ? bottomLineIndex(clefAt(score.parts[pi + cross], m, ev.start)) : bottomAt(ev.start);
           const stemUp = ev.stem ? ev.stem === "up" : multi ? v % 2 === 0 : mid !== null ? mid - bottom < 4 : false;
-          return { ev, voice: v, x: 0, slotX: 0, slotW: 0, accs: [], accCols: 0, stemUp, bottom, graces: [] };
+          return { ev, voice: v, x: 0, slotX: 0, slotW: 0, accs: [], accCols: 0, stemUp, bottom, graces: [], ...(cross ? { cross } : {}) };
         });
         // the two notes of a tremolo are drawn as one figure: same stem direction
         events.forEach((le, i) => {

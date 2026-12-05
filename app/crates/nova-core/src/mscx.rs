@@ -621,7 +621,7 @@ fn barline_of(n: Node) -> Option<Barline> {
 }
 
 const VOICE_SKIP: [&str; 10] = ["Chord", "Rest", "Tuplet", "endTuplet", "location", "TimeSig", "KeySig", "Clef", "Tempo", "Spanner"];
-const CHORD_SKIP: [&str; 10] = ["durationType", "dots", "Note", "Tuplet", "Spanner", "duration", "BeamMode", "StemDirection", "visible", "color"];
+const CHORD_SKIP: [&str; 12] = ["move", "staffMove", "durationType", "dots", "Note", "Tuplet", "Spanner", "duration", "BeamMode", "StemDirection", "visible", "color"];
 const NOTE_SKIP: [&str; 8] = ["pitch", "tpc", "tpc2", "Tie", "Spanner", "play", "visible", "color"];
 
 pub fn import_mscx_styled(text: &str, style: Option<String>) -> Result<ImportReport, String> {
@@ -1221,7 +1221,7 @@ pub fn import_mscx_styled(text: &str, style: Option<String>) -> Result<ImportRep
                                 if !own.is_default() {
                                     adjust.push(Adjusted { of: Target::Note, how: own });
                                 }
-                                raws.push(Raw { adjust, start: pos.max(0) as u32, ticks: real.max(0) as u32, pitches, rest, tie, tup, extras, dynamic: pending_dyn.take(), articulations, strings: if staves[si].tab { note_strings } else { Vec::new() }, text: pending_text.take(), tech: tech_read, system_text: pending_system.take(), expression: pending_expression.take(), stem: text_of(el, "StemDirection").and_then(|t| StemDir::from_name(&t)).or(pending_stem.take()), beam: text_of(el, "BeamMode").and_then(|t| BeamMode::from_mscx(&t)), file_beam: None, fermata: pending_fermata.take().map(|f| f.0), breath: None, grace: Some(std::mem::take(&mut pending_grace)).filter(|_| !rest).unwrap_or_default(), arpeggio: el.children().find_map(|c| match native_effect(c) { Some(Native::Arpeggio(a)) => Some(a), _ => None }), tremolo: el.children().find_map(|c| match native_effect(c) { Some(Native::Tremolo(t)) => Some(t), _ => None }), gliss: el.children().filter(|c| c.has_tag_name("Note") && !staves[si].tab).flat_map(|note| note.children()).find(|c| c.has_tag_name("Spanner") && c.attribute("type") == Some("Glissando") && child(*c, "next").is_some()).map(|c| if child(c, "Glissando").and_then(|g| text_of(g, "subtype")).as_deref() == Some("1") { Gliss::Wavy } else { Gliss::Straight }), lyrics: if rest { Vec::new() } else { el.children().filter_map(|c| lyric_of(c)).map(|(mut l, ext)| { if ext > 0 { l.extend_to = Some(SpPos { measure: mi, tick: (pos + real + ext as i64).max(0) as u32 }); } l }).collect() } });
+                                raws.push(Raw { cross: int_of(el, "move").or_else(|| int_of(el, "staffMove")).unwrap_or(0).clamp(-3, 3) as i8, adjust, start: pos.max(0) as u32, ticks: real.max(0) as u32, pitches, rest, tie, tup, extras, dynamic: pending_dyn.take(), articulations, strings: if staves[si].tab { note_strings } else { Vec::new() }, text: pending_text.take(), tech: tech_read, system_text: pending_system.take(), expression: pending_expression.take(), stem: text_of(el, "StemDirection").and_then(|t| StemDir::from_name(&t)).or(pending_stem.take()), beam: text_of(el, "BeamMode").and_then(|t| BeamMode::from_mscx(&t)), file_beam: None, fermata: pending_fermata.take().map(|f| f.0), breath: None, grace: Some(std::mem::take(&mut pending_grace)).filter(|_| !rest).unwrap_or_default(), arpeggio: el.children().find_map(|c| match native_effect(c) { Some(Native::Arpeggio(a)) => Some(a), _ => None }), tremolo: el.children().find_map(|c| match native_effect(c) { Some(Native::Tremolo(t)) => Some(t), _ => None }), gliss: el.children().filter(|c| c.has_tag_name("Note") && !staves[si].tab).flat_map(|note| note.children()).find(|c| c.has_tag_name("Spanner") && c.attribute("type") == Some("Glissando") && child(*c, "next").is_some()).map(|c| if child(c, "Glissando").and_then(|g| text_of(g, "subtype")).as_deref() == Some("1") { Gliss::Wavy } else { Gliss::Straight }), lyrics: if rest { Vec::new() } else { el.children().filter_map(|c| lyric_of(c)).map(|(mut l, ext)| { if ext > 0 { l.extend_to = Some(SpPos { measure: mi, tick: (pos + real + ext as i64).max(0) as u32 }); } l }).collect() } });
                             }
                             pos += real;
                         }
@@ -1463,6 +1463,7 @@ pub fn import_mscx_styled(text: &str, style: Option<String>) -> Result<ImportRep
         }
     }
     score.unify_instruments();
+    score.drop_lost_crosses();
     apply_brackets(&mut score, &staves, &staff_of_part);
     score.unify_repeats();
 

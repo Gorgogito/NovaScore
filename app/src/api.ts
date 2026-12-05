@@ -148,6 +148,7 @@ export const api = {
   setPage: (page: PageSetup | null) => invoke<Score>("set_page", { page }),
   toggleBreak: (measure: number, kind: LayoutBreak) => invoke<Score>("toggle_break", { measure, kind }),
   setNumbering: (kind: Numbering) => invoke<Score>("set_numbering", { kind }),
+  moveToStaff: (refs: EventRef[], up: boolean) => invoke<Score>("move_to_staff", { refs, up }),
   setStem: (events: EventRef[], dir: StemDir | null) => invoke<Score>("set_stem", { events, dir }),
   setBeam: (events: EventRef[], mode: BeamMode | null) => invoke<Score>("set_beam", { events, mode }),
   toggleEffect: (events: EventRef[], kind: EffectKind) => invoke<Score>("toggle_effect", { events, kind }),

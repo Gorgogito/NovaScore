@@ -9,7 +9,7 @@ import { followScroll, systemsInBand } from "./viewport";
 import { adjustOf, look, sameMark } from "./adjust";
 import { expand, fontOf, textAttrs } from "./textStyle";
 import { headY, keys, printedTempos, rehearsalWidth, slurHeight, systemTexts, tempoX, tickX } from "./engrave";
-import { BEAM_T, HEAD_W, computeBeams, flagsOf, type BeamGeo } from "./beams";
+import { BEAM_T, HEAD_W, computeBeams, crossLane, flagsOf, type BeamGeo } from "./beams";
 
 const g = (cp: number) => String.fromCodePoint(cp);
 const g2 = g;
@@ -193,7 +193,7 @@ export function ScoreView(props: Props) {
         const p = pt.matrixTransform(svg.getScreenCTM()!.inverse());
         const tabOnly = !!props.score.parts[lane.part].tab_only;
         const pos = Math.round((top + STAFF_H - p.y) / (SP / 2));
-        props.onPick(lane.part, lane.voice, m.index, le.ev.start, tabOnly ? null : pos, e.shiftKey, e.ctrlKey || e.metaKey);
+        props.onPick(lane.part, lane.voice, m.index, le.ev.start, tabOnly || le.cross ? null : pos, e.shiftKey, e.ctrlKey || e.metaKey);
         const grace = le.graces.findIndex((x) => p.x >= le.x + x.dx - 2 && p.x <= le.x + x.dx + HEAD_W * GRACE_SCALE + 2);
         if (grace >= 0 && !props.inputMode && !e.shiftKey && !e.ctrlKey && !e.metaKey) {
           props.onGrace?.(grace);
@@ -233,7 +233,7 @@ export function ScoreView(props: Props) {
     const k = GRACE_SCALE;
     const size = String(SP * 4 * k);
     const w = HEAD_W * k;
-    const bottomY = top + STAFF_H;
+    const bottomY = top + STAFF_H + (le.dy ?? 0);
     const notes = le.graces.map((g, i) => {
       const x = le.x + g.dx;
       const heads = graces[i].pitches.map((p) => ({ pos: staffIdx(percussion, p) - le.bottom, y: bottomY - (staffIdx(percussion, p) - le.bottom) * (SP / 2), x: percussion && DRUM_X.has(pitchMidi(p)) }));
@@ -324,7 +324,8 @@ export function ScoreView(props: Props) {
     const partIdx = lane.part;
     const ev = le.ev;
     const part = props.score.parts[partIdx];
-    const bottomY = top + STAFF_H;
+    // the bottom line of the staff it is written on
+    const bottomY = top + STAFF_H + (le.dy ?? 0);
     const bottomIdx = le.bottom;
     // each note of a two-note tremolo is written with twice its length
     const { base, dots } = baseOf(le.pair ? 2 * ev.ticks : notatedTicks(ev));
@@ -486,7 +487,7 @@ export function ScoreView(props: Props) {
           // beams between the two notes of a tremolo, drawn from the first
           if (le.pair !== "first" || !next || next.ev.kind !== "note") return null;
           const strokes = tremoloPair(ev, next.ev) ?? 0;
-          const ys = next.ev.pitches.map((p) => bottomY - (staffIdx(part.percussion, p) - next.bottom) * (SP / 2));
+          const ys = next.ev.pitches.map((p) => top + STAFF_H + (next.dy ?? 0) - (staffIdx(part.percussion, p) - next.bottom) * (SP / 2));
           const x1 = hasStem ? sx : le.x + headW + 3;
           const x2 = hasStem ? (up ? next.x + headW - 0.6 : next.x + 0.6) : next.x - 3;
           const y1 = !hasStem ? (topY + botY) / 2 : tipY;
@@ -510,7 +511,7 @@ export function ScoreView(props: Props) {
           if (!nextInSystem || nextInSystem.ev.kind !== "note") return !nextInSystem && next?.ev.kind === "note" ? glissLine(x1, from.y, Math.max(x1 + 14, m.x + m.width - 4), from.y, ev.gliss === "wavy", color()) : null;
           const to = Math.max(...nextInSystem.ev.pitches.map((p) => staffIdx(part.percussion, p)));
           const x2 = nextInSystem.x - 3 - (nextInSystem.accCols ? 10 * nextInSystem.accCols : 0);
-          return glissLine(x1, from.y, Math.max(x1 + 10, x2), bottomY - (to - nextInSystem.bottom) * (SP / 2), ev.gliss === "wavy", color());
+          return glissLine(x1, from.y, Math.max(x1 + 10, x2), top + STAFF_H + (nextInSystem.dy ?? 0) - (to - nextInSystem.bottom) * (SP / 2), ev.gliss === "wavy", color());
         })()}
         <For each={ledgers}>
           {(ly) => (
@@ -645,7 +646,7 @@ export function ScoreView(props: Props) {
           bots.push(top + 3 * SP);
           return;
         }
-        const ys = le.ev.pitches.map((p) => bottomY - (staffIdx(part.percussion, p) - le.bottom) * (SP / 2));
+        const ys = le.ev.pitches.map((p) => bottomY + (le.dy ?? 0) - (staffIdx(part.percussion, p) - le.bottom) * (SP / 2));
         const topY = Math.min(...ys);
         const botY = Math.max(...ys);
         const stem = baseOf(notatedTicks(le.ev)).base < 1920;
@@ -687,7 +688,8 @@ export function ScoreView(props: Props) {
       const tops = props.layout.staffTops(sys);
       sys.measures.forEach((m) => {
         measures.set(m.index, { sys: si, x: m.x, w: m.width, h: m.headerW, first: m.firstInSystem });
-        for (const lane of m.lanes) {
+        for (const own of m.lanes) {
+          const lane = crossLane(own, tops);
           const part = props.score.parts[lane.part];
           const top = tops[lane.part];
           const bottomY = top + STAFF_H;
@@ -695,7 +697,7 @@ export function ScoreView(props: Props) {
             let yTop = top + 2 * SP;
             let yBot = yTop;
             if (le.ev.kind === "note") {
-              const ys = le.ev.pitches.map((p) => bottomY - (staffIdx(part.percussion, p) - le.bottom) * (SP / 2));
+              const ys = le.ev.pitches.map((p) => bottomY + (le.dy ?? 0) - (staffIdx(part.percussion, p) - le.bottom) * (SP / 2));
               yTop = Math.min(...ys);
               yBot = Math.max(...ys);
             }
@@ -1483,7 +1485,8 @@ export function ScoreView(props: Props) {
                             return (
                               <g>
                                 <For each={part.tab_only ? [] : lanes}>
-                                  {(lane) => {
+                                  {(own) => {
+                                    const lane = crossLane(own, tops);
                                     const geo = computeBeams(lane, top, part.percussion);
                                     return (
                                       <g>
@@ -1621,6 +1624,25 @@ export function ScoreView(props: Props) {
             );
           };
           return <Show when={drawn(index())}>{untrack(content)}</Show>;
+        }}
+      </For>
+      {/* notes written on another staff are picked where they are drawn */}
+      <For each={props.layout.systems}>
+        {(sys) => {
+          if (sys.hidden) return null;
+          const tops = props.layout.staffTops(sys);
+          return sys.measures.flatMap((m) =>
+            m.lanes.flatMap((lane) =>
+              crossLane(lane, tops).events.filter((le) => le.cross && le.ev.kind === "note").map((le) => {
+                const ev = le.ev as EventData & { kind: "note" };
+                const ys = ev.pitches.map((p) => tops[lane.part] + STAFF_H + le.dy! - (staffIdx(false, p) - le.bottom) * (SP / 2));
+                return (
+                  <rect class="cross-hit" x={le.x - 2} y={Math.min(...ys) - 6} width={HEAD_W + 4} height={Math.max(...ys) - Math.min(...ys) + 12} fill="transparent" style={{ cursor: "pointer" }}
+                    onMouseDown={(e) => props.onPick(lane.part, lane.voice, m.index, ev.start, null, e.shiftKey, e.ctrlKey || e.metaKey)} />
+                );
+              }),
+            ),
+          );
         }}
       </For>
       <For each={props.score.parts}>{(p, pi) => <For each={p.spanners ?? []}>{(sp) => renderSpanner(pi(), sp)}</For>}</For>

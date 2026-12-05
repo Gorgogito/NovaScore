@@ -183,6 +183,8 @@ struct Marks {
     oct: i32,
     /// Melisma lengths in ticks past the end of this event, per verse.
     lyric_ext: Vec<(u8, u32)>,
+    /// Staves up or down the chord is written on.
+    cross: i8,
     /// Transposition of the part: notes also carry the written spelling (`tpc2`).
     transpose: Option<Transpose>,
     /// Tablature position of each pitch (ascending): string (MuseScore counts from 0 at the highest) and fret.
@@ -231,6 +233,11 @@ fn compute_marks(score: &Score, part: &Part, voice: usize, mi: usize, evs: &[Eve
     for m in &mut marks {
         m.transpose = part.transpose_at(mi);
         m.tab_staff = part.tab_staff;
+    }
+    if let Some(pi) = score.parts.iter().position(|q| std::ptr::eq(q, part)) {
+        for (i, e) in evs.iter().enumerate() {
+            marks[i].cross = score.cross_target(pi, e.cross).map_or(0, |_| e.cross);
+        }
     }
     if part.tuning.is_some() {
         if let Some(pi) = score.parts.iter().position(|q| std::ptr::eq(q, part)) {
@@ -565,6 +572,9 @@ fn write_event(out: &mut String, evs: &[Event], i: usize, voice: usize, mlen: u3
             let _ = writeln!(out, "{indent}<Chord>");
             if let Some(b) = e.beam {
                 let _ = writeln!(out, "{indent}  <BeamMode>{}</BeamMode>", b.mscx());
+            }
+            if mk.cross != 0 {
+                let _ = writeln!(out, "{indent}  <staffMove>{}</staffMove>", mk.cross);
             }
             let _ = write!(out, "{dots_xml}{indent}  <durationType>{dtype}</durationType>\n");
             if let Some(d) = e.stem {

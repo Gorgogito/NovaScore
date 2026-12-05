@@ -494,6 +494,13 @@ La fase 3 (grabado y página) va en cuatro bloques: **a** página y saltos (hech
 - Verificado: núcleo, `tests/ui/parts.test.js`, PDF y MuseScore 4.6 (`.mscz` y MusicXML, en los dos sentidos; `samples/cambio-instrumento.musicxml`). Sin probar a oído el cambio de sonido.
 - Límites: en un pentagrama oculto no se puede ver lo que se escriba hasta desactivar la opción; la exportación MIDI importada no recupera los cambios.
 
+### Paridad con MuseScore, fase 4 (c): notación cruzada (2026-12-05)
+- `Event.cross` (-1 arriba, +1 abajo): la nota sigue en su voz y su pentagrama de origen, solo se dibuja en el otro. `Score::cross_target` (solo dentro de un instrumento con altura), `move_to_staff`, `drop_lost_crosses`. Órdenes «Pasar al pentagrama de arriba/abajo» (Ctrl+Mayús+↑/↓, Añadir › Notación cruzada).
+- Dibujo: `layout.ts` usa la clave del pentagrama de destino; `beams.ts` (`crossLane`) calcula la distancia vertical al dibujar y, si una viga une los dos pentagramas, la pone horizontal en medio. Lo cruzado no reserva espacio en `engrave.ts`. Un área transparente (`.cross-hit`) permite elegirlas donde están.
+- `.mscz`: `<staffMove>` (con `<move>` MuseScore lo ignora). MusicXML: la voz conserva su número y cambia `<staff>`; al leer, `voice_homes` decide el pentagrama de origen de cada voz.
+- Verificado: núcleo, `tests/ui/cross.test.js`, PDF y MuseScore 4.6 en los dos sentidos (`samples/notacion-cruzada.musicxml`).
+- Límites: no se pasan notas sueltas de un acorde; alteraciones calculadas en el pentagrama de origen; sin ajuste de la inclinación de las vigas cruzadas; no se evita el choque de lo cruzado con silencios, dinámicas u otras voces del pentagrama de destino. NovaScore agrupa las corcheas por pulso y MuseScore (en 4/4) de cuatro en cuatro, así que una misma pieza puede cruzar la viga en uno y no en el otro.
+
 ### Requisitos de hardware orientativos
 Basic Pitch: CPU, ~1–2 GB RAM. Demucs/MT3/piano de alta precisión: GPU NVIDIA con ≥6–8 GB VRAM recomendable. Audiveris: Java 17+, ~2 GB RAM.
 

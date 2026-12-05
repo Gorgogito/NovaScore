@@ -47,7 +47,7 @@ export type HoldKind = "normal" | "angled" | "square" | "comma" | "caesura";
 export type Tech = "hammer" | "slide" | { bend: number };
 export type EventData = { start: number; ticks: number; tuplet?: Tuplet; dynamic?: string; articulations?: ArticKind[]; lyrics?: Lyric[]; text?: string; strings?: number[]; tech?: Tech; fermata?: FermataKind; breath?: BreathKind; grace?: Grace[]; arpeggio?: "normal" | "up" | "down"; tremolo?: { single: number } | { pair: number }; gliss?: "straight" | "wavy"; stem?: StemDir; beam?: BeamMode; system_text?: string; expression?: string;
   /** Elements of the event drawn differently from usual. */
-  adjust?: (Adjust & { of: AdjustTarget })[]; /** Set by `displayScore` on tablature parts: the sounding MIDI pitches (the drawn ones are shifted). */ snd?: number[] } & (
+  adjust?: (Adjust & { of: AdjustTarget })[]; /** Set by `displayScore` on tablature parts: the sounding MIDI pitches (the drawn ones are shifted). */ snd?: number[]; /** Written on the staff above (-1) or below (1) of its instrument. */ cross?: number } & (
   | { kind: "note"; pitches: Pitch[]; tie: boolean }
   | { kind: "rest" }
 );

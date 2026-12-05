@@ -12,6 +12,22 @@ export interface BeamGeo {
   lines: { x1: number; y1: number; x2: number; y2: number }[];
 }
 
+/** The lane as it is drawn when some of its notes are written on another staff: how far each one is from its own, and
+ *  which way the stems of a beam shared by two staves go. `tops` are the staves of the system. */
+export function crossLane(lane: LLane, tops: number[]): LLane {
+  if (!lane.events.some((e) => e.cross)) return lane;
+  const events = lane.events.map((le) => (le.cross ? { ...le, dy: tops[lane.part + le.cross] - tops[lane.part] } : le));
+  const beams = lane.beams.map((b) => {
+    const group = events.slice(b.from, b.to + 1).filter((e) => e.ev.kind === "note");
+    const high = Math.min(...group.map((e) => e.dy ?? 0));
+    if (group.every((e) => (e.dy ?? 0) === high)) return b;
+    // from the upper staff the stems go down to the beam, from the lower one up
+    for (let k = b.from; k <= b.to; k++) events[k] = { ...events[k], stemUp: (events[k].dy ?? 0) > high };
+    return { ...b, knee: true };
+  });
+  return { ...lane, events, beams };
+}
+
 /** Compute beam lines and stem tips for the groups of one staff in one measure. */
 export function computeBeams(lane: LLane, top: number, percussion: boolean): BeamGeo {
   const evs = lane.events;
@@ -19,6 +35,32 @@ export function computeBeams(lane: LLane, top: number, percussion: boolean): Bea
   const geo: BeamGeo = { tips: new Map(), lines: [] };
   const yOf = (idx: number, bottomIdx: number) => bottomY - (idx - bottomIdx) * (SP / 2);
   const stemX = (le: LEvent, up: boolean) => (up ? le.x + HEAD_W - 0.6 : le.x + 0.6);
+
+  /** A beam between two staves: level, halfway between the notes above it and those below. */
+  const kneeBeam = (idxs: number[]) => {
+    const heads = (k: number) => {
+      const ev = evs[k].ev;
+      return ev.kind === "note" ? ev.pitches.map((p) => yOf(staffIdx(percussion, p), evs[k].bottom) + (evs[k].dy ?? 0)) : [];
+    };
+    const above = idxs.filter((k) => !evs[k].stemUp).flatMap(heads);
+    const below = idxs.filter((k) => evs[k].stemUp).flatMap(heads);
+    const y = (Math.max(...above) + Math.min(...below)) / 2;
+    const xs = idxs.map((k) => stemX(evs[k], evs[k].stemUp));
+    const flags = idxs.map((k) => flagsOf(baseOf(notatedTicks(evs[k].ev)).base));
+    // the other beams hang under the first, so the stems that come from above reach the last of theirs
+    idxs.forEach((k, i) => geo.tips.set(k, evs[k].stemUp ? y : y + (flags[i] - 1) * 1.5 * BEAM_T));
+    for (let lv = 0; lv < Math.max(...flags); lv++) {
+      const at = y + lv * 1.5 * BEAM_T;
+      for (let i = 0; i < idxs.length; i++) {
+        if (flags[i] <= lv) continue;
+        let j = i;
+        while (j + 1 < idxs.length && flags[j + 1] > lv) j++;
+        const [xa, xb] = i !== j ? [xs[i], xs[j]] : i < idxs.length - 1 ? [xs[i], xs[i] + 7] : [xs[i] - 7, xs[i]];
+        geo.lines.push({ x1: xa - 0.6, y1: at, x2: xb + 0.6, y2: at });
+        i = j;
+      }
+    }
+  };
 
   lane.beams.forEach((b: LBeam) => {
     const idxs: number[] = [];
@@ -29,8 +71,9 @@ export function computeBeams(lane: LLane, top: number, percussion: boolean): Bea
       const ev = evs[k].ev;
       if (ev.kind !== "note") return 0;
       const ids = ev.pitches.map((p) => staffIdx(percussion, p));
-      return yOf(up ? Math.max(...ids) : Math.min(...ids), evs[k].bottom);
+      return yOf(up ? Math.max(...ids) : Math.min(...ids), evs[k].bottom) + (evs[k].dy ?? 0);
     };
+    if (b.knee) return kneeBeam(idxs);
     const xs = idxs.map((k) => stemX(evs[k], up));
     const x1 = xs[0];
     const x2 = xs[xs.length - 1];

@@ -39,6 +39,7 @@ export function buildMenus(registry: Registry): Menu[] {
         { label: "Texto", items: ["text.staff", "text.system", "text.expression", "text.rehearsal", "text.frame", S, "text.lyrics", "text.chord"] },
         "instrument.change",
         { label: "Plicas y vigas", items: ["stem.flip", "stem.up", "stem.down", "stem.auto", S, ...group("beam.")] },
+        { label: "Notación cruzada", items: ["staff.up", "staff.down"] },
         { label: "Tablatura", items: ["tab.fret", "tab.hammer", "tab.slide", ...group("tab.bend.")] },
       ],
     },

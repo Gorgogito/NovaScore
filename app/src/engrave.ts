@@ -2,7 +2,7 @@
 // how far each mark has to move from its usual place (`LayoutResult.shifts`), and then how far apart the staves and
 // the systems must be. Marks that are clear where they are do not move. The usual places are the ones of `ScoreView`.
 import { textScale } from "./textStyle";
-import { computeBeams, flagsOf, HEAD_W } from "./beams";
+import { computeBeams, crossLane, flagsOf, HEAD_W } from "./beams";
 import { ORNAMENT_GLYPH } from "./glyphs";
 import { baseOf, lyricWidth, LYRIC_LINE, SP, STAFF_H, staffIdx, tabHeight, TAB_LYRIC_DY, type LayoutResult, type LEvent, type LLane, type LMeasure, type LSystem } from "./layout";
 import { pageDrop } from "./paginate";
@@ -76,7 +76,8 @@ interface Placed {
 }
 
 /** Add the boxes of one measure of a voice and remember where its events are. */
-function addLane(sky: Skyline, score: Score, lane: LLane, m: LMeasure, sys: number, events: Map<string, Placed>) {
+function addLane(sky: Skyline, score: Score, own: LLane, tops: number[], m: LMeasure, sys: number, events: Map<string, Placed>) {
+  const lane = crossLane(own, tops);
   const percussion = !!score.parts[lane.part].percussion;
   const geo = computeBeams(lane, 0, percussion);
   lane.events.forEach((le: LEvent, k) => {
@@ -87,9 +88,14 @@ function addLane(sky: Skyline, score: Score, lane: LLane, m: LMeasure, sys: numb
       if (ev.fermata) sky.add(le.x - 6, le.x + 18, -22, -6);
       return;
     }
-    const ys = ev.pitches.map((p) => STAFF_H - (staffIdx(percussion, p) - le.bottom) * (SP / 2));
+    const ys = ev.pitches.map((p) => STAFF_H + (le.dy ?? 0) - (staffIdx(percussion, p) - le.bottom) * (SP / 2));
     const yTop = Math.min(...ys);
     const yBot = Math.max(...ys);
+    // written on another staff: it takes no room of its own staff (that would only push the two apart)
+    if (le.cross) {
+      events.set(key, { x: le.x, up: le.stemUp, yTop, yBot, top: yTop - 5, bottom: yBot + 5, sys });
+      return;
+    }
     const base = baseOf(le.pair ? 2 * ev.ticks : notatedTicks(ev)).base;
     const headW = base >= 1920 ? 17 : HEAD_W;
     const up = le.stemUp;
@@ -134,7 +140,8 @@ function addLane(sky: Skyline, score: Score, lane: LLane, m: LMeasure, sys: numb
     if (ev.breath) sky.add(le.slotX + le.slotW - 14, le.slotX + le.slotW, -16, 4);
     events.set(key, { x: le.x, up, yTop, yBot, top, bottom, sys });
   });
-  for (const l of geo.lines) sky.add(l.x1, l.x2, Math.min(l.y1, l.y2) - 3, Math.max(l.y1, l.y2) + 3);
+  // a beam that goes to another staff is between the two
+  if (!lane.events.some((e) => e.cross)) for (const l of geo.lines) sky.add(l.x1, l.x2, Math.min(l.y1, l.y2) - 3, Math.max(l.y1, l.y2) + 3);
 
   // tuplet numbers and brackets
   const groups = new Map<string, number[]>();
@@ -197,7 +204,7 @@ export function engrave(score: Score, layout: LayoutResult): LayoutResult {
     }
     for (const m of sys.measures) {
       measures.set(m.index, { sys: si, m });
-      for (const lane of m.lanes) addLane(skies[si][lane.part], score, lane, m, si, events);
+      for (const lane of m.lanes) addLane(skies[si][lane.part], score, lane, layout.staffTops(sys), m, si, events);
       // the name of the instrument a player changes to, where `ScoreView` writes it
       score.parts.forEach((part, pi) => {
         const change = !part.joined && !sys.off?.[pi] && part.instrument_changes?.find((c) => c.measure === m.index);

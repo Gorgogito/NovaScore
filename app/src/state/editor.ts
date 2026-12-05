@@ -704,6 +704,10 @@ export function createEditor() {
     const next = dir === "flip" ? ((e?.stem ? e.stem === "up" : drawnUp) ? "down" : "up") : dir;
     if (!(await run(api.setStem(many()?.refs ?? [toRef(cursor())], next)))) setStatus("La dirección de la plica se elige sobre notas.");
   };
+  /** Write the selected notes on the staff above or below of their instrument. */
+  const moveStaff = async (up: boolean) => {
+    await run(api.moveToStaff(many()?.refs ?? [toRef(cursor())], up));
+  };
   const setBeam = async (mode: BeamMode | null) => {
     if (!(await run(api.setBeam(many()?.refs ?? [toRef(cursor())], mode)))) setStatus("Las vigas se eligen sobre notas.");
   };
@@ -953,7 +957,7 @@ export function createEditor() {
     setLastMidi, status, setStatus, dirty, setDirty, newInstrument, setNewInstrument, transposeScope, setTransposeScope,
     shown, layout, ticks, selection, mark, clearSelection, selectMeasure, selectAll, extendStaff, extendToEnd, selectMark, deleteMark, adjust, adjustMark, setFrame, insertFrame, apply, run, goToStart, cursorEvent, positions, move, moveWithSelection,
     enterSounding, enterLetter, enterMidi, dragPitch, enterRest, toggleInputMode, toggleInputModeByKey, toggleAlter, enharmonic, chosenPitch, chosenIndex, stepInChord, targetNote, addToChord, toggleTie,
-    deleteAtCursor, deleteBackwards, addSpanner, setDynamic, toggleArtic, pageView, setPageView, toggleHold, toggleEffect, setStem, setBeam, addGrace, toggleGraceSlur, chooseGrace, chosenGrace, stepGrace, addVolta, toggleRepeat, toggleMarker, setJump, removeSpanners,
+    deleteAtCursor, deleteBackwards, addSpanner, setDynamic, toggleArtic, pageView, setPageView, toggleHold, toggleEffect, moveStaff, setStem, setBeam, addGrace, toggleGraceSlur, chooseGrace, chosenGrace, stepGrace, addVolta, toggleRepeat, toggleMarker, setJump, removeSpanners,
     copy, cut, paste, repeatSelection, insertMeasure, deleteMeasures, setVoice, makeTuplet, clearTuplet, transpose, transposeRange, onPick, cycleString, selectPart, addInstrument,
   };
 }
