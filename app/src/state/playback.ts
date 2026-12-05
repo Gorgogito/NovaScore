@@ -18,6 +18,28 @@ export function createPlayback(ed: Editor) {
   const player = new Player();
   onCleanup(() => player.stop());
 
+  /** The user's SoundFont (a path), remembered between sessions. */
+  const [soundfont, setSoundfontSignal] = createSignal(stored("soundfont") || null);
+  const fileName = (path: string) => path.split(/[\\/]/).pop() ?? path;
+  const loadSoundfont = async (path: string | null) => {
+    let failure: unknown;
+    await player.useSoundFont(path ? () => api.readSoundfont(path) : null, (e) => {
+      failure = e;
+      ed.setStatus(`No se pudo usar el SoundFont «${fileName(path ?? "")}»: ${e}. Suena el incluido.`);
+    });
+    return failure === undefined;
+  };
+  void loadSoundfont(soundfont());
+  const setSoundfont = async (path: string | null) => {
+    if (isPlaying()) await toggle();
+    // before anything has sounded the synthesizer is not there yet: load it to know whether the file is good
+    if (path) await player.init();
+    if (!(await loadSoundfont(path))) return;
+    setSoundfontSignal(path);
+    store("soundfont", path ?? "");
+    ed.setStatus(path ? `SoundFont: ${fileName(path)}. Lo que no tenga suena con el incluido.` : "Suena el SoundFont incluido.");
+  };
+
   /** Warm up the synthesizer and SoundFont in the background. */
   const init = () => {
     player.init().then(() => ed.setStatus((s) => (s.startsWith("Pulsa N") ? "Sonidos cargados. " + s : s))).catch((e) => ed.setStatus(`Sonido no disponible: ${e}`));
@@ -85,7 +107,7 @@ export function createPlayback(ed: Editor) {
 
   const key = (midi: number, velocity: number, program: number, percussion: boolean) => player.key(midi, velocity, program, percussion);
 
-  return { playing, isPlaying, init, toggle, key, metronome, toggleMetronome, countIn, toggleCountIn, loop, toggleLoop, speed, setSpeed };
+  return { playing, isPlaying, init, toggle, key, metronome, toggleMetronome, countIn, toggleCountIn, loop, toggleLoop, speed, setSpeed, soundfont, setSoundfont };
 }
 
 export type Playback = ReturnType<typeof createPlayback>;

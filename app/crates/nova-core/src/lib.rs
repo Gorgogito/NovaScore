@@ -20,6 +20,7 @@ pub mod effects;
 pub mod engraving;
 pub mod page;
 mod excerpts;
+pub mod swing;
 pub mod tempo;
 pub use tempo::TempoChange;
 pub use measures::{Barline, BarlineMark, MeasureLength};
@@ -610,6 +611,14 @@ pub struct Part {
     /// Mixer volume (MIDI CC7, 0-127).
     #[serde(default = "default_volume")]
     pub volume: u8,
+    /// Left to right (MIDI CC10): 0, 64 in the middle, 127.
+    #[serde(default = "centre", skip_serializing_if = "is_centre")]
+    pub pan: u8,
+    /// Sends to the reverb and chorus effects (MIDI CC91 and CC93).
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub reverb: u8,
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub chorus: u8,
     #[serde(default)]
     pub muted: bool,
     #[serde(default)]
@@ -776,6 +785,14 @@ pub struct MsOrigin {
     pub tuning: Option<Vec<u8>>,
 }
 
+pub const PAN_CENTRE: u8 = 64;
+fn centre() -> u8 {
+    PAN_CENTRE
+}
+fn is_centre(v: &u8) -> bool {
+    *v == PAN_CENTRE
+}
+
 fn default_volume() -> u8 {
     100
 }
@@ -786,7 +803,7 @@ impl Part {
     }
 
     pub fn new(name: impl Into<String>, clef: Clef, program: u8, measures: Vec<Measure>) -> Part {
-        Part { name: name.into(), excerpt: None, clef, program, volume: default_volume(), muted: false, solo: false, percussion: false, ms: None, transpose: None, instrument_changes: Vec::new(), tuning: None, tab_only: false, tab_staff: false, key: None, spanners: Vec::new(), clef_changes: Vec::new(), joined: false, group: None, in_group: false, measures }
+        Part { name: name.into(), excerpt: None, clef, program, volume: default_volume(), pan: PAN_CENTRE, reverb: 0, chorus: 0, muted: false, solo: false, percussion: false, ms: None, transpose: None, instrument_changes: Vec::new(), tuning: None, tab_only: false, tab_staff: false, key: None, spanners: Vec::new(), clef_changes: Vec::new(), joined: false, group: None, in_group: false, measures }
     }
 }
 
@@ -797,6 +814,9 @@ pub struct PartUpdate {
     pub clef: Option<Clef>,
     pub program: Option<u8>,
     pub volume: Option<u8>,
+    pub pan: Option<u8>,
+    pub reverb: Option<u8>,
+    pub chorus: Option<u8>,
     pub muted: Option<bool>,
     pub solo: Option<bool>,
     pub percussion: Option<bool>,
@@ -877,6 +897,9 @@ pub struct Score {
     /// Later tempo changes, sorted by position.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub tempo_changes: Vec<TempoChange>,
+    /// Where the swing changes, sorted by position; straight until the first one.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub swing: Vec<swing::Swing>,
     pub parts: Vec<Part>,
     /// Style settings (`score_style.mss`) of the MuseScore file this score came from.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -1046,6 +1069,7 @@ impl Score {
             key_changes: Vec::new(),
             tempo: 100,
             tempo_changes: Vec::new(),
+            swing: Vec::new(),
             measure_lengths: Vec::new(),
             barlines: Vec::new(),
             ms_style: None,
@@ -1677,6 +1701,14 @@ impl Score {
         for c in &other.tempo_changes {
             self.tempo_changes.push(TempoChange { measure: c.measure + n0, ..*c });
         }
+        // what the appended piece sounded like from its start
+        let first = other.swing_at(0, 0);
+        if first != self.swing_at(n0, 0) {
+            self.swing.push(swing::Swing { measure: n0, tick: 0, unit: first.0, ratio: first.1 });
+        }
+        for c in other.swing.iter().filter(|c| (c.measure, c.tick) != (0, 0)) {
+            self.swing.push(swing::Swing { measure: c.measure + n0, ..*c });
+        }
         for b in &other.barlines {
             self.barlines.push(BarlineMark { measure: b.measure + n0, kind: b.kind });
         }
@@ -2092,6 +2124,15 @@ impl Score {
             }
             if let Some(v) = u.volume {
                 p.volume = v.min(127);
+            }
+            if let Some(v) = u.pan {
+                p.pan = v.min(127);
+            }
+            if let Some(v) = u.reverb {
+                p.reverb = v.min(127);
+            }
+            if let Some(v) = u.chorus {
+                p.chorus = v.min(127);
             }
             if let Some(v) = u.muted {
                 p.muted = v;

@@ -24,6 +24,9 @@ export class Player {
   private timer = 0;
   private channels = new Set<number>();
   private clicks = new Set<OscillatorNode>();
+  /** The user's own SoundFont, if any: its sounds take the place of the bundled ones it also has. */
+  private custom: (() => Promise<ArrayBuffer>) | null = null;
+  private customFailed: (error: unknown) => void = () => {};
 
   /** Load the synthesizer and SoundFont once. Safe to call repeatedly. */
   init(): Promise<void> {
@@ -36,6 +39,8 @@ export class Player {
       if (!res.ok) throw new Error(`No se pudo cargar el SoundFont (${res.status})`);
       await synth.soundBankManager.addSoundBank(await res.arrayBuffer(), "main");
       await synth.isReady;
+      // a SoundFont of the user's that cannot be loaded must not leave the app silent
+      if (this.custom) await this.addCustom(synth, this.custom).catch(this.customFailed);
       this.ctx = ctx;
       this.synth = synth;
     })().catch((e) => {
@@ -43,6 +48,30 @@ export class Player {
       throw e;
     });
     return this.loading;
+  }
+
+  /** Use a SoundFont of the user's (read by `source`), or only the bundled one (`null`). */
+  async useSoundFont(source: (() => Promise<ArrayBuffer>) | null, failed: (error: unknown) => void) {
+    const previous = this.custom;
+    this.custom = source;
+    this.customFailed = failed;
+    if (!this.loading) return;
+    await this.loading;
+    const synth = this.synth!;
+    this.synth?.stopAll(true);
+    if (source) {
+      await this.addCustom(synth, source).catch((e) => {
+        this.custom = previous;
+        failed(e);
+      });
+    } else if (previous && synth.soundBankManager.priorityOrder.includes("custom")) {
+      await synth.soundBankManager.deleteSoundBank("custom");
+    }
+  }
+
+  private async addCustom(synth: WorkletSynthesizer, source: () => Promise<ArrayBuffer>) {
+    await synth.soundBankManager.addSoundBank(await source(), "custom");
+    synth.soundBankManager.priorityOrder = ["custom", "main"];
   }
 
   /** The sounds come from the Rust core with ties already merged. */
@@ -53,7 +82,11 @@ export class Player {
     const synth = this.synth!;
     await ctx.resume();
 
-    score.parts.forEach((p, i) => synth.controllerChange(playback.channels[i], MIDIControllers.mainVolume, p.volume));
+    score.parts.forEach((p, i) => {
+      // all of them every time: a channel keeps what the last score left on it
+      const mix = [[MIDIControllers.mainVolume, p.volume], [MIDIControllers.pan, p.pan ?? 64], [MIDIControllers.reverbDepth, p.reverb ?? 0], [MIDIControllers.chorusDepth, p.chorus ?? 0]] as const;
+      for (const [controller, value] of mix) synth.controllerChange(playback.channels[i], controller, value);
+    });
     const { events, clicks, timeline, countIn, length, tail } = plan(score, playback, options);
     for (const e of events) this.channels.add(e.ch);
     const loop = options.loop && length > 0;

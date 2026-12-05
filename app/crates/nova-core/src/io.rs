@@ -277,9 +277,30 @@ pub fn sounds(score: &Score) -> Vec<Sound> {
       }
     }
     // Staccato and friends shorten notes, except those joined by a tie.
+    let mut gate_of: std::collections::HashMap<(usize, u32, i32), u32> = Default::default();
     for (i, written, gate) in gates {
+        gate_of.insert((out[i].part, written_at[i].0, out[i].midi), written);
         if out[i].ticks == written {
             out[i].ticks = ((written as f64 * gate).round() as u32).max(MIN_TICKS / 2);
+        }
+    }
+    // Swing: written positions stay; a note that starts or ends on a swung off-beat moves with it.
+    if !score.swing.is_empty() {
+        for (s, &(abs, voice)) in out.iter_mut().zip(&written_at) {
+            // tremolo strokes and grace notes are not written positions
+            if voice == usize::MAX {
+                continue;
+            }
+            let shift = |at: u32| {
+                let (m, t) = score.locate(at);
+                score.swing_shift(s.part, m, t)
+            };
+            let (from, written) = (shift(abs), s.ticks.max(1));
+            // a shortened note keeps its share of the swung length
+            let length = gate_of.get(&(s.part, abs, s.midi)).copied().unwrap_or(written).max(1);
+            let to = shift(abs + length);
+            s.start += from;
+            s.ticks = ((written as i64 * (length as i64 + to as i64 - from as i64)) / length as i64).max(1) as u32;
         }
     }
     // Trills: the note alternates with its upper neighbour in 32nd notes.
@@ -604,6 +625,13 @@ pub fn export_midi(score: &Score) -> Vec<u8> {
         }
         vlq(&mut d, 0);
         d.extend([0xb0 | ch, 7, part.volume & 0x7f]);
+        // pan and effects, only where they are not the usual ones
+        for (controller, value, usual) in [(10, part.pan, crate::PAN_CENTRE), (91, part.reverb, 0), (93, part.chorus, 0)] {
+            if value != usual {
+                vlq(&mut d, 0);
+                d.extend([0xb0 | ch, controller, value & 0x7f]);
+            }
+        }
         let mut last = 0;
         for (t, on, midi) in evs {
             let vel = vels.get(&(t, midi)).copied().unwrap_or(80) & 0x7f;
@@ -975,7 +1003,15 @@ pub fn export_musicxml(score: &Score) -> String {
         let all: Vec<(&str, u8)> = std::iter::once((p.name.as_str(), p.program)).chain(p.instrument_changes.iter().map(|c| (c.name.as_str(), c.program))).collect();
         let n = i + 1;
         let declared: String = all.iter().enumerate().map(|(k, (name, _))| format!("<score-instrument id=\"P{n}-I{}\"><instrument-name>{}</instrument-name></score-instrument>", k + 1, esc(name))).collect();
-        let midi: String = all.iter().enumerate().map(|(k, (_, program))| format!("<midi-instrument id=\"P{n}-I{}\"><midi-channel>{}</midi-channel><midi-program>{}</midi-program></midi-instrument>", k + 1, chans[first] as u32 + 1, *program as u32 + 1)).collect();
+        // volume as a percentage and pan in degrees, left negative
+        let mut mix = String::new();
+        if p.volume != 100 {
+            mix.push_str(&format!("<volume>{:.4}</volume>", p.volume as f64 * 100.0 / 127.0));
+        }
+        if p.pan != crate::PAN_CENTRE {
+            mix.push_str(&format!("<pan>{:.4}</pan>", (p.pan as f64 - 64.0) * 90.0 / 63.0));
+        }
+        let midi: String = all.iter().enumerate().map(|(k, (_, program))| format!("<midi-instrument id=\"P{n}-I{}\"><midi-channel>{}</midi-channel><midi-program>{}</midi-program>{mix}</midi-instrument>", k + 1, chans[first] as u32 + 1, *program as u32 + 1)).collect();
         let _ = writeln!(x, "    <score-part id=\"P{n}\"><part-name>{}</part-name>{declared}{midi}</score-part>", esc(&p.name));
         if families.iter().any(|(g, _)| g.end == r.end) {
             x.push_str("    <part-group type=\"stop\" number=\"1\"/>\n");
@@ -1118,6 +1154,9 @@ pub fn export_musicxml(score: &Score) -> String {
                 if pi == 0 && v == 0 {
                     for c in score.tempo_changes.iter().filter(|c| c.measure == mi && e.start <= c.tick && c.tick < e.start + e.ticks) {
                         x.push_str(&xml_tempo(c, c.tick - e.start));
+                    }
+                    for c in score.swing.iter().filter(|c| c.measure == mi && e.start <= c.tick && c.tick < e.start + e.ticks) {
+                        x.push_str(&xml_swing(c, c.tick - e.start));
                     }
                     // el acorde se escribe antes del evento que suena en su tick, con desplazamiento si cae a mitad
                     // MusicXML holds what is written, the symbols too
@@ -1436,6 +1475,29 @@ fn measure_reach(meas: roxmltree::Node, mut divisions: f64) -> i64 {
         max = max.max(pos);
     }
     max
+}
+
+/// A change of swing `offset` ticks after the current position.
+fn xml_swing(c: &crate::swing::Swing, offset: u32) -> String {
+    let swing = if c.unit == 0 {
+        "<straight/>".to_string()
+    } else {
+        format!("<first>{}</first><second>{}</second><swing-type>{}</swing-type>", c.ratio, 100 - c.ratio, crate::swing::unit_name(c.unit))
+    };
+    let off = if offset > 0 { format!("<offset>{offset}</offset>") } else { String::new() };
+    format!("      <sound><swing>{swing}</swing>{off}</sound>\n")
+}
+
+/// The swing a `<swing>` element asks for.
+fn swing_from(el: roxmltree::Node) -> (u32, u8) {
+    let value = |tag: &str| num_of(el, tag).filter(|&v| v > 0);
+    match (value("first"), value("second")) {
+        (Some(a), Some(b)) => {
+            let unit = crate::swing::unit_of(text_of(el, "swing-type").as_deref().unwrap_or("eighth"));
+            (unit, (100 * a / (a + b)).clamp(50, 75) as u8)
+        }
+        _ => (0, 60),
+    }
 }
 
 /// A tempo change `offset` ticks after the current position (a silent one is only a `<sound>`).
@@ -1761,6 +1823,7 @@ pub fn import_musicxml(text: &str) -> Result<ImportReport, String> {
     let mut time_map: std::collections::BTreeMap<usize, TimeSig> = Default::default();
     // (measure, tick) -> (tempo, silent)
     let mut tempo_marks: std::collections::BTreeMap<(usize, u32), (u32, bool)> = Default::default();
+    let mut swing_marks: std::collections::BTreeMap<(usize, u32), (u32, u8)> = Default::default();
     let mut dropped = 0usize;
 
     // Part names/programs.
@@ -2168,6 +2231,11 @@ pub fn import_musicxml(text: &str) -> Result<ImportReport, String> {
                         if let Some((n, r)) = el.descendants().find(|n| n.has_tag_name("rehearsal")).and_then(|n| Some((n, n.text()?.trim()))).filter(|(_, t)| !t.is_empty()) {
                             rehearsal_adjusts.entry(mi).or_insert_with(|| text_adjust_from(&n, 14, true, false));
                             rehearsals.entry(mi).or_insert_with(|| r.to_string());
+                        }
+                        if let Some(s) = el.descendants().find(|n| n.has_tag_name("swing")) {
+                            // inside `<sound>` the offset is its own; a `<direction>` has it beside it
+                            let offset = (num_of(el, "offset").unwrap_or(0) as f64 * PPQ as f64 / divisions).round() as i64;
+                            swing_marks.insert((mi, (pos + offset).max(0) as u32), swing_from(s));
                         }
                         let t = el
                             .descendants()
@@ -2593,6 +2661,8 @@ pub fn import_musicxml(text: &str) -> Result<ImportReport, String> {
         }
     }
     score.set_tempo_marks(tempo_marks, max_measures);
+    // straight at the start says nothing
+    score.swing = swing_marks.into_iter().filter(|&((m, t), (unit, _))| m < max_measures && !((m, t) == (0, 0) && unit == 0)).map(|((measure, tick), (unit, ratio))| crate::swing::Swing { measure, tick, unit, ratio }).collect();
     score.numbering = numbering;
     score.page = xml_page(root);
     // the final barline of the last measure is the usual one
@@ -2689,6 +2759,23 @@ pub fn import_musicxml(text: &str) -> Result<ImportReport, String> {
     }
     score.unify_instruments();
     score.drop_lost_crosses();
+    // volume (percentage) and pan (degrees) of the part list
+    for sp in root.descendants().filter(|n| n.has_tag_name("score-part")) {
+        let Some(&at) = sp.attribute("id").and_then(|id| first_staves.get(id)) else { continue };
+        let Some(midi) = sp.descendants().find(|n| n.has_tag_name("midi-instrument")) else { continue };
+        let value = |tag: &str| text_of(midi, tag).and_then(|t| t.trim().parse::<f64>().ok());
+        if at >= score.parts.len() {
+            continue;
+        }
+        for k in score.instrument_staves(at) {
+            if let Some(v) = value("volume") {
+                score.parts[k].volume = (v * 127.0 / 100.0).round().clamp(0.0, 127.0) as u8;
+            }
+            if let Some(v) = value("pan") {
+                score.parts[k].pan = (64.0 + v * 63.0 / 90.0).round().clamp(0.0, 127.0) as u8;
+            }
+        }
+    }
     for (from, to, group) in xml_groups(&root, &first_staves) {
         let _ = score.set_group(from, to, Some(group));
     }

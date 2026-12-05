@@ -224,6 +224,7 @@ impl Score {
         if !changed.is_empty() {
             style = Some(set_style_values(style.as_deref(), &changed));
         }
+        style = self.apply_swing_to_style(style);
         apply_text_styles(&self.text_styles, style)
     }
 

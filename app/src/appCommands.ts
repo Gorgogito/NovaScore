@@ -4,12 +4,13 @@ import { MIDI_MAX, type MidiInput } from "./state/midiTypes";
 import { api } from "./api";
 import { Command, createRegistry } from "./commands";
 import { BASE, DUR_LABEL, KEY_NAMES, LETTER_STEP, TIME_SIGS } from "./constants";
-import { clefAt, ArticKind, BeamMode, Numbering, BarlineKind, BreathKind, EffectKind, EventData, FermataKind, GraceKind, HoldKind, DYNAMICS, Jump, JUMP_TEXT, keyAt, SpannerKind, tempoMarkAt, timeAt } from "./types";
+import { clefAt, ArticKind, BeamMode, Numbering, BarlineKind, BreathKind, EffectKind, EventData, FermataKind, GraceKind, HoldKind, DYNAMICS, Jump, JUMP_TEXT, keyAt, SpannerKind, swingAt, tempoMarkAt, timeAt } from "./types";
 import type { Assistant } from "./state/assistant";
 import type { Editor } from "./state/editor";
 import type { Files } from "./state/files";
 import type { Fret } from "./state/fret";
 import { SPEEDS, type Playback } from "./state/playback";
+import { open } from "@tauri-apps/plugin-dialog";
 import type { TextEntry } from "./state/textEntry";
 
 export type Panel = "palettes" | "properties" | "instruments" | "assistant";
@@ -119,6 +120,17 @@ const NUMBERINGS: [Numbering, string][] = [["all", "En todos los compases"], ["s
 const BARLINES: [BarlineKind, string][] = [["double", "Barra doble"], ["final", "Barra final"], ["dashed", "Barra discontinua"], ["dotted", "Barra punteada"]];
 const BENDS = ["", "medio tono", "un tono", "tono y medio", "dos tonos"];
 
+/** Unit in ticks (0: straight), share of the first note of the pair, and menu label. */
+const SWINGS = [
+  [0, 60, "Recto (sin swing)"],
+  [240, 57, "Corcheas, suave (57 %)"],
+  [240, 60, "Corcheas, medio (60 %)"],
+  [240, 66, "Corcheas, atresillado (66 %)"],
+  [240, 72, "Corcheas, marcado (72 %)"],
+  [120, 57, "Semicorcheas, suave (57 %)"],
+  [120, 66, "Semicorcheas, atresillado (66 %)"],
+] as const;
+
 export function createAppCommands({ ed, files, assistant, fret, text, playback, zoom, setZoom, panel, setPanel, setHelp, setMeasureDialog, setScoreDialog, setPageDialog, setStyleDialog, setChangeDialog, midi }: AppContext) {
   const hasScore = () => !!ed.score();
   const guarded = (action: () => unknown) => () => files.guard(action);
@@ -194,6 +206,8 @@ export function createAppCommands({ ed, files, assistant, fret, text, playback, 
     ...([["palettes", "Paletas", "F9"], ["properties", "Propiedades", "F6"], ["instruments", "Instrumentos y mezclador", "F7"], ["assistant", "Asistente", "F8"]] as const).map(([id, label, key]): Command => ({ id: `view.${id}`, label, keys: [key], checked: () => panel() === id, run: () => setPanel(panel() === id ? null : id) })),
     { id: "help.shortcuts", label: "Atajos de teclado", keys: ["F1"], run: () => setHelp("shortcuts") },
     { id: "help.about", label: "Acerca de NovaScore", run: () => setHelp("about") },
+    { id: "sound.soundfont", label: "Elegir SoundFont…", title: "Un archivo .sf2, .sf3 o .dls para reproducir; lo que no tenga suena con el incluido", run: async () => { const path = await open({ multiple: false, filters: [{ name: "SoundFont", extensions: ["sf2", "sf3", "sfogg", "dls"] }] }); if (typeof path === "string") await playback.setSoundfont(path); } },
+    { id: "sound.soundfontDefault", label: "Volver al SoundFont incluido", enabled: () => !!playback.soundfont(), run: () => playback.setSoundfont(null) },
     { id: "play.rewind", label: "Ir al principio", title: "Ir al principio (Inicio)", keys: ["Home"], run: async () => { if (playback.isPlaying()) await playback.toggle(); ed.setCursor({ ...ed.cursor(), m: 0, start: 0 }); } },
     { id: "play.toggle", label: () => (playback.isPlaying() ? "■ Parar" : "▶ Reproducir"), title: "Reproducir (Espacio)", keys: ["Space"], checked: playback.isPlaying, run: playback.toggle },
     { id: "play.loop", label: "Repetir en bucle", button: "Bucle", title: "Repite los compases seleccionados o, sin selección, desde el cursor hasta el final", checked: playback.loop, run: playback.toggleLoop },
@@ -341,6 +355,7 @@ export function createAppCommands({ ed, files, assistant, fret, text, playback, 
       return { id: `time.set.${t}`, label: t, title: `Compás de ${t} desde el seleccionado hasta el siguiente cambio (si hay notas con otra duración se vacían)`, checked: () => hasScore() && timeAt(ed.score()!, ed.cursor().m).num === num && timeAt(ed.score()!, ed.cursor().m).den === den, run: () => ed.run(api.setTime(ed.cursor().m, num, den)) };
     }),
     ...([[60, "Lento"], [80, "Andante"], [100, "Moderato"], [120, "Allegro"], [144, "Vivace"], [176, "Presto"]] as const).map(([bpm, name]): Command => ({ id: `tempo.set.${bpm}`, label: `${name} ♩ = ${bpm}`, title: `${bpm} negras por minuto desde la nota seleccionada hasta el siguiente cambio`, checked: () => hasScore() && tempoMarkAt(ed.score()!, ed.cursor().m, ed.cursor().start).bpm === bpm, run: () => ed.run(api.setTempoAt(ed.cursor().m, ed.cursor().start, bpm)) })),
+    ...SWINGS.map(([unit, ratio, label]): Command => ({ id: `swing.${unit}.${ratio}`, label, title: "Desde el compás seleccionado hasta el siguiente cambio de swing. Solo cambia cómo suena", checked: () => hasScore() && swingAt(ed.score()!, ed.cursor().m).unit === unit && (!unit || swingAt(ed.score()!, ed.cursor().m).ratio === ratio), run: () => ed.run(api.setSwing(ed.cursor().m, unit, ratio)) })),
     { id: "tempo.remove", label: "Quitar cambio de tempo", title: "Quita el cambio de tempo del compás seleccionado", enabled: () => !!tempoHere(), run: () => { const c = tempoHere(); if (c) return ed.run(api.removeTempo(c.measure, c.tick)); } },
     ...([["treble", "Clave de sol"], ["bass", "Clave de fa"], ["alto", "Clave de do (contralto)"], ["tenor", "Clave de do (tenor)"]] as const).map(([clef, name]): Command => ({ id: `clef.set.${clef}`, label: name, title: `${name} desde la nota seleccionada hasta el siguiente cambio, solo en este instrumento (las notas no se mueven)`, enabled: () => !!part() && !part()!.percussion, checked: () => !!part() && clefAt(part()!, ed.cursor().m, ed.cursor().start) === clef, run: () => ed.run(api.setClefAt(ed.cursor().part, ed.cursor().m, ed.cursor().start, clef)) })),
     { id: "clef.remove", label: "Quitar cambio de clave", title: "Quita el cambio de clave del compás seleccionado en este instrumento", enabled: () => !!clefHere(), run: () => { const c = clefHere(); if (c) return ed.run(api.removeClef(ed.cursor().part, c.measure, c.tick)); } },

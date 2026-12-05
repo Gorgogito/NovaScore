@@ -147,6 +147,10 @@ button.primary { background: var(--accent); border-color: var(--accent); color: 
 .inst-mix button { width: 28px; padding: 3px 0; }
 .inst-mix button.solo { background: #d6a420; border-color: #d6a420; color: #111; }
 .inst-mix input[type=range] { flex: 1; min-width: 0; padding: 0; }
+.inst-effects { display: flex; flex-direction: column; gap: 2px; font-size: 12px; color: var(--text-dim); }
+.inst-effects label { display: flex; align-items: center; gap: 6px; }
+.inst-effects span { width: 62px; }
+.inst-effects input[type=range] { flex: 1; min-width: 0; padding: 0; }
 .inst button:disabled { opacity: .35; cursor: default; }
 .inst-add { display: flex; flex-direction: column; gap: 6px; margin-top: 4px; }
 .page {

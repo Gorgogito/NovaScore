@@ -1085,6 +1085,33 @@ fn remove_tempo(state: State<AppState>, measure: usize, tick: u32) -> Res {
     Ok(doc.score.clone())
 }
 
+/// Swing (unit 240 or 120 ticks) or straight (0) from a measure until the next change.
+#[tauri::command]
+fn set_swing(state: State<AppState>, measure: usize, unit: u32, ratio: u8) -> Res {
+    let mut doc = lock(&state);
+    doc.edit(|s| s.set_swing(measure, unit, ratio)).map_err(|e| e.to_string())?;
+    Ok(doc.score.clone())
+}
+
+/// The bytes of a SoundFont the user chose. Only sound bank files are read.
+fn sound_bank(path: &str) -> Result<Vec<u8>, String> {
+    let lower = path.to_lowercase();
+    if ![".sf2", ".sf3", ".sfogg", ".dls"].iter().any(|x| lower.ends_with(x)) {
+        return Err("El SoundFont debe ser un archivo .sf2, .sf3 o .dls".into());
+    }
+    let bytes = std::fs::read(path).map_err(|e| format!("No se pudo leer el SoundFont: {e}"))?;
+    let form = bytes.get(8..12);
+    if !bytes.starts_with(b"RIFF") || !(form == Some(b"sfbk") || form == Some(b"DLS ")) {
+        return Err("El archivo no es un SoundFont".into());
+    }
+    Ok(bytes)
+}
+
+#[tauri::command]
+async fn read_soundfont(path: String) -> Result<tauri::ipc::Response, String> {
+    sound_bank(&path).map(tauri::ipc::Response::new)
+}
+
 /// Detect the chord symbols of the score from its notes (replaces the current ones).
 #[tauri::command]
 fn detect_chords(state: State<AppState>) -> Res {
@@ -1363,7 +1390,7 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             get_score, toggle_repeat, toggle_marker, set_jump, set_dynamic, set_text, set_lyric, set_lyric_extend, set_string, toggle_articulation, toggle_spanner, remove_spanners, add_part, remove_part, update_part, new_score, enter_note, add_pitch, toggle_tie, get_sounds, export_pdf, export_mscz, startup_export, startup_export_part, quit, export_midi, export_musicxml, import_musicxml, import_midi, import_mscz, import_audio, omr_startup, omr_status, set_omr_path, import_omr, cancel_omr, piano_model_status, download_piano_model, cancel_piano_download, delete_piano_model, enter_rest, make_tuplet, clear_tuplet, delete_event, transpose_event, add_measures, insert_measures, delete_measures, copy_events, cut_events, paste_events, repeat_events, set_duration, enter_chord, midi_refresh, midi_select, midi_simulate, set_header, set_style, set_group, set_view, set_instrument_change, move_to_staff, move_instrument, set_frame, load_style, save_style, edit_pitch, remove_pitch, delete_events, transpose_events, toggle_articulation_events, toggle_hold, toggle_effect, set_page, toggle_break, set_part_layout, set_text_of, set_rehearsal, set_adjust, set_numbering, set_stem, set_beam, add_grace, edit_grace, remove_grace, toggle_grace_slur, set_dynamic_events, toggle_spanners, remove_spanners_spans,
-            set_tech, set_time, set_measure_len, set_barline, set_fifths, set_key, transpose_range, set_tempo_at, remove_tempo, set_joined, set_clef_at, remove_clef, detect_chords, set_chord, add_accompaniment, continue_phrase, harmonize, review_score, clear_chords, undo, redo, save_score, startup_file, open_score, recent_files, add_recent, clear_recent, autosave, recovery_info, recover_score, discard_recovery
+            set_tech, set_time, set_measure_len, set_barline, set_fifths, set_key, transpose_range, set_tempo_at, remove_tempo, set_swing, read_soundfont, set_joined, set_clef_at, remove_clef, detect_chords, set_chord, add_accompaniment, continue_phrase, harmonize, review_score, clear_chords, undo, redo, save_score, startup_file, open_score, recent_files, add_recent, clear_recent, autosave, recovery_info, recover_score, discard_recovery
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
@@ -1372,6 +1399,21 @@ pub fn run() {
 #[cfg(test)]
 mod open_tests {
     use super::*;
+
+    #[test]
+    fn only_sound_banks_are_read_as_soundfonts() {
+        let dir = std::env::temp_dir().join(format!("novascore-sf-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let write = |name: &str, bytes: &[u8]| {
+            std::fs::write(dir.join(name), bytes).unwrap();
+            dir.join(name).to_string_lossy().into_owned()
+        };
+        assert!(sound_bank(&write("a.SF2", b"RIFF\0\0\0\0sfbkmore")).is_ok());
+        assert!(sound_bank(&write("b.sf2", b"not a sound bank")).is_err());
+        assert!(sound_bank(&write("c.txt", b"RIFF\0\0\0\0sfbk")).is_err());
+        assert!(sound_bank(&dir.join("missing.sf3").to_string_lossy()).is_err());
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
 
     #[test]
     fn saving_replaces_the_whole_file_and_a_failure_keeps_the_old_one() {

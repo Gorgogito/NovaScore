@@ -390,6 +390,7 @@ fn plain_text_of(n: Node) -> Option<String> {
     for c in n.children().filter(|c| c.is_element()) {
         match c.tag_name().name() {
             "eid" | "direction" | "placement" | "visible" | "color" | "offset" | "size" | "bold" | "italic" => {}
+            "swing" if n.has_tag_name("SystemText") => {}
             "text" if c.descendants().filter(|k| k.is_element() && *k != c).all(|k| matches!(k.tag_name().name(), "b" | "i" | "u")) => {
                 let all: String = c.descendants().filter(|k| k.is_text()).filter_map(|k| k.text()).collect();
                 text = Some(all.trim().to_string()).filter(|t| !t.is_empty());
@@ -521,6 +522,8 @@ struct StaffInfo {
     name: String,
     program: u8,
     volume: u8,
+    /// Pan, reverb and chorus.
+    mix: [u8; 3],
     clef: Clef,
     percussion: bool,
     clef_set: bool,
@@ -720,6 +723,14 @@ pub fn import_mscx_styled(text: &str, style: Option<String>) -> Result<ImportRep
             .and_then(|v| v.parse::<i32>().ok())
             .unwrap_or(100)
             .clamp(0, 127) as u8;
+        let controller = |number: &str, usual: u8| {
+            channel
+                .and_then(|c| c.children().find(|x| x.has_tag_name("controller") && x.attribute("ctrl") == Some(number)))
+                .and_then(|x| x.attribute("value"))
+                .and_then(|v| v.parse::<i32>().ok())
+                .map_or(usual, |v| v.clamp(0, 127) as u8)
+        };
+        let mix = [controller("10", crate::PAN_CENTRE), controller("91", 0), controller("93", 0)];
         // sounding = written + interval, as in MuseScore's <transposeDiatonic>/<transposeChromatic>
         let transpose = inst.and_then(|i| {
             let (d, c) = (int_of(i, "transposeDiatonic").unwrap_or(0), int_of(i, "transposeChromatic").unwrap_or(0));
@@ -736,6 +747,7 @@ pub fn import_mscx_styled(text: &str, style: Option<String>) -> Result<ImportRep
                 name: name.clone(),
                 program,
                 volume,
+                mix,
                 clef,
                 percussion: percussion || perc_clef,
                 clef_set: clef_txt.is_some(),
@@ -773,6 +785,7 @@ pub fn import_mscx_styled(text: &str, style: Option<String>) -> Result<ImportRep
     let mut staff_changes: Vec<std::collections::BTreeMap<usize, crate::instruments::InstrumentChange>> = vec![Default::default(); staves.len()];
     // (measure, tick) -> (tempo, silent)
     let mut tempo_marks: std::collections::BTreeMap<(usize, u32), (u32, bool)> = Default::default();
+    let mut swing_marks: std::collections::BTreeMap<(usize, u32), (u32, u8)> = Default::default();
     let mut key_map: std::collections::BTreeMap<usize, i8> = Default::default();
     // key signature of each staff (concert key) by measure
     let mut staff_keys: Vec<std::collections::BTreeMap<usize, i8>> = vec![Default::default(); staves.len()];
@@ -1012,8 +1025,16 @@ pub fn import_mscx_styled(text: &str, style: Option<String>) -> Result<ImportRep
                                 rehearsal_adjusts.entry(mi).or_insert_with(|| adjust_of(el));
                             }
                             "SystemText" => {
-                                pending_system = Some(t.clone());
-                                pending_adjust.push((Target::System, adjust_of(el)));
+                                let swing = child(el, "swing");
+                                if let Some(s) = swing {
+                                    let ratio = s.attribute("ratio").and_then(|v| v.parse::<u8>().ok()).unwrap_or(60).clamp(50, 75);
+                                    swing_marks.insert((mi, pos.max(0) as u32), (crate::swing::unit_of(s.attribute("unit").unwrap_or("")), ratio));
+                                }
+                                // a hidden text that only carries the swing is not a text of the score
+                                if swing.is_none() || text_of(el, "visible").as_deref() != Some("0") {
+                                    pending_system = Some(t.clone());
+                                    pending_adjust.push((Target::System, adjust_of(el)));
+                                }
                             }
                             _ => {
                                 pending_expression = Some(t.clone());
@@ -1460,6 +1481,7 @@ pub fn import_mscx_styled(text: &str, style: Option<String>) -> Result<ImportRep
             })
             .collect();
         part.volume = info.volume;
+        [part.pan, part.reverb, part.chorus] = info.mix;
         part.percussion = info.percussion;
         if let (Some(ix), Some(sx)) = (&info.instrument_xml, &info.staff_xml) {
             part.ms = Some(MsOrigin {
@@ -1502,6 +1524,11 @@ pub fn import_mscx_styled(text: &str, style: Option<String>) -> Result<ImportRep
     harmony_chords.sort_by_key(|c| (c.measure, c.tick));
     harmony_chords.dedup_by_key(|c| (c.measure, c.tick));
     score.chords = harmony_chords;
+    // the swing of the whole piece is in the style; texts change it from where they are
+    if let Some(s) = style_text.as_deref().and_then(crate::swing::from_style) {
+        swing_marks.entry((0, 0)).or_insert((s.unit, s.ratio));
+    }
+    score.swing = swing_marks.into_iter().filter(|&(at, (unit, _))| !(at == (0, 0) && unit == 0)).map(|((measure, tick), (unit, ratio))| crate::swing::Swing { measure, tick, unit, ratio }).collect();
     // written over a transposing staff, unless the file shows concert pitch
     if !score.concert_pitch {
         score.chords = score.chords.iter().map(|c| {

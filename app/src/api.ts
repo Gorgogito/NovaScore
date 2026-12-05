@@ -40,6 +40,9 @@ export interface PartUpdate {
   clef?: ClefKind;
   program?: number;
   volume?: number;
+  pan?: number;
+  reverb?: number;
+  chorus?: number;
   muted?: boolean;
   solo?: boolean;
   percussion?: boolean;
@@ -195,6 +198,8 @@ export const api = {
   redo: () => invoke<Score>("redo"),
 
   getSounds: () => invoke<Playback>("get_sounds"),
+  setSwing: (measure: number, unit: number, ratio: number) => invoke<Score>("set_swing", { measure, unit, ratio }),
+  readSoundfont: (path: string) => invoke<ArrayBuffer>("read_soundfont", { path }),
   save: (path: string) => invoke<void>("save_score", { path }),
   /** Copia de seguridad del trabajo sin guardar (en los datos de la app). */
   autosave: () => invoke<void>("autosave"),

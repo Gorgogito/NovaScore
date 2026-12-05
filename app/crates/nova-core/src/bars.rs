@@ -11,7 +11,7 @@ fn changes_of<T: Copy + PartialEq>(values: &[T]) -> (T, Vec<(usize, T)>) {
 }
 
 impl Score {
-    fn total_measures(&self) -> usize {
+    pub(crate) fn total_measures(&self) -> usize {
         self.parts.iter().map(|p| p.measures.len()).max().unwrap_or(0)
     }
 
@@ -50,6 +50,8 @@ impl Score {
         self.key_changes.iter_mut().for_each(|c| shift(&mut c.measure));
         self.measure_lengths.iter_mut().for_each(|c| shift(&mut c.measure));
         self.tempo_changes.iter_mut().for_each(|c| shift(&mut c.measure));
+        // the swing of the whole piece stays at the start
+        self.swing.iter_mut().filter(|c| (c.measure, c.tick) != (0, 0)).for_each(|c| shift(&mut c.measure));
         self.barlines.iter_mut().for_each(|c| shift(&mut c.measure));
         self.chords.iter_mut().for_each(|c| shift(&mut c.measure));
         for p in &mut self.parts {
@@ -105,6 +107,7 @@ impl Score {
             let hidden = self.tempo_changes.iter().rev().find(|c| (c.measure, c.tick) <= (after, 0)).is_some_and(|c| c.hidden);
             (self.tempo_at(after, 0), hidden)
         });
+        let swing_after = (after < n).then(|| self.swing_at(after, 0));
         let clefs_after: Vec<_> = self.parts.iter().map(|p| (after < n).then(|| p.clef_at(after, 0))).collect();
 
         // sparse lists: drop what is inside the range, move up what comes later
@@ -164,6 +167,19 @@ impl Score {
             } else if !self.tempo_changes.iter().any(|c| (c.measure, c.tick) == (from, 0)) && self.tempo_at(from, 0) != bpm {
                 self.tempo_changes.push(TempoChange { measure: from, tick: 0, bpm, hidden });
                 self.tempo_changes.sort_by_key(|c| (c.measure, c.tick));
+            }
+        }
+        self.swing.retain(|c| !gone(c.measure) || (c.measure, c.tick) == (0, 0));
+        self.swing.iter_mut().for_each(|c| up(&mut c.measure));
+        if let Some((unit, ratio)) = swing_after {
+            if from == 0 {
+                self.swing.retain(|c| (c.measure, c.tick) != (0, 0));
+            }
+            let now = self.swing_at(from, 0);
+            if now.0 != unit || (unit > 0 && now.1 != ratio) {
+                self.swing.retain(|c| (c.measure, c.tick) != (from, 0));
+                self.swing.push(crate::swing::Swing { measure: from, tick: 0, unit, ratio });
+                self.swing.sort_by_key(|c| (c.measure, c.tick));
             }
         }
         for (p, clef) in self.parts.iter_mut().zip(clefs_after) {

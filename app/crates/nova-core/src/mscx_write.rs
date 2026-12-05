@@ -100,6 +100,11 @@ fn short_name(name: &str) -> String {
     format!("{s}.")
 }
 
+/// The controllers of a channel NovaScore edits: number, value and the value that need not be written.
+fn mixer(p: &Part) -> [(u8, u8, u8); 4] {
+    [(7, p.volume, 100), (10, p.pan, crate::PAN_CENTRE), (91, p.reverb, 0), (93, p.chorus, 0)]
+}
+
 fn generated_instrument(p: &Part, name: &str) -> String {
     if p.percussion {
         return DRUMSET.replace("<longName>Drum Kit</longName>", &format!("<longName>{}</longName>", esc(name)))
@@ -113,7 +118,7 @@ fn generated_instrument(p: &Part, name: &str) -> String {
           <frets>25</frets>{list}
           </StringData>")
     });
-    let vol = if p.volume != 100 { format!("\n          <controller ctrl=\"7\" value=\"{}\"/>", p.volume) } else { String::new() };
+    let vol: String = mixer(p).iter().filter(|(_, v, usual)| v != usual).map(|(ctrl, v, _)| format!("\n          <controller ctrl=\"{ctrl}\" value=\"{v}\"/>")).collect();
     format!(
         "<Instrument id=\"{id}\">\n        <longName>{n}</longName>\n        <shortName>{s}</shortName>\n        <trackName>{n}</trackName>\n        <minPitchP>0</minPitchP>\n        <maxPitchP>127</maxPitchP>\n        <minPitchA>0</minPitchA>\n        <maxPitchA>127</maxPitchA>{tr}{strings}\n        <Channel>\n          <program value=\"{prog}\"/>{vol}\n          <synti>Fluid</synti>\n          </Channel>\n        </Instrument>",
         strings = strings,
@@ -191,6 +196,8 @@ struct Marks {
     tab: Vec<Option<(u8, u8)>>,
     /// This staff is a tablature staff (guitar techniques are written there only).
     tab_staff: bool,
+    /// The swing changes here: `(unit, ratio)`.
+    swing: Option<(u32, u8)>,
 }
 
 /// Move a spanner's ends onto real event boundaries of its voice. Slurs need notes at both
@@ -509,9 +516,17 @@ fn write_event(out: &mut String, evs: &[Event], i: usize, voice: usize, mlen: u3
         let how = adjust_xml(e.adjust_of(Target::Dynamic), &format!("{indent}  "), true);
         let _ = writeln!(out, "{indent}<Dynamic>\n{how}{indent}  <subtype>{}</subtype>\n{indent}  </Dynamic>", d.name());
     }
+    let swing = mk.swing.map(|(unit, ratio)| format!("{indent}  <swing unit=\"{}\" ratio=\"{ratio}\"/>\n", crate::swing::unit_name(unit)));
+    // a change of swing nobody gave words to is kept in a hidden text
+    if let (Some(s), None) = (&swing, &e.system_text) {
+        let _ = writeln!(out, "{indent}<SystemText>\n{s}{indent}  <visible>0</visible>\n{indent}  <text>Swing</text>\n{indent}  </SystemText>");
+    }
     for (tag, text, of) in [("SystemText", &e.system_text, Target::System), ("Expression", &e.expression, Target::Expression)] {
         if let Some(t) = text {
-            let how = adjust_xml(e.adjust_of(of), &format!("{indent}  "), true);
+            let mut how = adjust_xml(e.adjust_of(of), &format!("{indent}  "), true);
+            if of == Target::System {
+                how.insert_str(0, swing.as_deref().unwrap_or(""));
+            }
             let _ = writeln!(out, "{indent}<{tag}>\n{how}{indent}  <text>{}</text>\n{indent}  </{tag}>", t.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;"));
         }
     }
@@ -811,6 +826,9 @@ pub fn export_mscx(score: &Score) -> String {
     x.push_str("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<museScore version=\"4.60\">\n  <Score>\n");
     x.push_str("    <LayerTag id=\"0\" tag=\"default\"></LayerTag>\n    <currentLayer>0</currentLayer>\n    <Division>480</Division>\n");
     x.push_str("    <showInvisible>1</showInvisible>\n    <showUnprintable>1</showUnprintable>\n    <showFrames>1</showFrames>\n    <showMargins>0</showMargins>\n");
+    if let Some(s) = score.global_swing() {
+        let _ = writeln!(x, "    <Style>\n      <swingRatio>{}</swingRatio>\n      <swingUnit>{}</swingUnit>\n      </Style>", s.ratio, crate::swing::unit_name(s.unit));
+    }
     for (name, value) in [
         ("arranger", ""),
         ("composer", score.composer.as_str()),
@@ -1040,7 +1058,13 @@ pub fn export_mscx(score: &Score) -> String {
 {}            <text>{}</text>
             </RehearsalMark>", adjust_xml(part.measures[mi].rehearsal_adjust, "            ", true), esc(r));
                 }
-                let (marks, tail) = compute_marks(score, part, v, mi, evs);
+                let (mut marks, tail) = compute_marks(score, part, v, mi, evs);
+                // swing after the start goes with a system text; the one of the whole piece is a style setting
+                for c in score.swing.iter().filter(|c| pi == 0 && v == 0 && c.measure == mi && (c.measure, c.tick) != (0, 0)) {
+                    if let Some(k) = evs.iter().position(|e| e.start == c.tick) {
+                        marks[k].swing = Some((c.unit, c.ratio));
+                    }
+                }
                 write_voice(&mut x, evs, v, mlen, prev_last, next_first, "          ", &marks, &tail);
                 // A clef change at the start of the next measure goes before the barline.
                 if let Some(c) = part.clef_changes.iter().find(|c| v == 0 && !part.percussion && c.measure == mi + 1 && c.tick == 0) {

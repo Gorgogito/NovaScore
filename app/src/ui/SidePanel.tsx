@@ -136,6 +136,16 @@ export function SidePanel(props: { ed: Editor }) {
                   <button classList={{ on: p().solo, solo: p().solo }} title="Solo" onClick={() => run(api.updatePart(i, { solo: !p().solo }))}>S</button>
                   <input type="range" min="0" max="127" value={p().volume} title={`Volumen ${p().volume}`} onChange={(e) => run(api.updatePart(i, { volume: Number(e.currentTarget.value) }))} />
                 </div>
+                <div class="inst-effects" onClick={(e) => e.stopPropagation()}>
+                  <For each={[["pan", "Panorama", 64], ["reverb", "Reverb", 0], ["chorus", "Coro", 0]] as const}>
+                    {([key, label, usual]) => (
+                      <label title={key === "pan" ? "De izquierda a derecha. Doble clic: al centro" : `Cantidad de ${label.toLowerCase()}. Doble clic: ninguna`}>
+                        <span>{label}</span>
+                        <input type="range" data-mix={key} min="0" max="127" value={p()[key] ?? usual} onChange={(e) => run(api.updatePart(i, { [key]: Number(e.currentTarget.value) }))} onDblClick={() => run(api.updatePart(i, { [key]: usual }))} />
+                      </label>
+                    )}
+                  </For>
+                </div>
               </div>
             </Show>
           );

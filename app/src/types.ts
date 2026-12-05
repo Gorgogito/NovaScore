@@ -210,6 +210,10 @@ export interface Part {
   joined?: boolean;
   program: number;
   volume: number;
+  /** MIDI pan (64 in the middle) and sends to reverb and chorus; left out when they are the usual ones. */
+  pan?: number;
+  reverb?: number;
+  chorus?: number;
   muted: boolean;
   solo: boolean;
   percussion: boolean;
@@ -294,6 +298,8 @@ export interface Score {
   time_changes?: { measure: number; time: TimeSig }[];
   /** Tempo changes after the initial `tempo`, sorted by position. */
   tempo_changes?: TempoChange[];
+  /** Where the swing changes, sorted by position; straight until the first one. */
+  swing?: Swing[];
   /** Measures with a length of their own (pick-up and irregular bars). */
   measure_lengths?: { measure: number; ticks: number }[];
   /** Special barlines at the end of a measure. */
@@ -520,6 +526,16 @@ export const hasPickup = (s: Score): boolean => measureLen(s, 0) < (s.time.num *
 
 /** Number shown for measure `m` (0-based): the pick-up bar has none and does not count. */
 export const measureNumber = (s: Score, m: number): number | null => (hasPickup(s) ? (m === 0 ? null : m) : m + 1);
+
+/** Swing from a position on: notes of `unit` ticks swing (0: straight), the first of each pair taking `ratio` %. */
+export interface Swing {
+  measure: number;
+  tick: number;
+  unit: number;
+  ratio: number;
+}
+
+export const swingAt = (s: Score, m: number): { unit: number; ratio: number } => [...(s.swing ?? [])].reverse().find((c) => c.measure < m || (c.measure === m && c.tick === 0)) ?? { unit: 0, ratio: 60 };
 
 export const measureLen = (s: Score, m: number): number => {
   const own = s.measure_lengths?.find((c) => c.measure === m);

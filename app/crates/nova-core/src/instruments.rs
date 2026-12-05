@@ -79,6 +79,7 @@ impl Score {
             p.name = prev.name.clone();
             p.program = prev.program;
             p.volume = prev.volume;
+            (p.pan, p.reverb, p.chorus) = (prev.pan, prev.reverb, prev.chorus);
             p.muted = prev.muted;
             p.solo = prev.solo;
             p.transpose = prev.transpose;

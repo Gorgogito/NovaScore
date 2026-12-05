@@ -541,6 +541,13 @@ La fase 3 (grabado y página) va en cuatro bloques: **a** página y saltos (hech
 - Corregido: los glifos de los iconos sobresalían de su botón y se quedaban con los clics del botón vecino (`.cell .icon { pointer-events: none }`).
 - Verificado: 32 pruebas del frontend y 33 de interfaz (`tests/ui/transport.test.js`). **No se ha escuchado**: ni el timbre y volumen del metrónomo ni la continuidad del bucle al dar la vuelta.
 
+### Paridad con MuseScore, fase 5 (b): swing, panorama, efectos y SoundFont propio (2026-12-05)
+- **Swing** (`nova-core/src/swing.rs`): `Score.swing` = cambios `{measure, tick, unit: 240|120|0, ratio: 50-75}`. Las notas escritas no cambian; `io::sounds` retrasa el segundo valor de cada par (y por tanto llega al MIDI). Un pulso con figuras menores o tresillos queda recto, como en MuseScore. El cambio del compás 1 va al estilo (`swingRatio`/`swingUnit`); los demás, a un `<SystemText><swing/>` con la marca «Swing» o «Straight». MusicXML: `<sound><swing>`.
+- **Mezclador**: `Part.pan` (64 = centro), `reverb`, `chorus`; controladores MIDI 10, 91 y 93 en reproducción, MIDI y `.mscz`. MusicXML solo lleva volumen y panorama.
+- **SoundFont propio**: Herramientas → «Elegir SoundFont…». La ruta se recuerda (`localStorage`); se carga como segundo banco con prioridad, de modo que lo que le falte suena con el incluido. El comando `read_soundfont` solo lee bancos de sonido (extensión y cabecera RIFF). Uno que falle se avisa y no deja la aplicación muda.
+- Verificado: 282 pruebas del núcleo, 21 de Tauri, 32 del frontend, 34 de interfaz (`tests/ui/sound.test.js`), ida y vuelta 40/41. MuseScore 4.7 hace sonar un `.mscz` de NovaScore con los mismos inicios de nota (las duraciones difieren en pocos ticks) y conserva los controladores al regrabar.
+- Límites: MuseScore **no** lee el swing desde MusicXML; el swing por pentagrama (`StaffText`) de un archivo ajeno se conserva pero no suena; el SoundFont propio solo se ha probado con una copia del incluido. **Nada escuchado de oído.**
+
 ### Requisitos de hardware orientativos
 Basic Pitch: CPU, ~1–2 GB RAM. Demucs/MT3/piano de alta precisión: GPU NVIDIA con ≥6–8 GB VRAM recomendable. Audiveris: Java 17+, ~2 GB RAM.
 

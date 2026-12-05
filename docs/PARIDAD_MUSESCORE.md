@@ -117,10 +117,10 @@ Es la distancia más grande: la maquetación actual (`layout.ts`) son unas 400 l
 | Función | Estado | Detalle |
 |---|---|---|
 | Reproducción con SoundFont | ✅ | Con repeticiones, dinámicas, pedal y trinos |
-| Mezclador | 🟡 | Volumen, mute, solo; sin panorama, reverb ni efectos |
-| Elegir SoundFont propio | ❌ | |
+| Mezclador | ✅ | Volumen, mute, solo, panorama, reverb y coro por instrumento. Sin cadena de efectos ni ajustes de la reverb; MuseScore 4 usa su propio mezclador y de estos solo recibe los controladores MIDI |
+| Elegir SoundFont propio | ✅ | .sf2, .sf3 y .dls, encima del incluido |
 | Metrónomo, cuenta previa, bucle, velocidad de práctica | ✅ | Pulsos según el compás (compuestos a la negra con puntillo), bucle de los compases seleccionados, 25–200 %. Sin elegir el sonido ni el volumen del metrónomo |
-| Swing | ❌ | |
+| Swing | ✅ | De corcheas o semicorcheas, desde cualquier compás, para toda la partitura. Sin swing por pentagrama ni proporción libre en la interfaz |
 | VST/VSTi, ASIO | ❌ | |
 | MuseSounds, sonidos en línea, *sound flags* | ❌ | Ver «Fuera de alcance» |
 | Salida/control MIDI | ❌ | |
