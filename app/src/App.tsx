@@ -19,6 +19,7 @@ import { MeasureDialog } from "./ui/MeasureDialog";
 import { ScoreDialog } from "./ui/ScoreDialog";
 import { PageDialog } from "./ui/PageDialog";
 import { StyleDialog } from "./ui/StyleDialog";
+import { InstrumentChangeDialog } from "./ui/InstrumentChangeDialog";
 import { open, save } from "@tauri-apps/plugin-dialog";
 import type { Score } from "./types";
 import { DEFAULT_SETUP } from "./paginate";
@@ -42,23 +43,25 @@ export default function App() {
   const [scoreDialog, setScoreDialog] = createSignal(false);
   const [pageDialog, setPageDialog] = createSignal(false);
   const [styleDialog, setStyleDialog] = createSignal(false);
+  const [changeDialog, setChangeDialog] = createSignal(false);
   const scoreData = (s: Score) => ({ title: s.title, composer: s.composer, subtitle: s.subtitle ?? "", lyricist: s.lyricist ?? "", copyright: s.copyright ?? "" });
   /** Something else has the focus: what is played must not end up in the score. */
-  const busy = () => !!(measureDialog() || scoreDialog() || pageDialog() || styleDialog() || help() || !ed.score() || files.modalOpen() || assistant.issues() || ["INPUT", "SELECT"].includes(document.activeElement?.tagName ?? ""));
+  const busy = () => !!(measureDialog() || scoreDialog() || pageDialog() || styleDialog() || changeDialog() || help() || !ed.score() || files.modalOpen() || assistant.issues() || ["INPUT", "SELECT"].includes(document.activeElement?.tagName ?? ""));
   const midi = createMidi(ed, playback, busy);
-  const ctx: AppContext = { midi, ed, files, assistant, fret, text, playback, zoom, setZoom, panel, setPanel, help, setHelp, measureDialog, setMeasureDialog, scoreDialog, setScoreDialog, setPageDialog, setStyleDialog };
+  const ctx: AppContext = { midi, ed, files, assistant, fret, text, playback, zoom, setZoom, panel, setPanel, help, setHelp, measureDialog, setMeasureDialog, scoreDialog, setScoreDialog, setChangeDialog, setPageDialog, setStyleDialog };
   const registry = createAppCommands(ctx);
   const menus = buildMenus(registry);
   const { Cell } = createCommandControls(registry);
 
   // ---- keyboard ----------------------------------------------------------
   const onKey = async (e: KeyboardEvent) => {
-    if (measureDialog() || scoreDialog() || pageDialog() || styleDialog()) {
+    if (measureDialog() || scoreDialog() || pageDialog() || styleDialog() || changeDialog()) {
       if (e.key === "Escape") {
         setStyleDialog(false);
         setPageDialog(false);
         setMeasureDialog(false);
         setScoreDialog(false);
+        setChangeDialog(false);
       }
       return;
     }
@@ -156,6 +159,18 @@ export default function App() {
             // nothing changed: no undo step and no unsaved mark
             const now = scoreData(ed.score()!);
             if ((Object.keys(now) as (keyof typeof now)[]).some((k) => d[k].trim() !== now[k])) void ed.run(api.setHeader(d.title, d.composer, d.subtitle, d.lyricist, d.copyright));
+          }}
+        />
+      </Show>
+      <Show when={changeDialog() && ed.score()}>
+        <InstrumentChangeDialog
+          part={ed.score()!.parts[ed.cursor().part].name}
+          measure={measureNumber(ed.score()!, ed.cursor().m) ?? 0}
+          current={ed.score()!.parts[ed.cursor().part].instrument_changes?.find((c) => c.measure === ed.cursor().m)}
+          onCancel={() => setChangeDialog(false)}
+          onApply={(change) => {
+            setChangeDialog(false);
+            ed.run(api.setInstrumentChange(ed.cursor().part, ed.cursor().m, change));
           }}
         />
       </Show>

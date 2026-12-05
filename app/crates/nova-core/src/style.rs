@@ -214,7 +214,25 @@ impl Score {
         if let Some(h) = self.header_footer.as_ref().filter(|h| style.as_deref().and_then(HeaderFooter::from_style).as_ref() != Some(*h)) {
             style = Some(h.apply_to_style(style.as_deref()));
         }
+        // what to show: touched only where the style does not already say so
+        let flags = [("concertPitch", self.concert_pitch, false), ("hideEmptyStaves", self.hide_empty, false), ("dontHideStavesInFirstSystem", !self.hide_in_first, true)];
+        let changed: Vec<(&str, String)> = flags
+            .into_iter()
+            .filter(|&(tag, value, usual)| style.as_deref().and_then(|s| style_value(s, tag)).map_or(usual, |v| v == "1") != value)
+            .map(|(tag, value, _)| (tag, String::from(if value { "1" } else { "0" })))
+            .collect();
+        if !changed.is_empty() {
+            style = Some(set_style_values(style.as_deref(), &changed));
+        }
         apply_text_styles(&self.text_styles, style)
+    }
+
+    /// What the style file says about concert pitch and empty staves.
+    pub(crate) fn read_view_style(&mut self, style: Option<&str>) {
+        let value = |tag: &str| style.and_then(|s| style_value(s, tag));
+        self.concert_pitch = value("concertPitch") == Some("1");
+        self.hide_empty = value("hideEmptyStaves") == Some("1");
+        self.hide_in_first = value("dontHideStavesInFirstSystem") == Some("0");
     }
 
     /// `style_xml`, or an empty style file when there is nothing to say.
@@ -230,6 +248,7 @@ impl Score {
         self.numbering = Numbering::from_style(style);
         self.page = PageSetup::from_style(style);
         self.header_footer = HeaderFooter::from_style(style);
+        self.read_view_style(Some(style));
         self.text_styles = text_styles_from(style);
         self.ms_style = Some(style.to_string());
         Ok(())
@@ -360,5 +379,21 @@ mod format_tests {
         assert_eq!(back.score.parts[0].measures[2].frame, s.parts[0].measures[2].frame);
         assert_eq!(back.score.parts[0].measures[4].frame, s.parts[0].measures[4].frame);
         assert!(back.score.parts[0].measures[3].frame.is_none());
+    }
+
+    #[test]
+    fn view_options_go_through_the_style_file() {
+        let mut s = Score::new_piano("t", TimeSig { num: 4, den: 4 }, 0, 2);
+        assert!(s.style_xml().is_none());
+        (s.concert_pitch, s.hide_empty, s.hide_in_first) = (true, true, true);
+        let xml = s.style_file();
+        let mut other = Score::new_piano("o", TimeSig { num: 4, den: 4 }, 0, 2);
+        other.load_style(&xml).unwrap();
+        assert!(other.concert_pitch && other.hide_empty && other.hide_in_first);
+        // turning them off again overrides what the file said
+        (other.concert_pitch, other.hide_empty, other.hide_in_first) = (false, false, false);
+        let xml = other.style_file();
+        other.load_style(&xml).unwrap();
+        assert!(!other.concert_pitch && !other.hide_empty && !other.hide_in_first);
     }
 }

@@ -54,6 +54,7 @@ impl Score {
         self.chords.iter_mut().for_each(|c| shift(&mut c.measure));
         for p in &mut self.parts {
             p.clef_changes.iter_mut().for_each(|c| shift(&mut c.measure));
+            p.instrument_changes.iter_mut().for_each(|c| shift(&mut c.measure));
             if let Some(k) = &mut p.key {
                 k.changes.iter_mut().for_each(|c| shift(&mut c.measure));
             }
@@ -124,6 +125,20 @@ impl Score {
         for p in &mut self.parts {
             p.clef_changes.retain(|c| !gone(c.measure));
             p.clef_changes.iter_mut().for_each(|c| up(&mut c.measure));
+            // the instrument in force after the deleted measures is still the one they changed to
+            let after = p.instrument_changes.iter().any(|c| c.measure == to + 1);
+            let last = p.instrument_changes.iter().rev().find(|c| gone(c.measure)).cloned().filter(|_| !after && to + 1 < p.measures.len());
+            p.instrument_changes.retain(|c| !gone(c.measure));
+            p.instrument_changes.iter_mut().for_each(|c| up(&mut c.measure));
+            if let Some(mut c) = last {
+                if from == 0 {
+                    (p.program, p.transpose) = (c.program, c.transpose);
+                } else {
+                    c.measure = from;
+                    p.instrument_changes.push(c);
+                    p.instrument_changes.sort_by_key(|c| c.measure);
+                }
+            }
             p.measures.drain(from..=to);
         }
 

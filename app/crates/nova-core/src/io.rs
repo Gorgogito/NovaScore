@@ -323,6 +323,37 @@ pub fn sounds(score: &Score) -> Vec<Sound> {
 }
 
 /// Sustain pedal change (MIDI controller 64).
+/// The sound a channel takes at a moment of the playback.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct ProgramEvent {
+    pub part: usize,
+    pub channel: u8,
+    pub at: u32,
+    pub program: u8,
+}
+
+/// The changes of sound of the parts that change instrument, as they are played (repeats unfolded).
+pub fn programs(score: &Score) -> Vec<ProgramEvent> {
+    let order = score.playback_order();
+    let offsets = play_offsets(score, &order);
+    let chans = score.midi_channels();
+    let mut out = Vec::new();
+    for (pi, part) in score.parts.iter().enumerate() {
+        if part.joined || part.percussion || part.instrument_changes.is_empty() {
+            continue;
+        }
+        let mut now = None;
+        for (k, &mi) in order.iter().enumerate() {
+            let program = part.program_at(mi);
+            if now != Some(program) {
+                out.push(ProgramEvent { part: pi, channel: chans[pi], at: offsets[k], program });
+                now = Some(program);
+            }
+        }
+    }
+    out
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct PedalEvent {
     pub part: usize,
@@ -497,6 +528,9 @@ pub fn export_midi(score: &Score) -> Vec<u8> {
         for pe in pedals(score).iter().filter(|e| e.part == pi) {
             evs.push((pe.at, 2, if pe.down { 127 } else { 0 }));
         }
+        for pe in programs(score).iter().filter(|e| e.part == pi && e.at > 0) {
+            evs.push((pe.at, 3, pe.program as i32));
+        }
         let mut vels: std::collections::HashMap<(u32, i32), u8> = Default::default();
         for s in all.iter().filter(|s| s.part == pi) {
             evs.push((s.start, 1, s.midi));
@@ -524,6 +558,10 @@ pub fn export_midi(score: &Score) -> Vec<u8> {
             last = t;
             if on == 2 {
                 d.extend([0xb0 | ch, 64, midi as u8]); // sustain pedal; `midi` carries the value
+                continue;
+            }
+            if on == 3 {
+                d.extend([0xc0 | ch, midi as u8 & 0x7f]); // another instrument
                 continue;
             }
             d.extend([if on == 1 { 0x90 } else { 0x80 } | ch, midi.clamp(0, 127) as u8, if on == 1 { vel } else { 0 }]);
@@ -879,11 +917,12 @@ pub fn export_musicxml(score: &Score) -> String {
             let _ = writeln!(x, "    <part-group type=\"start\" number=\"1\"><group-symbol>{}</group-symbol><group-barline>{}</group-barline></part-group>", f.kind.xml(), if f.barlines { "yes" } else { "no" });
         }
         let (first, p) = (r.start, &score.parts[r.start]);
-        let _ = writeln!(
-            x,
-            "    <score-part id=\"P{n}\"><part-name>{}</part-name><score-instrument id=\"P{n}-I1\"><instrument-name>{}</instrument-name></score-instrument><midi-instrument id=\"P{n}-I1\"><midi-channel>{}</midi-channel><midi-program>{}</midi-program></midi-instrument></score-part>",
-            esc(&p.name), esc(&p.name), chans[first] as u32 + 1, p.program as u32 + 1, n = i + 1
-        );
+        // the first instrument, then those it changes to, as MusicXML numbers them
+        let all: Vec<(&str, u8)> = std::iter::once((p.name.as_str(), p.program)).chain(p.instrument_changes.iter().map(|c| (c.name.as_str(), c.program))).collect();
+        let n = i + 1;
+        let declared: String = all.iter().enumerate().map(|(k, (name, _))| format!("<score-instrument id=\"P{n}-I{}\"><instrument-name>{}</instrument-name></score-instrument>", k + 1, esc(name))).collect();
+        let midi: String = all.iter().enumerate().map(|(k, (_, program))| format!("<midi-instrument id=\"P{n}-I{}\"><midi-channel>{}</midi-channel><midi-program>{}</midi-program></midi-instrument>", k + 1, chans[first] as u32 + 1, *program as u32 + 1)).collect();
+        let _ = writeln!(x, "    <score-part id=\"P{n}\"><part-name>{}</part-name>{declared}{midi}</score-part>", esc(&p.name));
         if families.iter().any(|(g, _)| g.end == r.end) {
             x.push_str("    <part-group type=\"stop\" number=\"1\"/>\n");
         }
@@ -906,9 +945,19 @@ pub fn export_musicxml(score: &Score) -> String {
             let implicit = if mlen < nominal { " implicit=\"yes\"" } else { "" };
             let _ = writeln!(x, "    <measure number=\"{number}\"{implicit}>");
             if mi > 0 {
-                if score.part_key_at(pi, mi) != score.part_key_at(pi, mi - 1) {
+                if let Some(c) = part.instrument_changes.iter().find(|c| c.measure == mi) {
+                    // before the key, which the new instrument reads its own way
+                    let (d, ch) = c.transpose.map_or((0, 0), |t| (t.diatonic, t.chromatic));
+                    let _ = writeln!(x, "      <attributes><transpose><diatonic>{d}</diatonic><chromatic>{ch}</chromatic></transpose></attributes>");
+                    let n = score.instruments().iter().position(|r| r.contains(&pi)).unwrap_or(0) + 1;
+                    let k = part.instrument_changes.iter().take_while(|x| x.measure <= mi).count() + 1;
+                    let _ = writeln!(x, "      <sound><instrument-change id=\"P{n}-I{k}\"/></sound>");
+                    let _ = writeln!(x, "      <direction placement=\"above\"><direction-type><words>{}</words></direction-type></direction>", esc(&c.name));
+                }
+                let written = |m: usize| part.transpose_at(m).map_or(score.part_key_at(pi, m), |t| t.written_fifths(score.part_key_at(pi, m)));
+                if score.part_key_at(pi, mi) != score.part_key_at(pi, mi - 1) || written(mi) != written(mi - 1) {
                     let cf = score.part_key_at(pi, mi);
-                    let f = part.transpose.map_or(cf, |t| t.written_fifths(cf));
+                    let f = part.transpose_at(mi).map_or(cf, |t| t.written_fifths(cf));
                     let _ = writeln!(x, "      <attributes><key><fifths>{f}</fifths></key></attributes>");
                 }
                 if let Some(c) = score.time_changes.iter().find(|c| c.measure == mi) {
@@ -1121,7 +1170,7 @@ pub fn export_musicxml(score: &Score) -> String {
                         };
                         for g in &e.grace {
                             for (k, p) in g.pitches.iter().enumerate() {
-                                let p = &part.transpose.map_or(*p, |t| t.to_written(*p));
+                                let p = &part.transpose_at(mi).map_or(*p, |t| t.to_written(*p));
                                 let slash = if g.slash { " slash=\"yes\"" } else { "" };
                                 let chord = if k > 0 { "<chord/>" } else { "" };
                                 let alter = if p.alter != 0 { format!("<alter>{}</alter>", p.alter) } else { String::new() };
@@ -1133,7 +1182,7 @@ pub fn export_musicxml(score: &Score) -> String {
                         for (k, p) in pitches.iter().enumerate() {
                             // ties compare sounding pitches (the events store those), the file gets the written one
                             let snd = p.midi();
-                            let p = &part.transpose.map_or(*p, |t| t.to_written(*p));
+                            let p = &part.transpose_at(mi).map_or(*p, |t| t.to_written(*p));
                             let tie_stop = matches!(prev.map(|v| &v.content), Some(Content::Note { pitches: pp, tie: true }) if pp.iter().any(|q| q.midi() == snd));
                             let tie_start = *tie && matches!(next.map(|v| &v.content), Some(Content::Note { pitches: np, .. }) if np.iter().any(|q| q.midi() == snd));
                             let mut s = String::from("      <note>");
@@ -1257,7 +1306,15 @@ pub fn export_musicxml(score: &Score) -> String {
                 x.push_str(&b);
             }
             x.push_str("    </measure>\n");
-            measures_out.push((x[..body_from].to_string(), x[body_from..body_to].to_string(), x[body_to..].to_string()));
+            let mut body = x[body_from..body_to].to_string();
+            // with several instruments in the part, every note says which one plays it
+            if !part.instrument_changes.is_empty() {
+                let n = score.instruments().iter().position(|r| r.contains(&pi)).unwrap_or(0) + 1;
+                let k = part.instrument_changes.iter().take_while(|c| c.measure <= mi).count() + 1;
+                let id = format!("<instrument id=\"P{n}-I{k}\"/><voice>");
+                body = body.split_inclusive('\n').map(|line| if line.trim_start().starts_with("<note") { line.replacen("<voice>", &id, 1) } else { line.to_string() }).collect();
+            }
+            measures_out.push((x[..body_from].to_string(), body, x[body_to..].to_string()));
         }
         written.push(measures_out);
     }
@@ -1606,6 +1663,13 @@ fn xml_groups(root: &roxmltree::Node, first_staves: &std::collections::HashMap<S
     out
 }
 
+/// A `<transpose>` element, or `None` when it transposes nothing.
+fn transpose_of(t: roxmltree::Node) -> Option<Transpose> {
+    let oct = num_of(t, "octave-change").unwrap_or(0);
+    let (d, c) = (num_of(t, "diatonic").unwrap_or(0) + 7 * oct, num_of(t, "chromatic").unwrap_or(0) + 12 * oct);
+    (d != 0 || c != 0).then(|| Transpose { diatonic: d.clamp(-127, 127) as i8, chromatic: c.clamp(-127, 127) as i8 })
+}
+
 pub fn import_musicxml(text: &str) -> Result<ImportReport, String> {
     let opts = roxmltree::ParsingOptions { allow_dtd: true, ..Default::default() };
     let doc = roxmltree::Document::parse_with_options(text, opts).map_err(|e| format!("XML inválido: {e}"))?;
@@ -1656,6 +1720,7 @@ pub fn import_musicxml(text: &str) -> Result<ImportReport, String> {
     // (name, program, clef, voices -> measures -> events)
     let mut staves: Vec<(String, u8, Clef, bool, Vec<Vec<Vec<Raw>>>)> = Vec::new();
     let mut staff_tr: std::collections::HashMap<usize, Transpose> = Default::default();
+    let mut staff_changes: std::collections::HashMap<usize, Vec<crate::instruments::InstrumentChange>> = Default::default();
     let mut staff_tab: std::collections::HashMap<usize, Vec<u8>> = Default::default();
     let mut staff_clefs: std::collections::HashMap<usize, Vec<((usize, u32), Clef)>> = Default::default();
     // staves that continue the instrument of the one before
@@ -1692,6 +1757,17 @@ pub fn import_musicxml(text: &str) -> Result<ImportReport, String> {
     // where the staves of each part start, for the part groups
     let mut first_staves: std::collections::HashMap<String, usize> = Default::default();
 
+    // (name, program) of every instrument of the part list, by id
+    let mut by_id: std::collections::HashMap<String, (String, Option<u8>)> = Default::default();
+    for n in root.descendants() {
+        let Some(id) = n.attribute("id") else { continue };
+        if n.has_tag_name("score-instrument") {
+            by_id.entry(id.to_string()).or_default().0 = text_of(n, "instrument-name").unwrap_or_default();
+        } else if n.has_tag_name("midi-instrument") && n.ancestors().any(|a| a.has_tag_name("score-part")) {
+            by_id.entry(id.to_string()).or_default().1 = num_of(n, "midi-program").map(|p| (p - 1).clamp(0, 127) as u8);
+        }
+    }
+
     for part in root.children().filter(|n| n.has_tag_name("part")) {
         let pid = part.attribute("id").unwrap_or("").to_string();
         let (pname, prog, perc) = infos.get(&pid).cloned().unwrap_or(("Instrumento".into(), 0, false));
@@ -1718,6 +1794,9 @@ pub fn import_musicxml(text: &str) -> Result<ImportReport, String> {
         let mut clef_marks: std::collections::HashMap<u32, Vec<((usize, u32), Clef)>> = Default::default();
         // <transpose> of this part: its notes are written pitches and are stored as sounding ones.
         let mut part_tr: Option<Transpose> = None;
+        // the transposition the part starts with, and the instruments it changes to
+        let mut first_tr: Option<Transpose> = None;
+        let mut changes: std::collections::BTreeMap<usize, crate::instruments::InstrumentChange> = Default::default();
         let mut part_clef_tr: Option<Transpose> = None;
         // a part whose only staff is a TAB staff is a tablature-only part
         let mut part_tab_only = false;
@@ -1747,6 +1826,16 @@ pub fn import_musicxml(text: &str) -> Result<ImportReport, String> {
             // Open tuplet groups per (staff, voice): (actual, normal, start, count, explicit markup).
             let mut groups: std::collections::HashMap<(usize, usize), (u8, u8, i64, u32, bool)> = Default::default();
             let mut last_note: Option<(usize, usize, usize, i64)> = None; // (staff idx, voice idx, event idx, start) for chords
+            // Another instrument from this measure on. It is looked for first: the key of the measure is read the
+            // way the new instrument reads, and no <transpose> means that it does not transpose.
+            let mut other_name: Option<String> = None;
+            if let Some(id) = meas.descendants().find(|n| n.has_tag_name("instrument-change")).and_then(|n| n.attribute("id")).filter(|_| mi > 0) {
+                let (name, program) = by_id.get(id).cloned().unwrap_or_default();
+                let name = if name.is_empty() { pname.clone() } else { name };
+                part_tr = meas.children().filter(|n| n.has_tag_name("attributes")).flat_map(|a| a.children()).find(|n| n.has_tag_name("transpose")).and_then(transpose_of);
+                changes.insert(mi, crate::instruments::InstrumentChange { measure: mi, name: name.clone(), program: program.unwrap_or(prog), transpose: part_tr });
+                other_name = Some(name);
+            }
             for el in meas.children().filter(|n| n.is_element()) {
                 match el.tag_name().name() {
                     "attributes" => {
@@ -1757,9 +1846,13 @@ pub fn import_musicxml(text: &str) -> Result<ImportReport, String> {
                             declared_staves = n.clamp(1, 8) as u32;
                         }
                         if let Some(t) = el.children().find(|c| c.has_tag_name("transpose")) {
-                            let oct = num_of(t, "octave-change").unwrap_or(0);
-                            let (d, c) = (num_of(t, "diatonic").unwrap_or(0) + 7 * oct, num_of(t, "chromatic").unwrap_or(0) + 12 * oct);
-                            part_tr = (d != 0 || c != 0).then(|| Transpose { diatonic: d.clamp(-127, 127) as i8, chromatic: c.clamp(-127, 127) as i8 });
+                            let new = transpose_of(t);
+                            if mi == 0 {
+                                first_tr = new;
+                            } else if new != part_tr {
+                                changes.insert(mi, crate::instruments::InstrumentChange { measure: mi, name: pname.clone(), program: prog, transpose: new });
+                            }
+                            part_tr = new;
                         }
                         if let Some(k) = el.children().find(|c| c.has_tag_name("key")) {
                             if let Some(f) = num_of(k, "fifths") {
@@ -1851,6 +1944,12 @@ pub fn import_musicxml(text: &str) -> Result<ImportReport, String> {
                         }
                     }
                     "direction" | "sound" => {
+                        // the words that only name the new instrument are not a text of their own
+                        let words = || el.descendants().find(|n| n.has_tag_name("words")).and_then(|n| n.text()).map(str::trim);
+                        if other_name.is_some() && words() == other_name.as_deref() {
+                            other_name = None;
+                            continue;
+                        }
                         // Dynamics apply to the next note of the staff.
                         if let Some(d) = el.descendants().filter(|n| n.has_tag_name("dynamics")).flat_map(|n| n.children().filter(|c| c.is_element())).find_map(|c| Dynamic::from_name(c.tag_name().name())) {
                             let staff = num_of(el, "staff").unwrap_or(1).max(1) as u32;
@@ -2347,9 +2446,10 @@ pub fn import_musicxml(text: &str) -> Result<ImportReport, String> {
                 }
                 staff_key.insert(si, PartKey { fifths: k0, changes });
             }
-            if let Some(t) = part_tr.or(part_clef_tr) {
+            if let Some(t) = first_tr.or(part_clef_tr) {
                 staff_tr.insert(si, t);
             }
+            staff_changes.insert(si, changes.values().cloned().collect());
             if part_tab_only {
                 staff_tab_only.insert(si);
             }
@@ -2491,6 +2591,7 @@ pub fn import_musicxml(text: &str) -> Result<ImportReport, String> {
         }
         let mut part = Part::new(name, clef, program, out);
         part.transpose = staff_tr.get(&si).copied();
+        part.instrument_changes = staff_changes.remove(&si).unwrap_or_default();
         part.key = staff_key.get(&si).cloned();
         part.tuning = staff_tab.get(&si).cloned();
         part.tab_only = part.tuning.is_some() && staff_tab_only.contains(&si);

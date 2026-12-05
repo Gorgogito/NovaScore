@@ -1,6 +1,6 @@
 import { drumPos } from "./drum";
 import { pageGeometry } from "./paginate";
-import { tremoloPair, ClefKind, clefAt, EventData, measureLen, PPQ, notatedTicks, partKeyAt, PartKey, Pitch, pitchMidi, Score, timeAt, TimeSig, Transpose, voiceCount, voiceEvents } from "./types";
+import { tremoloPair, ClefKind, clefAt, instruments, EventData, measureLen, PPQ, notatedTicks, partKeyAt, PartKey, Pitch, pitchMidi, Score, timeAt, TimeSig, Transpose, voiceCount, voiceEvents } from "./types";
 
 export const SP = 10; // staff space in px
 export const STAFF_H = SP * 4;
@@ -93,6 +93,8 @@ export interface LMeasure {
 }
 
 export interface LSystem {
+  /** Staves left out of this system because their instrument only rests in it. */
+  off?: boolean[];
   /** Laid out but not on this page: it only keeps the geometry of what crosses to and from the visible systems. */
   hidden?: boolean;
   /** Top of every staff from the top of the system, and the room the system takes (set by `engrave`). */
@@ -409,11 +411,12 @@ export function layoutScore(score: Score, width?: number, opts: LayoutOptions = 
     !score.parts.some((p) => (p.clef_changes ?? []).some((c) => c.measure === m || (c.measure === m + 1 && c.tick === 0))) &&
     !score.parts.some((p) => (p.spanners ?? []).some((sp) => sp.start.measure <= m && m <= sp.end.measure));
   const REST_BLOCK_W = 90;
+  const changesInstrument = (m: number) => score.parts.some((p) => p.instrument_changes?.some((c) => c.measure === m));
   const blocks: Prepared[] = [];
   for (let i = 0; i < prepared.length; i++) {
     let j = i;
     if (opts.multiRests && plainRest(prepared[i].index)) {
-      while (j + 1 < prepared.length && !breakAfter(prepared[j].index) && !score.parts[0]?.measures[prepared[j + 1].index]?.frame && plainRest(prepared[j + 1].index) && !hasTime(prepared[j + 1].index) && !isKeyChange(prepared[j + 1].index)) j++;
+      while (j + 1 < prepared.length && !changesInstrument(prepared[j + 1].index) && !breakAfter(prepared[j].index) && !score.parts[0]?.measures[prepared[j + 1].index]?.frame && plainRest(prepared[j + 1].index) && !hasTime(prepared[j + 1].index) && !isKeyChange(prepared[j + 1].index)) j++;
     }
     blocks.push(j > i ? { ...prepared[i], onsets: [0], slotW: [REST_BLOCK_W], accCols: [0], graceW: [0], lanes: [], clefs: [], contentW: REST_BLOCK_W, restSpan: j - i + 1 } : prepared[i]);
     i = j;
@@ -456,19 +459,50 @@ export function layoutScore(score: Score, width?: number, opts: LayoutOptions = 
   // A part with a tuning also holds a tablature staff under its staff.
   const tabDy = STAFF_H + 56 + lyricGap;
   const extra = (p: { tuning?: number[]; percussion?: boolean; tab_only?: boolean }) => (p.tuning && !p.percussion && !p.tab_only ? tabDy - STAFF_H + tabHeight(p.tuning.length) : 0);
-  /** Space under part `i`: smaller when the next staff belongs to the same instrument. */
-  const gapAfter = (i: number) => (i + 1 >= nParts ? 0 : score.parts[i + 1].joined ? JOINED_GAP + lyricGap : partGap);
-  const systemH = score.parts.reduce((a, p, i) => a + STAFF_H + extra(p) + gapAfter(i), 0);
+  /** Where every staff of a system goes (from its top) and how tall the system is; a staff left out takes no room
+   *  and is placed on the one above it (or the first one shown), so that what spans the system still fits it. */
+  const stack = (off?: boolean[]) => {
+    const offsets: number[] = [];
+    let y = 0;
+    let last: number | undefined;
+    score.parts.forEach((p, i) => {
+      if (off?.[i]) return offsets.push(last ?? 0);
+      if (last !== undefined) {
+        const below = score.parts.findIndex((_, j) => j >= i && !off?.[j]);
+        y += score.parts[below].joined ? JOINED_GAP + lyricGap : partGap;
+      }
+      offsets.push((last = y));
+      y += STAFF_H + extra(p);
+    });
+    return { offsets, height: y };
+  };
+  /** The instruments that only rest in these measures, if the score hides them. */
+  const emptyStaves = (line: Prepared[], first: boolean): boolean[] | undefined => {
+    if (!score.hide_empty || nParts < 2 || (first && !score.hide_in_first)) return undefined;
+    const from = line[0].index;
+    const to = line[line.length - 1].index + (line[line.length - 1].restSpan ?? 1) - 1;
+    const quiet = (p: Score["parts"][number]) =>
+      p.measures.slice(from, to + 1).every((m) => [m.events, ...(m.voices ?? [])].every((evs) => evs.every((e) => e.kind === "rest" && !e.text && !e.expression && !e.system_text && !e.dynamic && !e.lyrics?.length))) &&
+      !(p.spanners ?? []).some((sp) => sp.kind !== "volta" && sp.start.measure <= to && sp.end.measure >= from) &&
+      !(p.instrument_changes ?? []).some((c) => c.measure >= from && c.measure <= to);
+    const off = instruments(score).flatMap((r) => r.map(() => r.every((i) => quiet(score.parts[i]))));
+    // a system always shows something
+    return off.some(Boolean) && !off.every(Boolean) ? off : undefined;
+  };
+  const systemH = stack().height;
   const systems: LSystem[] = [];
   // rehearsal marks and system texts need a line of their own above the system
   const headed = score.parts.some((p) => p.measures.some((m) => m.rehearsal || [m.events, ...(m.voices ?? [])].some((evs) => evs.some((e) => e.system_text))));
   const sysGap = SYSTEM_GAP + (score.chords?.length ? CHORD_GAP : 0) + (headed ? 18 : 0) + lyricGap;
   let framed = 0;
+  let used_height = 0;
   lines.forEach((line, li) => {
     const boxed = score.parts[0]?.measures[line[0].index]?.frame;
     const frame = boxed && { measure: line[0].index, height: boxed.height, text: boxed.text };
     framed += frame?.height ?? 0;
-    const top = page.firstTop + li * (systemH + sysGap) + framed;
+    const off = emptyStaves(line, li === 0);
+    const top = page.firstTop + used_height + framed;
+    used_height += stack(off).height + sysGap;
     const headers = line.map((p, i) => headerFor(i === 0, p.index));
     const fixed = headers.reduce((a, b) => a + b, 0) + 22 * line.length + line.reduce((a, p) => a + extraL(p.index) + extraR(p), 0);
     const flex = line.reduce((a, p) => a + p.contentW, 0);
@@ -512,17 +546,17 @@ export function layoutScore(score: Score, width?: number, opts: LayoutOptions = 
         restSpan: p.restSpan,
         time: p.time,
         headerW: headers[i],
-        lanes,
-        clefs: p.clefs.map((c) => ({ part: c.part, clef: c.clef, x: c.onset < 0 ? x + width - SMALL_CLEF_W - 1 : slots.get(p.onsets[c.onset])![0] })),
+        lanes: off ? lanes.filter((l) => !off[l.part]) : lanes,
+        clefs: p.clefs.filter((c) => !off?.[c.part]).map((c) => ({ part: c.part, clef: c.clef, x: c.onset < 0 ? x + width - SMALL_CLEF_W - 1 : slots.get(p.onsets[c.onset])![0] })),
       };
       x += width;
       return lm;
     });
     const last = line[line.length - 1];
-    systems.push({ top, measures, frame, pageBreak: breakAfter(last.index + (last.restSpan ?? 1) - 1) === "page" });
+    systems.push({ top, measures, off, frame, pageBreak: breakAfter(last.index + (last.restSpan ?? 1) - 1) === "page" });
   });
 
-  const height = page.firstTop + lines.length * (systemH + sysGap) + framed;
+  const height = page.firstTop + (lines.length ? used_height : systemH + sysGap) + framed;
   return {
     width: pageWidth,
     height,
@@ -530,14 +564,7 @@ export function layoutScore(score: Score, width?: number, opts: LayoutOptions = 
     top: page.firstTop,
     left: page.left,
     right: page.right,
-    staffTops: (s) => {
-      let y = s.top;
-      return score.parts.map((p, i) => {
-        const top = y;
-        y += STAFF_H + extra(p) + gapAfter(i);
-        return top;
-      });
-    },
+    staffTops: (s) => stack(s.off).offsets.map((y) => s.top + y),
     tabDy,
   };
 }

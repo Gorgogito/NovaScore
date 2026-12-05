@@ -3,7 +3,7 @@ import { DRUM_X } from "./drum";
 import { ACC_GLYPH, ARTIC_GLYPH, CLEFS, dynamicText, ORNAMENT_GLYPH, BREATH_GLYPH, FERMATA_GLYPH } from "./glyphs";
 import { GRACE_SCALE, JOINED_GAP, baseOf, cancelledSigns, LayoutResult, LEvent, LLane, LMeasure, LSystem, LYRIC_CHAR_W, LYRIC_LINE, SP, TAB_LYRIC_DY, TAB_SP, tabHeight, staffIdx, STAFF_H } from "./layout";
 import { tabPositions } from "./tab";
-import { showsNumber, tremoloPair, families, instruments, ClefKind, clefAt, chordName, ChordMark, Cursor, EventData, JUMP_TEXT, keyAt, lyricCovers, measureLen, measureNumber, notatedTicks, partKeyAt, Pitch, PPQ, pitchMidi, Score, Spanner, SpPos, voiceEvents } from "./types";
+import { showsNumber, tremoloPair, families, instruments, transposeAt, ClefKind, changeAt, clefAt, chordName, ChordMark, Cursor, EventData, JUMP_TEXT, keyAt, lyricCovers, measureLen, measureNumber, notatedTicks, partKeyAt, Pitch, PPQ, pitchMidi, Score, Spanner, SpPos, voiceEvents } from "./types";
 import { findEvent, Mark, Selection } from "./selection";
 import { followScroll, systemsInBand } from "./viewport";
 import { adjustOf, look, sameMark } from "./adjust";
@@ -1424,14 +1424,14 @@ export function ScoreView(props: Props) {
                 <Show when={props.score.parts.length > 1}>
                   <line class="system-line" x1={first.x} x2={first.x} y1={tops[0]} y2={tops[tops.length - 1] + STAFF_H} stroke="var(--ink)" stroke-width={1} />
                 </Show>
-                <For each={instruments(props.score).filter((r) => r.length > 1)}>
+                <For each={instruments(props.score).filter((r) => r.length > 1 && !sys.off?.[r[0]])}>
                   {(r) => {
                     // brace over the staves of one instrument, outside the bracket of its family
                     const x = first.x - (families(props.score).some((f) => f.staves.includes(r[0])) ? 21 : 12);
                     return brace(x, tops[r[0]], tops[r[r.length - 1]] + STAFF_H);
                   }}
                 </For>
-                <For each={families(props.score)}>
+                <For each={families(props.score).map((f) => ({ ...f, staves: f.staves.filter((i) => !sys.off?.[i]) })).filter((f) => f.staves.length > 1)}>
                   {(f) => {
                     const top = tops[f.staves[0]];
                     const bottom = tops[f.staves[f.staves.length - 1]] + STAFF_H;
@@ -1451,8 +1451,10 @@ export function ScoreView(props: Props) {
                     const top = tops[pi()];
                     // barlines run through the staves of one instrument
                     // and through those of a family that asks for it
-                    const across = () => families(props.score).some((f) => f.group.barlines && f.staves.includes(pi()) && f.staves.includes(pi() + 1));
-                    const lineH = () => (props.score.parts[pi() + 1]?.joined || across() ? tops[pi() + 1] - top : STAFF_H);
+                    const next = () => props.score.parts.findIndex((_, j) => j > pi() && !sys.off?.[j]);
+                    const across = () => families(props.score).some((f) => f.group.barlines && f.staves.includes(pi()) && f.staves.includes(next()));
+                    const lineH = () => (next() > 0 && (props.score.parts[next()].joined || across()) ? tops[next()] - top : STAFF_H);
+                    if (sys.off?.[pi()]) return null;
                     return (
                       <g>
                         <Show when={!part.tab_only}>
@@ -1463,9 +1465,15 @@ export function ScoreView(props: Props) {
                             {g(part.percussion ? 0xe069 : CLEFS[clefAt(part, first.index, 0)].glyph)}
                           </text>
                         </Show>
-                        <Show when={!part.joined && (sys === props.layout.systems[0] || instruments(props.score).length > 1)}>
-                          <text x={first.x + 4} y={top - 20} font-size="10" fill="var(--ink-dim)" font-family="system-ui" font-style="italic">{part.name}</text>
+                        <Show when={!part.joined && (sys === props.layout.systems[0] || instruments(props.score).length > 1) && !part.instrument_changes?.some((c) => c.measure === first.index)}>
+                          <text x={first.x + 4} y={top - 20} font-size="10" fill="var(--ink-dim)" font-family="system-ui" font-style="italic">{changeAt(part, first.index)?.name ?? part.name}</text>
                         </Show>
+                        <For each={part.joined ? [] : (part.instrument_changes ?? []).filter((c) => sys.measures.some((m) => m.index === c.measure))}>
+                          {(c) => {
+                            const m = sys.measures.find((x) => x.index === c.measure)!;
+                            return <text class="instrument-change" x={m.x + (m.firstInSystem ? m.headerW : 0) + 6} y={top - 18} font-size="11" font-weight="600" fill="var(--ink)" font-family="system-ui">{c.name}</text>;
+                          }}
+                        </For>
                         <Show when={!part.percussion && !part.tab_only}>{keySig(top, first.x + 40, clefAt(part, first.index, 0), partKeyAt(props.score, part, first.index))}</Show>
                         <For each={sys.measures}>
                           {(m) => {
@@ -1566,7 +1574,7 @@ export function ScoreView(props: Props) {
                     const m = sys.measures.find((x) => x.index === c.measure)!;
                     const x = tickX(m, c.tick);
                     return (
-                      <text class="chord-symbol" x={x - 2} y={tops[0] - 8 + shift(keys.chords(index()))} fill="var(--ink)" style={props.onChordClick ? { cursor: "pointer" } : undefined} onClick={(e) => props.onChordClick?.(c, e.clientX, e.clientY)} {...textAttrs(props.score, "chord")}>{chordName(c, keyAt(props.score, c.measure), props.score.parts[0]?.transpose)}<title>{c.manual ? "Fijado a mano (se conserva al actualizar)" : "Detectado (se recalcula al actualizar)"}</title></text>
+                      <text class="chord-symbol" x={x - 2} y={tops[0] - 8 + shift(keys.chords(index()))} fill="var(--ink)" style={props.onChordClick ? { cursor: "pointer" } : undefined} onClick={(e) => props.onChordClick?.(c, e.clientX, e.clientY)} {...textAttrs(props.score, "chord")}>{chordName(c, keyAt(props.score, c.measure), transposeAt(props.score, props.score.parts[0], c.measure))}<title>{c.manual ? "Fijado a mano (se conserva al actualizar)" : "Detectado (se recalcula al actualizar)"}</title></text>
                     );
                   }}
                 </For>

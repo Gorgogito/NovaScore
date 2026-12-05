@@ -304,6 +304,26 @@ fn set_group(state: State<AppState>, first: usize, last: usize, group: Option<no
     Ok(doc.score.clone())
 }
 
+/// What is shown: concert pitch, and whether instruments that only rest are left out of a system.
+#[tauri::command]
+fn set_view(state: State<AppState>, concert_pitch: bool, hide_empty: bool, hide_in_first: bool) -> Res {
+    let mut doc = lock(&state);
+    doc.edit(|s| {
+        (s.concert_pitch, s.hide_empty, s.hide_in_first) = (concert_pitch, hide_empty, hide_in_first);
+        Ok::<_, EditError>(())
+    })
+    .map_err(|e| e.to_string())?;
+    Ok(doc.score.clone())
+}
+
+/// Another instrument for a part from a measure on, or (`null`) no change at that measure.
+#[tauri::command]
+fn set_instrument_change(state: State<AppState>, part: usize, measure: usize, change: Option<nova_core::instruments::InstrumentChange>) -> Res {
+    let mut doc = lock(&state);
+    doc.edit(|s| s.set_instrument_change(part, measure, change)).map_err(|_| "No se puede cambiar de instrumento ahí (el primer compás usa el del pentagrama; percusión y tablatura no cambian).".to_string())?;
+    Ok(doc.score.clone())
+}
+
 #[tauri::command]
 fn move_instrument(state: State<AppState>, part: usize, up: bool) -> Res {
     let mut doc = lock(&state);
@@ -385,6 +405,8 @@ struct Playback {
     channels: Vec<u8>,
     /// Sustain pedal presses and releases.
     pedals: Vec<PedalEvent>,
+    /// Changes of sound of the parts that change instrument.
+    programs: Vec<io::ProgramEvent>,
     /// Measures in the order they are played (repeats unfolded).
     order: Vec<usize>,
     /// Tempo along the playing time: (tick, quarter notes per minute).
@@ -394,7 +416,7 @@ struct Playback {
 #[tauri::command]
 fn get_sounds(state: State<AppState>) -> Playback {
     let doc = lock(&state);
-    Playback { sounds: io::audible_sounds(&doc.score), channels: doc.score.midi_channels(), pedals: io::audible_pedals(&doc.score), order: doc.score.playback_order(), tempos: doc.score.tempo_map() }
+    Playback { sounds: io::audible_sounds(&doc.score), channels: doc.score.midi_channels(), pedals: io::audible_pedals(&doc.score), programs: io::programs(&doc.score), order: doc.score.playback_order(), tempos: doc.score.tempo_map() }
 }
 
 /// Save as MuseScore 4: a `.mscz` archive, or a bare `.mscx` when the path ends in `.mscx`.
@@ -1320,7 +1342,7 @@ pub fn run() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
-            get_score, toggle_repeat, toggle_marker, set_jump, set_dynamic, set_text, set_lyric, set_lyric_extend, set_string, toggle_articulation, toggle_spanner, remove_spanners, add_part, remove_part, update_part, new_score, enter_note, add_pitch, toggle_tie, get_sounds, export_pdf, export_mscz, startup_export, startup_export_part, quit, export_midi, export_musicxml, import_musicxml, import_midi, import_mscz, import_audio, omr_startup, omr_status, set_omr_path, import_omr, cancel_omr, piano_model_status, download_piano_model, cancel_piano_download, delete_piano_model, enter_rest, make_tuplet, clear_tuplet, delete_event, transpose_event, add_measures, insert_measures, delete_measures, copy_events, cut_events, paste_events, repeat_events, set_duration, enter_chord, midi_refresh, midi_select, midi_simulate, set_header, set_style, set_group, move_instrument, set_frame, load_style, save_style, edit_pitch, remove_pitch, delete_events, transpose_events, toggle_articulation_events, toggle_hold, toggle_effect, set_page, toggle_break, set_text_of, set_rehearsal, set_adjust, set_numbering, set_stem, set_beam, add_grace, edit_grace, remove_grace, toggle_grace_slur, set_dynamic_events, toggle_spanners, remove_spanners_spans,
+            get_score, toggle_repeat, toggle_marker, set_jump, set_dynamic, set_text, set_lyric, set_lyric_extend, set_string, toggle_articulation, toggle_spanner, remove_spanners, add_part, remove_part, update_part, new_score, enter_note, add_pitch, toggle_tie, get_sounds, export_pdf, export_mscz, startup_export, startup_export_part, quit, export_midi, export_musicxml, import_musicxml, import_midi, import_mscz, import_audio, omr_startup, omr_status, set_omr_path, import_omr, cancel_omr, piano_model_status, download_piano_model, cancel_piano_download, delete_piano_model, enter_rest, make_tuplet, clear_tuplet, delete_event, transpose_event, add_measures, insert_measures, delete_measures, copy_events, cut_events, paste_events, repeat_events, set_duration, enter_chord, midi_refresh, midi_select, midi_simulate, set_header, set_style, set_group, set_view, set_instrument_change, move_instrument, set_frame, load_style, save_style, edit_pitch, remove_pitch, delete_events, transpose_events, toggle_articulation_events, toggle_hold, toggle_effect, set_page, toggle_break, set_text_of, set_rehearsal, set_adjust, set_numbering, set_stem, set_beam, add_grace, edit_grace, remove_grace, toggle_grace_slur, set_dynamic_events, toggle_spanners, remove_spanners_spans,
             set_tech, set_time, set_measure_len, set_barline, set_fifths, set_key, transpose_range, set_tempo_at, remove_tempo, set_joined, set_clef_at, remove_clef, detect_chords, set_chord, add_accompaniment, continue_phrase, harmonize, review_score, clear_chords, undo, redo, save_score, startup_file, open_score, recent_files, add_recent, clear_recent, autosave, recovery_info, recover_score, discard_recovery
         ])
         .run(tauri::generate_context!())

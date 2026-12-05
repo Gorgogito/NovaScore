@@ -2,7 +2,7 @@
 import { nextRehearsal, type TextKind } from "../types";
 import { createSignal } from "solid-js";
 import { api } from "../api";
-import { chordName, keyAt, voiceEvents } from "../types";
+import { chordName, keyAt, transposeAt, voiceEvents } from "../types";
 import type { Editor } from "./editor";
 
 export function createTextEntry(ed: Editor) {
@@ -13,7 +13,7 @@ export function createTextEntry(ed: Editor) {
   const [chordEdit, setChordEdit] = createSignal<{ measure: number; tick: number; text: string; x: number; y: number } | null>(null);
   const openChordEditor = (measure: number, tick: number, x = 260, y = 230) => {
     const cur = score()?.chords?.find((c) => c.measure === measure && c.tick === tick);
-    setChordEdit({ measure, tick, text: cur ? chordName(cur, keyAt(score()!, measure), score()!.parts[0]?.transpose) : "", x, y });
+    setChordEdit({ measure, tick, text: cur ? chordName(cur, keyAt(score()!, measure), transposeAt(score()!, score()!.parts[0] ?? {}, measure)) : "", x, y });
   };
   const commitChord = async (text: string) => {
     const e = chordEdit();

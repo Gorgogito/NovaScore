@@ -23,7 +23,7 @@ export function buildMenus(registry: Registry): Menu[] {
     },
     {
       label: "Ver",
-      items: ["view.palettes", "view.properties", "view.instruments", "view.assistant", "view.pages", S, "view.zoomIn", "view.zoomOut", "view.zoomReset", { label: "Números de compás", items: group("numbers.") }, S, "play.toggle", "play.rewind"],
+      items: ["view.palettes", "view.properties", "view.instruments", "view.assistant", "view.pages", S, "view.concert", "view.hideEmpty", "view.hideFirst", S, "view.zoomIn", "view.zoomOut", "view.zoomReset", { label: "Números de compás", items: group("numbers.") }, S, "play.toggle", "play.rewind"],
     },
     {
       label: "Añadir",
@@ -37,6 +37,7 @@ export function buildMenus(registry: Registry): Menu[] {
         { label: "Repeticiones", items: ["mark.repeatStart", "mark.repeatEnd", "mark.volta1", "mark.volta2"] },
         { label: "Saltos", items: ["mark.segno", "mark.coda", "mark.toCoda", "mark.fine", S, ...group("mark.jump.")] },
         { label: "Texto", items: ["text.staff", "text.system", "text.expression", "text.rehearsal", "text.frame", S, "text.lyrics", "text.chord"] },
+        "instrument.change",
         { label: "Plicas y vigas", items: ["stem.flip", "stem.up", "stem.down", "stem.auto", S, ...group("beam.")] },
         { label: "Tablatura", items: ["tab.fret", "tab.hammer", "tab.slide", ...group("tab.bend.")] },
       ],

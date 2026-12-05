@@ -29,6 +29,7 @@ export interface AppContext {
   setScoreDialog: (open: boolean) => void;
   setPageDialog: (open: boolean) => void;
   setStyleDialog: (open: boolean) => void;
+  setChangeDialog: (open: boolean) => void;
   ed: Editor;
   files: Files;
   assistant: Assistant;
@@ -118,7 +119,7 @@ const NUMBERINGS: [Numbering, string][] = [["all", "En todos los compases"], ["s
 const BARLINES: [BarlineKind, string][] = [["double", "Barra doble"], ["final", "Barra final"], ["dashed", "Barra discontinua"], ["dotted", "Barra punteada"]];
 const BENDS = ["", "medio tono", "un tono", "tono y medio", "dos tonos"];
 
-export function createAppCommands({ ed, files, assistant, fret, text, playback, zoom, setZoom, panel, setPanel, setHelp, setMeasureDialog, setScoreDialog, setPageDialog, setStyleDialog, midi }: AppContext) {
+export function createAppCommands({ ed, files, assistant, fret, text, playback, zoom, setZoom, panel, setPanel, setHelp, setMeasureDialog, setScoreDialog, setPageDialog, setStyleDialog, setChangeDialog, midi }: AppContext) {
   const hasScore = () => !!ed.score();
   const guarded = (action: () => unknown) => () => files.guard(action);
   const curBend = () => {
@@ -300,6 +301,25 @@ export function createAppCommands({ ed, files, assistant, fret, text, playback, 
         if (await ed.insertFrame()) setPanel("properties");
       },
     },
+    {
+      id: "instrument.change", label: "Cambio de instrumento…", title: "El intérprete toma otro instrumento desde el compás del cursor",
+      enabled: () => hasScore() && ed.cursor().m > 0 && !ed.score()!.parts[ed.cursor().part]?.percussion && !ed.score()!.parts[ed.cursor().part]?.tuning,
+      run: () => setChangeDialog(true),
+    },
+    ...([
+      ["concert", "Altura de concierto", "Los instrumentos transpositores como suenan, no como se leen", "concert_pitch"],
+      ["hideEmpty", "Ocultar pentagramas vacíos", "En cada sistema, fuera los instrumentos que solo tienen silencios", "hide_empty"],
+      ["hideFirst", "Ocultarlos también en el primer sistema", "Si no, el primer sistema muestra todos los instrumentos", "hide_in_first"],
+    ] as const).map(([id, label, title, field]): Command => ({
+      id: `view.${id}`, label, title, checked: () => hasScore() && !!ed.score()![field],
+      enabled: () => field !== "hide_in_first" || (hasScore() && !!ed.score()!.hide_empty),
+      run: () => {
+        const s = ed.score()!;
+        const flags = { concert_pitch: !!s.concert_pitch, hide_empty: !!s.hide_empty, hide_in_first: !!s.hide_in_first };
+        flags[field] = !flags[field];
+        return ed.run(api.setView(flags.concert_pitch, flags.hide_empty, flags.hide_in_first));
+      },
+    })),
     { id: "view.pages", label: "Vista de página", title: "Las páginas como se imprimen (si no, los sistemas seguidos)", checked: () => ed.pageView(), run: () => ed.setPageView(!ed.pageView()) },
     ...([["system", "Salto de sistema", "↵", "Enter", "El sistema termina en el compás seleccionado (otra vez lo quita)"], ["page", "Salto de página", "⤓", "Ctrl+Enter", "La página termina en el compás seleccionado (otra vez lo quita)"]] as const).map(
       ([kind, label, button, key, title]): Command => ({ id: `layout.${kind}Break`, label, button, title, keys: [key], checked: () => hasScore() && ed.score()!.parts[0]?.measures[ed.cursor().m]?.layout_break === kind, run: () => ed.run(api.toggleBreak(ed.cursor().m, kind)) }),

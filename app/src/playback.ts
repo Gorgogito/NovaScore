@@ -14,7 +14,8 @@ interface Ev {
   ch: number;
   midi: number;
   vel: number;
-  /** Sustain pedal value (0-127) instead of a note. */
+  /** Instead of a note: another sound for the channel, or a sustain pedal value (0-127). */
+  program?: number;
   pedal?: number;
 }
 
@@ -48,7 +49,7 @@ export class Player {
   }
 
   /** `sounds` come from the Rust core with ties already merged. */
-  async play(score: Score, { sounds, channels, pedals, order, tempos }: Playback, fromMeasure: number, onTick: (key: string | null) => void, onEnd: () => void) {
+  async play(score: Score, { sounds, channels, pedals, programs = [], order, tempos }: Playback, fromMeasure: number, onTick: (key: string | null) => void, onEnd: () => void) {
     this.stop();
     await this.init();
     const ctx = this.ctx!;
@@ -95,6 +96,11 @@ export class Player {
       this.channels.add(p.channel);
     }
     for (const [ch, down] of pedalState) if (down) evs.push({ at: 0, on: false, ch, midi: 0, vel: 0, pedal: 127 });
+    // another instrument: the one in force at the start now, the later ones when they come
+    for (const p of programs) {
+      if (p.at <= base) synth.programChange(p.channel, p.program);
+      else evs.push({ at: sec(p.at), on: false, ch: p.channel, midi: 0, vel: 0, program: p.program });
+    }
     evs.sort((a, b) => a.at - b.at || Number(a.on) - Number(b.on));
 
     const timeline: { at: number; key: string }[] = [];
@@ -110,7 +116,8 @@ export class Player {
       while (next < evs.length && evs[next].at <= horizon) {
         const e = evs[next++];
         const time = t0 + e.at;
-        if (e.pedal !== undefined) synth.controllerChange(e.ch, MIDIControllers.sustainPedal, e.pedal, { time });
+        if (e.program !== undefined) synth.programChange(e.ch, e.program, { time });
+        else if (e.pedal !== undefined) synth.controllerChange(e.ch, MIDIControllers.sustainPedal, e.pedal, { time });
         else if (e.on) synth.noteOn(e.ch, e.midi, e.vel, { time });
         else synth.noteOff(e.ch, e.midi, { time });
       }

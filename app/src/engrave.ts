@@ -7,7 +7,7 @@ import { ORNAMENT_GLYPH } from "./glyphs";
 import { baseOf, lyricWidth, LYRIC_LINE, SP, STAFF_H, staffIdx, tabHeight, TAB_LYRIC_DY, type LayoutResult, type LEvent, type LLane, type LMeasure, type LSystem } from "./layout";
 import { pageDrop } from "./paginate";
 import { placeRow, Skyline, type Wanted } from "./skyline";
-import { chordName, clefAt, instruments, JUMP_TEXT, keyAt, measureLen, measureNumber, notatedTicks, showsNumber, voiceEvents, type Score, type Spanner, type SpPos } from "./types";
+import { chordName, changeAt, clefAt, instruments, JUMP_TEXT, keyAt, transposeAt, measureLen, measureNumber, notatedTicks, showsNumber, voiceEvents, type Score, type Spanner, type SpPos } from "./types";
 
 /** Names of the things that can be moved. */
 export const keys = {
@@ -159,6 +159,8 @@ const FOOT_SLACK = 30;
 /** The title, from the usual top of the first system. */
 const TITLE = { top: -82, bottom: -54, charWidth: 14 };
 
+const shownFirst = (sys: LSystem) => Math.max(0, sys.off?.indexOf(true) === 0 ? sys.off.indexOf(false) : 0);
+
 export function engrave(score: Score, layout: LayoutResult): LayoutResult {
   const shifts = new Map<string, number>();
   const slurs = new Map<string, number>();
@@ -174,28 +176,34 @@ export function engrave(score: Score, layout: LayoutResult): LayoutResult {
     const first = sys.measures[0];
     const last = sys.measures[sys.measures.length - 1];
     score.parts.forEach((part, pi) => {
+      if (sys.off?.[pi]) return;
       const sky = skies[si][pi];
       sky.add(first.x, last.x + last.width, 0, STAFF_H);
       if (part.tab_only) return;
       // the treble clef reaches past the staff
       if (!part.percussion && clefAt(part, first.index, 0).startsWith("treble")) sky.add(first.x + 4, first.x + 30, -13, STAFF_H + 14);
       // the instrument name, where `ScoreView` writes it
-      if (!part.joined && (si === 0 || instruments(score).length > 1)) sky.add(first.x + 4, first.x + 6 + part.name.length * 5, -29, -18);
+      if (!part.joined && (si === 0 || instruments(score).length > 1)) sky.add(first.x + 4, first.x + 6 + (changeAt(part, first.index)?.name ?? part.name).length * 5, -29, -18);
     });
     if (si === 0 && score.composer) {
       const right = layout.width - (layout.right ?? 30) - 10;
       const big = textScale(score, "composer");
-      skies[0][0]?.add(right - score.composer.length * 7 * big, right, -32 - 11 * big, -29);
+      skies[0][shownFirst(sys)]?.add(right - score.composer.length * 7 * big, right, -32 - 11 * big, -29);
     }
     if (si === 0 && score.lyricist) {
       const left = (layout.left ?? 30) + 10;
       const big = textScale(score, "lyricist");
-      skies[0][0]?.add(left, left + score.lyricist.length * 7 * big, -32 - 11 * big, -29);
+      skies[0][shownFirst(sys)]?.add(left, left + score.lyricist.length * 7 * big, -32 - 11 * big, -29);
     }
     for (const m of sys.measures) {
       measures.set(m.index, { sys: si, m });
       for (const lane of m.lanes) addLane(skies[si][lane.part], score, lane, m, si, events);
-      if ((m.restSpan ?? 0) > 1) score.parts.forEach((_, pi) => skies[si][pi].add(m.x + (m.headerW + m.width) / 2 - 10, m.x + (m.headerW + m.width) / 2 + 10, -20, -3));
+      // the name of the instrument a player changes to, where `ScoreView` writes it
+      score.parts.forEach((part, pi) => {
+        const change = !part.joined && !sys.off?.[pi] && part.instrument_changes?.find((c) => c.measure === m.index);
+        if (change) skies[si][pi].add(m.x + (m.firstInSystem ? m.headerW : 0) + 6, m.x + (m.firstInSystem ? m.headerW : 0) + 6 + change.name.length * 6, -30, -17);
+      });
+      if ((m.restSpan ?? 0) > 1) score.parts.forEach((_, pi) => !sys.off?.[pi] && skies[si][pi].add(m.x + (m.headerW + m.width) / 2 - 10, m.x + (m.headerW + m.width) / 2 + 10, -20, -3));
     }
   });
 
@@ -269,8 +277,10 @@ export function engrave(score: Score, layout: LayoutResult): LayoutResult {
 
   // ---- the marks, from the ones that stay closest to the staff outwards
   layout.systems.forEach((sys: LSystem, si) => {
+    // what goes above the system is written over its first staff shown
+    const topPart = shownFirst(sys);
     score.parts.forEach((part, pi) => {
-      if (part.tab_only) return;
+      if (part.tab_only || sys.off?.[pi]) return;
       const sky = skies[si][pi];
       const up = (key: string, x1: number, x2: number, y1: number, y2: number) => {
         const shift = sky.pushUp(x1, x2, y1, y2);
@@ -293,7 +303,7 @@ export function engrave(score: Score, layout: LayoutResult): LayoutResult {
         const y = s.sp.kind === "trill" ? -14 : -20;
         up(keys.line(pi, s.i, si), s.x1, s.x2, y - 7, y + 7);
       }
-      if (pi === 0) {
+      if (pi === topPart) {
         for (const m of sys.measures) {
           const n = measureNumber(score, m.index);
           if (n !== null && showsNumber(score.numbering, n, m.firstInSystem)) up(keys.number(m.index), m.x + m.headerW + 4, m.x + m.headerW + 4 + String(n).length * 6, -30, -20);
@@ -306,7 +316,7 @@ export function engrave(score: Score, layout: LayoutResult): LayoutResult {
           up(keys.event("text", pi, lane.voice, m.index, le.ev.start), le.x - 2, le.x - 2 + text.length * 6 * big, -14 - 10 * big, -11);
         }
       });
-      if (pi === 0) {
+      if (pi === topPart) {
         for (const m of sys.measures) {
           const cur = score.parts[0].measures[m.index];
           if (cur?.markers?.some((k) => k === "Segno" || k === "Coda")) {
@@ -316,7 +326,7 @@ export function engrave(score: Score, layout: LayoutResult): LayoutResult {
           const words = [...(cur?.markers ?? []).filter((k) => k === "ToCoda").map(() => "To Coda"), ...(cur?.markers ?? []).filter((k) => k === "Fine").map(() => "Fine"), ...(cur?.jump ? [JUMP_TEXT[cur.jump]] : [])].join("  ");
           if (words) up(keys.jump(m.index), m.x + m.width - 4 - words.length * 6, m.x + m.width - 4, -21, -7);
         }
-        (part.spanners ?? []).forEach((sp, i) => {
+        (score.parts[0].spanners ?? []).forEach((sp, i) => {
           // a volta covers whole measures, from barline to barline
           if (sp.kind !== "volta") return;
           const covered = sys.measures.filter((m) => m.index >= sp.start.measure && m.index <= sp.end.measure);
@@ -327,7 +337,7 @@ export function engrave(score: Score, layout: LayoutResult): LayoutResult {
           const m = sys.measures.find((x) => x.index === c.measure);
           if (!m) return [];
           const x = tickX(m, c.tick) - 2;
-          return [{ key: "", x1: x, x2: x + chordName(c, keyAt(score, c.measure), part.transpose).length * 8 * textScale(score, "chord"), y1: -8 - 11 * textScale(score, "chord"), y2: -5 }];
+          return [{ key: "", x1: x, x2: x + chordName(c, keyAt(score, c.measure), transposeAt(score, score.parts[0], c.measure)).length * 8 * textScale(score, "chord"), y1: -8 - 11 * textScale(score, "chord"), y2: -5 }];
         });
         move(keys.chords(si), placeRow(sky, chords, "up"));
         // and so do the mark, the tempo and the system texts of each measure
@@ -410,12 +420,18 @@ export function engrave(score: Score, layout: LayoutResult): LayoutResult {
   const systems: LSystem[] = [];
   layout.systems.forEach((sys, si) => {
     const offsets = usual[si].slice();
-    for (let pi = 1; pi < offsets.length; pi++) {
-      const wanted = offsets[pi - 1] + skies[si][pi - 1].clearance(skies[si][pi], STAFF_GAP);
-      offsets[pi] = Math.max(offsets[pi - 1] + (usual[si][pi] - usual[si][pi - 1]), wanted);
+    const shown = offsets.map((_, pi) => pi).filter((pi) => !sys.off?.[pi]);
+    for (let k = 1; k < shown.length; k++) {
+      const [above, pi] = [shown[k - 1], shown[k]];
+      const wanted = offsets[above] + skies[si][above].clearance(skies[si][pi], STAFF_GAP);
+      offsets[pi] = Math.max(offsets[above] + (usual[si][pi] - usual[si][above]), wanted);
     }
+    // a staff left out stays on the one above it (or the first shown)
+    offsets.forEach((_, pi) => sys.off?.[pi] && (offsets[pi] = offsets[shown.filter((j) => j < pi).pop() ?? shown[0]]));
+    const firstShown = shown[0] ?? 0;
+    const lastShown = shown[shown.length - 1] ?? 0;
     const lastStaff = offsets[offsets.length - 1] ?? 0;
-    const [highest] = skies[si][0]?.extent(0, STAFF_H) ?? [0];
+    const [highest] = skies[si][firstShown]?.extent(0, STAFF_H) ?? [0];
     const rise = -highest;
     let underTitle = 0;
     if (si === 0 && score.title) {
@@ -428,7 +444,7 @@ export function engrave(score: Score, layout: LayoutResult): LayoutResult {
         const wide = (score.subtitle.length * 8 * textScale(score, "subtitle")) / 2;
         title.add(layout.width / 2 - wide, layout.width / 2 + wide, -55, -34);
       }
-      if (skies[0][0]) underTitle = title.clearance(skies[0][0], 2);
+      if (skies[0][firstShown]) underTitle = title.clearance(skies[0][firstShown], 2);
     }
     let top: number;
     if (si === 0) {
@@ -436,14 +452,15 @@ export function engrave(score: Score, layout: LayoutResult): LayoutResult {
     } else {
       const prev = systems[si - 1];
       const prevLast = prev.offsets![prev.offsets!.length - 1] ?? 0;
-      const need = prevLast + skies[si - 1][score.parts.length - 1].clearance(skies[si][0], SYSTEM_CLEAR);
+      const prevShown = Math.max(0, score.parts.map((_, i) => i).filter((i) => !layout.systems[si - 1].off?.[i]).pop() ?? 0);
+      const need = prevLast + skies[si - 1][prevShown].clearance(skies[si][firstShown], SYSTEM_CLEAR);
       const pitch = sys.top - layout.systems[si - 1].top;
-      const grown = prevLast - (usual[si - 1][score.parts.length - 1] ?? 0);
+      const grown = prevLast - (usual[si - 1][prevShown] ?? 0);
       top = prev.top + Math.max(pitch + grown, need + (sys.frame?.height ?? 0));
     }
     const nextTop = layout.systems[si + 1]?.top;
     const pitch = nextTop !== undefined ? nextTop - sys.top - (layout.systems[si + 1].frame?.height ?? 0) : layout.height - sys.top;
-    const [, lowest] = skies[si][score.parts.length - 1]?.extent(0, STAFF_H) ?? [0, STAFF_H];
+    const [, lowest] = skies[si][lastShown]?.extent(0, STAFF_H) ?? [0, STAFF_H];
     // what it takes on a page: the usual room, or more when something reaches into the bottom margin
     const height = Math.max(pitch - 70 + lastStaff - (usual[si][offsets.length - 1] ?? 0), lastStaff + lowest - FOOT_SLACK);
     systems.push({ ...sys, top, offsets, height, rise, underTitle });

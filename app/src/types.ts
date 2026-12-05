@@ -185,6 +185,8 @@ export interface Part {
   clef: ClefKind;
   /** Clef changes after the initial `clef`, sorted by position. */
   clef_changes?: ClefChange[];
+  /** Other instruments the player takes later on, sorted by measure. */
+  instrument_changes?: InstrumentChange[];
   /** The first staff of a family of instruments, and how it is bracketed; later staves of it have `in_group`. */
   group?: Group;
   in_group?: boolean;
@@ -266,6 +268,10 @@ export interface Score {
   copyright?: string;
   text_styles?: Partial<Record<StyleKind, TextStyle>>;
   header_footer?: HeaderFooter;
+  /** Transposing instruments shown as they sound; instruments that only rest left out of a system (also the first). */
+  concert_pitch?: boolean;
+  hide_empty?: boolean;
+  hide_in_first?: boolean;
   /** Initial time signature. */
   time: TimeSig;
   /** Later changes (measure is 0-based); each applies until the next one. */
@@ -328,6 +334,9 @@ export const extractParts = (s: Score, indices: number[]): Score => {
   const chosen = instruments(s).filter((r) => r.some((i) => indices.includes(i)));
   return {
     ...s,
+    // a part is what its player reads, with every staff of theirs
+    concert_pitch: false,
+    hide_empty: false,
     title: chosen.length === 1 ? `${s.title} — ${s.parts[chosen[0][0]].name}` : s.title,
     // the breaks were chosen for the full score
     parts: chosen.flat().map((i) => ({ ...s.parts[i], measures: s.parts[i].measures.map((m) => (m.layout_break ? { ...m, layout_break: undefined } : m)) })),
@@ -348,11 +357,35 @@ export const keyAt = (s: Score, m: number): number => {
   return f;
 };
 
+/** Another instrument the player of a part takes from a measure on. */
+export interface InstrumentChange {
+  measure: number;
+  name: string;
+  program: number;
+  transpose?: Transpose;
+}
+type Player = { name?: string; program?: number; transpose?: Transpose; instrument_changes?: InstrumentChange[] };
+
+/** The instrument change in force at measure `m`, if any. */
+export const changeAt = (p: Player, m: number): InstrumentChange | undefined => {
+  let found: InstrumentChange | undefined;
+  for (const c of p.instrument_changes ?? []) if (c.measure <= m) found = c;
+  return found;
+};
+export const programAt = (p: { program: number; instrument_changes?: InstrumentChange[] }, m: number): number => changeAt(p, m)?.program ?? p.program;
+
+/** The transposition a part is read with at measure `m`: none when the score is shown in concert pitch. */
+export const transposeAt = (s: { concert_pitch?: boolean }, p: Player, m: number): Transpose | undefined => {
+  if (s.concert_pitch) return undefined;
+  const change = changeAt(p, m);
+  return change ? change.transpose : p.transpose;
+};
+
 /** Key signature a part reads at measure `m` (a transposing instrument reads its own). */
-export const partKeyAt = (s: Score, p: { transpose?: Transpose; key?: PartKey }, m: number): number => {
+export const partKeyAt = (s: Score, p: Player & { key?: PartKey }, m: number): number => {
   const k = p.key;
   const concert = k ? ([...(k.changes ?? [])].reverse().find((c) => c.measure <= m)?.fifths ?? k.fifths) : keyAt(s, m);
-  return writtenFifths(concert, p.transpose);
+  return writtenFifths(concert, transposeAt(s, p, m));
 };
 
 /** Time signature in force at measure `m`. */
@@ -380,18 +413,19 @@ export const ottavaShiftAt = (p: Part, measure: number, tick: number): number =>
  */
 export const displayScore = (s: Score): Score => {
   const hasOttava = (p: Part) => (p.spanners ?? []).some((x) => ottavaOctaves(x.kind) !== 0);
-  if (!s.parts.some((p) => hasOttava(p) || p.transpose || p.tuning)) return s;
+  const reads = (p: Part) => (!s.concert_pitch && (!!p.transpose || !!p.instrument_changes?.length)) || !!p.tuning;
+  if (!s.parts.some((p) => hasOttava(p) || reads(p))) return s;
   return {
     ...s,
     parts: s.parts.map((p) => {
-      if (!hasOttava(p) && !p.transpose && !p.tuning) return p;
+      if (!hasOttava(p) && !reads(p)) return p;
       const shifted = (evs: EventData[], mi: number): EventData[] =>
         evs.map((e) => {
           if (e.kind !== "note") return e;
           const k = ottavaShiftAt(p, mi, e.start);
           const snd = p.tuning ? e.pitches.map(pitchMidi) : undefined;
           const drawn = (q: Pitch) => {
-            const w = writtenPitch(q, p.transpose);
+            const w = writtenPitch(q, transposeAt(s, p, mi));
             return k ? { ...w, octave: w.octave - k } : w;
           };
           return { ...e, snd, pitches: e.pitches.map(drawn), ...(e.grace ? { grace: e.grace.map((x) => ({ ...x, pitches: x.pitches.map(drawn) })) } : {}) };

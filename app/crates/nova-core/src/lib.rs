@@ -603,6 +603,9 @@ pub struct Part {
     /// Transposing instrument: notes are stored at sounding pitch and shown at written pitch.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub transpose: Option<Transpose>,
+    /// Other instruments the player takes later on, sorted by measure.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub instrument_changes: Vec<instruments::InstrumentChange>,
     /// The first staff of a family of instruments, and how they are bracketed.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub group: Option<groups::Group>,
@@ -753,7 +756,7 @@ impl Part {
     }
 
     pub fn new(name: impl Into<String>, clef: Clef, program: u8, measures: Vec<Measure>) -> Part {
-        Part { name: name.into(), clef, program, volume: default_volume(), muted: false, solo: false, percussion: false, ms: None, transpose: None, tuning: None, tab_only: false, tab_staff: false, key: None, spanners: Vec::new(), clef_changes: Vec::new(), joined: false, group: None, in_group: false, measures }
+        Part { name: name.into(), clef, program, volume: default_volume(), muted: false, solo: false, percussion: false, ms: None, transpose: None, instrument_changes: Vec::new(), tuning: None, tab_only: false, tab_staff: false, key: None, spanners: Vec::new(), clef_changes: Vec::new(), joined: false, group: None, in_group: false, measures }
     }
 }
 
@@ -814,6 +817,15 @@ pub struct Score {
     /// What goes at the top and bottom of the pages, when it is not NovaScore's own.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub header_footer: Option<style::HeaderFooter>,
+    /// Transposing instruments are shown as they sound instead of as they are read.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub concert_pitch: bool,
+    /// Leave out of each system the instruments that only rest in it.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub hide_empty: bool,
+    /// With `hide_empty`: also in the first system, which otherwise shows every instrument.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub hide_in_first: bool,
     /// Initial time signature.
     pub time: TimeSig,
     /// Later changes, sorted by measure and never equal to the signature in force before them.
@@ -995,6 +1007,9 @@ impl Score {
             copyright: String::new(),
             text_styles: Default::default(),
             header_footer: None,
+            concert_pitch: false,
+            hide_empty: false,
+            hide_in_first: false,
             time,
             time_changes: Vec::new(),
             fifths,

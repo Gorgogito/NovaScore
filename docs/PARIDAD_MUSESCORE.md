@@ -67,12 +67,12 @@ Leyenda: ✅ está · 🟡 parcial · ❌ falta
 | Función | Estado | Detalle |
 |---|---|---|
 | Catálogo de instrumentos | 🟡 | Unos 100, por familias; sin buscador ni variantes de pentagramas; MuseScore tiene cientos |
-| Instrumentos transpositores | ✅ | Sin vista en altura de concierto |
+| Instrumentos transpositores | ✅ | Con vista en altura de concierto |
 | Instrumentos de varios pentagramas (piano, órgano) | 🟡 | Piano, órgano y arpa con dos pentagramas; sin añadir un tercero ni notación cruzada |
 | Llaves, corchetes, barras entre pentagramas | 🟡 | Llave por instrumento y grupos de familia (corchete, llave o recto, barras unidas). Un solo nivel: sin subcorchetes |
 | Reordenar instrumentos | ✅ | Subir y bajar en el panel de instrumentos |
-| Cambio de instrumento a mitad de pieza | ❌ | |
-| Ocultar pentagramas vacíos, propiedades de pentagrama | ❌ | |
+| Cambio de instrumento a mitad de pieza | 🟡 | Desde el principio de un compás; no en percusión ni tablatura, sin cambiar de clave |
+| Ocultar pentagramas vacíos, propiedades de pentagrama | 🟡 | Oculta instrumentos enteros que solo tienen silencios; sin ajustes por pentagrama |
 | Notación cruzada entre pentagramas | ❌ | |
 | Partes | 🟡 | Solo extracto a PDF; no son vistas editables y enlazadas con diseño propio |
 

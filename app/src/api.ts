@@ -1,6 +1,6 @@
 import type { Item } from "./adjust";
 import type { starterOf } from "./instruments";
-import type { Group } from "./types";
+import type { Group, InstrumentChange } from "./types";
 import type { AdjustPatch, Frame, HeaderFooter, StyleKind, TextStyle } from "./types";
 import type { TempoMap } from "./tempo";
 import { invoke } from "@tauri-apps/api/core";
@@ -62,6 +62,8 @@ export interface Playback {
   sounds: Sound[];
   channels: number[];
   pedals: PedalEvent[];
+  /** Changes of sound of the parts that change instrument. */
+  programs?: { channel: number; at: number; program: number }[];
   /** Measures in playing order (repeats unfolded). */
   order: number[];
   /** Tempo along the playing time. */
@@ -75,6 +77,9 @@ export const api = {
   getScore: () => invoke<Score>("get_score"),
   newScore: (title: string, composer: string, num: number, den: number, fifths: number, measures: number, ensemble?: ReturnType<typeof starterOf>) =>
     invoke<Score>("new_score", { title, composer, num, den, fifths, measures, ...ensemble }),
+  setView: (concertPitch: boolean, hideEmpty: boolean, hideInFirst: boolean) => invoke<Score>("set_view", { concertPitch, hideEmpty, hideInFirst }),
+  setInstrumentChange: (part: number, measure: number, change: Omit<InstrumentChange, "measure"> | null) =>
+    invoke<Score>("set_instrument_change", { part, measure, change: change && { measure, transpose: null, ...change } }),
   setGroup: (first: number, last: number, group: Group | null) => invoke<Score>("set_group", { first, last, group }),
   moveInstrument: (part: number, up: boolean) => invoke<Score>("move_instrument", { part, up }),
   open: (path: string) => invoke<Imported>("open_score", { path }),

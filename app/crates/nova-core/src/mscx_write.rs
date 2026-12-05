@@ -229,7 +229,7 @@ pub(crate) fn snap_spanner(score: &Score, part: &Part, sp: &Spanner) -> Option<(
 fn compute_marks(score: &Score, part: &Part, voice: usize, mi: usize, evs: &[Event]) -> (Vec<Marks>, Vec<(SpannerKind, i32, i64)>) {
     let mut marks = vec![Marks::default(); evs.len()];
     for m in &mut marks {
-        m.transpose = part.transpose;
+        m.transpose = part.transpose_at(mi);
         m.tab_staff = part.tab_staff;
     }
     if part.tuning.is_some() {
@@ -996,10 +996,16 @@ pub fn export_mscx(score: &Score) -> String {
                         let t = score.time_at(mi);
                         let _ = writeln!(x, "          <TimeSig>\n            <sigN>{}</sigN>\n            <sigD>{}</sigD>\n            </TimeSig>", t.num, t.den);
                     }
+                    if let Some(c) = part.instrument_changes.iter().find(|c| c.measure == mi && !part.joined) {
+                        let mut other = part.clone();
+                        (other.name, other.program, other.transpose, other.tuning) = (c.name.clone(), c.program, c.transpose, None);
+                        let _ = writeln!(x, "          <InstrumentChange>\n            {}\n            <init>1</init>\n            <text>{}</text>\n            </InstrumentChange>", generated_instrument(&other, &c.name), esc(&c.name));
+                    }
                     if mi > 0 && !part.percussion {
-                        if score.part_key_at(pi, mi) != score.part_key_at(pi, mi - 1) {
+                        let written = |m: usize| part.transpose_at(m).map_or(score.part_key_at(pi, m), |t| t.written_fifths(score.part_key_at(pi, m)));
+                        if score.part_key_at(pi, mi) != score.part_key_at(pi, mi - 1) || written(mi) != written(mi - 1) {
                             let c = KeyChange { measure: mi, fifths: score.part_key_at(pi, mi) };
-                            let actual = part.transpose.map_or(String::new(), |t| format!("\n            <actualKey>{}</actualKey>", t.written_fifths(c.fifths)));
+                            let actual = part.transpose_at(mi).map_or(String::new(), |t| format!("\n            <actualKey>{}</actualKey>", t.written_fifths(c.fifths)));
                             let _ = writeln!(x, "          <KeySig>\n            <concertKey>{}</concertKey>{actual}\n            </KeySig>", c.fifths);
                         }
                     }
@@ -1426,5 +1432,31 @@ mod tests {
         let r = import_mscx(&xml).unwrap();
         assert!(r.score.parts[0].percussion);
         assert_eq!(crate::io::sounds(&r.score)[0].midi, 38);
+    }
+
+    #[test]
+    fn an_instrument_change_survives_both_formats() {
+        use crate::instruments::InstrumentChange;
+        let mut s = Score::new("t", TimeSig { num: 4, den: 4 }, 0, 6);
+        for m in &mut s.parts[0].measures {
+            let t = m.events[0].ticks;
+            m.events = vec![Event::new(0, t, Content::note(vec![Pitch { step: 0, alter: 0, octave: 5 }], false))];
+        }
+        let bb = Transpose { diatonic: -1, chromatic: -2 };
+        for (measure, name, program, transpose) in [(2, "Clarinete en Si♭", 71, Some(bb)), (4, "Flauta", 73, None)] {
+            s.set_instrument_change(0, measure, Some(InstrumentChange { measure, name: name.into(), program, transpose })).unwrap();
+        }
+        let xml = crate::io::export_musicxml(&s);
+        // the clarinet reads D
+        assert!(xml.contains("<instrument-change id=\"P1-I2\"/>") && xml.contains("<step>D</step>"));
+        let mscz = export_mscz(&s, "t").unwrap();
+        for r in [crate::io::import_musicxml(&xml).unwrap(), crate::mscx::import_mscz(&mscz).unwrap()] {
+            let p = &r.score.parts[0];
+            assert_eq!(p.instrument_changes, s.parts[0].instrument_changes);
+            assert_eq!(p.transpose, None);
+            assert!(p.measures.iter().all(|m| matches!(&m.events[0].content, Content::Note { pitches, .. } if pitches[0].midi() == 72)));
+            assert!(r.score.key_changes.is_empty() && p.measures.iter().all(|m| m.events[0].text.is_none()));
+        }
+        assert_eq!(crate::io::programs(&s).iter().map(|e| (e.at, e.program)).collect::<Vec<_>>(), [(0, 0), (3840, 71), (7680, 73)]);
     }
 }

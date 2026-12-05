@@ -487,6 +487,13 @@ La fase 3 (grabado y página) va en cuatro bloques: **a** página y saltos (hech
 - Interfaz: Nuevo ▸ Plantilla; pestaña Instrumentos con ▲▼, agrupar, tipo de corchete y barras unidas. Los sistemas de varios pentagramas llevan ahora la línea vertical inicial.
 - Verificado: pruebas del núcleo, `tests/ui/groups.test.js`, PDF y MuseScore 4.6 (`samples/grupos.musicxml`). No se ha revisado a mano cada instrumento nuevo del catálogo (sonido, transposición) ni cada plantilla.
 
+### Paridad con MuseScore, fase 4 (b): altura de concierto, pentagramas vacíos y cambio de instrumento (2026-12-04)
+- `Score.concert_pitch`, `hide_empty`, `hide_in_first` (estilo de MuseScore `concertPitch`, `hideEmptyStaves`, `dontHideStavesInFirstSystem`). Los extractos de partes siempre van transpuestos y completos.
+- Ocultar: por instrumento y sistema; se queda visible si tiene notas, textos, dinámicas, líneas (salvo casillas) o un cambio de instrumento. `LSystem.off`; un pentagrama oculto se coloca sobre el anterior para que líneas y barras sigan valiendo.
+- Cambio de instrumento: `Part.instrument_changes {measure, name, program, transpose}` en todos los pentagramas del instrumento. En TypeScript, `transposeAt`/`programAt`. Sonido: `io::programs` (reproducción y MIDI). `.mscz`: `<InstrumentChange>`; MusicXML: instrumentos declarados en la lista de partes y `<instrument-change>`.
+- Verificado: núcleo, `tests/ui/parts.test.js`, PDF y MuseScore 4.6 (`.mscz` y MusicXML, en los dos sentidos; `samples/cambio-instrumento.musicxml`). Sin probar a oído el cambio de sonido.
+- Límites: en un pentagrama oculto no se puede ver lo que se escriba hasta desactivar la opción; la exportación MIDI importada no recupera los cambios.
+
 ### Requisitos de hardware orientativos
 Basic Pitch: CPU, ~1–2 GB RAM. Demucs/MT3/piano de alta precisión: GPU NVIDIA con ≥6–8 GB VRAM recomendable. Audiveris: Java 17+, ~2 GB RAM.
 

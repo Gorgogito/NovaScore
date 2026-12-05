@@ -643,6 +643,7 @@ pub fn import_mscx_styled(text: &str, style: Option<String>) -> Result<ImportRep
     let style_text = style.clone().or_else(|| child(score_el, "Style").map(src));
     score.numbering = style_text.as_deref().and_then(Numbering::from_style);
     score.page = style_text.as_deref().and_then(PageSetup::from_style);
+    score.read_view_style(style_text.as_deref());
     if preserve {
         score.ms_style = style;
     }
@@ -744,6 +745,7 @@ pub fn import_mscx_styled(text: &str, style: Option<String>) -> Result<ImportRep
     // ---- measures of every staff
     let mut time_map: std::collections::BTreeMap<usize, TimeSig> = Default::default();
     let mut got_key = false;
+    let mut staff_changes: Vec<std::collections::BTreeMap<usize, crate::instruments::InstrumentChange>> = vec![Default::default(); staves.len()];
     // (measure, tick) -> (tempo, silent)
     let mut tempo_marks: std::collections::BTreeMap<(usize, u32), (u32, bool)> = Default::default();
     let mut key_map: std::collections::BTreeMap<usize, i8> = Default::default();
@@ -962,6 +964,19 @@ pub fn import_mscx_styled(text: &str, style: Option<String>) -> Result<ImportRep
                         if let (Some(b), Some(last)) = (text_of(el, "symbol").and_then(|s| Breath::from_mscx(&s)), raws.last_mut()) {
                             native_hold = plain(&["symbol", "eid"]);
                             last.breath = Some(b);
+                        }
+                    }
+                    // another instrument from this measure on
+                    if el.has_tag_name("InstrumentChange") {
+                        if let Some(inst) = child(el, "Instrument") {
+                            let name = text_of(inst, "longName").or_else(|| text_of(inst, "trackName")).or_else(|| text_of(el, "text")).unwrap_or_default();
+                            let program = child(inst, "Channel").and_then(|c| child(c, "program")).and_then(|p| p.attribute("value")).and_then(|v| v.parse::<i32>().ok()).unwrap_or(0).clamp(0, 127) as u8;
+                            let (d, c) = (int_of(inst, "transposeDiatonic").unwrap_or(0), int_of(inst, "transposeChromatic").unwrap_or(0));
+                            let transpose = (d != 0 || c != 0).then(|| Transpose { diatonic: d.clamp(-127, 127) as i8, chromatic: c.clamp(-127, 127) as i8 });
+                            if mi > 0 {
+                                staff_changes[si].insert(mi, crate::instruments::InstrumentChange { measure: mi, name, program, transpose });
+                                native_hold = true;
+                            }
                         }
                     }
                     let plain_text = plain_text_of(el);
@@ -1435,6 +1450,7 @@ pub fn import_mscx_styled(text: &str, style: Option<String>) -> Result<ImportRep
             });
         }
         part.transpose = info.transpose;
+        part.instrument_changes = std::mem::take(&mut staff_changes[si]).into_values().collect();
         part.tab_only = tab_only && tuning.is_some();
         part.tuning = tuning;
         part.joined = pushed_group == Some(info.group);

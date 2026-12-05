@@ -12,7 +12,7 @@ import { stackPages } from "../paginate";
 import { itemOf, refreshMark, type Item } from "../adjust";
 import { existingRefs, eventsOf, findEvent, firstOfParts, lanesOf, mainLanes, makeSelection, Mark, rangeRefs, refKey, Selection, sortRefs, toRef, type EventRef } from "../selection";
 import { playableStrings, tabPositions } from "../tab";
-import { ArticKind, BeamMode, StemDir, EffectKind, GraceKind, HoldKind, clefAt, Cursor, displayScore, Jump, Marker, measureLen, measureNumber, notatedTicks, ottavaShiftAt, partKeyAt, Pitch, pitchMidi, Score, soundingPitch, SpannerKind, voiceEvents, keyAt, writtenPitch } from "../types";
+import { ArticKind, BeamMode, StemDir, EffectKind, GraceKind, HoldKind, clefAt, Cursor, displayScore, Jump, Marker, measureLen, measureNumber, notatedTicks, ottavaShiftAt, partKeyAt, transposeAt, Pitch, pitchMidi, Score, soundingPitch, SpannerKind, voiceEvents, keyAt, writtenPitch } from "../types";
 
 export function createEditor() {
   const [score, setScore] = createSignal<Score | null>(null);
@@ -359,7 +359,8 @@ export function createEditor() {
 
   // ---- note entry --------------------------------------------------------
   /** Keys and clicks give written pitches; a transposing instrument stores the sounding one. */
-  const toSounding = (part: number, p: Pitch): Pitch => soundingPitch(p, score()!.parts[part].transpose);
+  const readAt = (part: number, m: number) => transposeAt(score()!, score()!.parts[part], m);
+  const toSounding = (part: number, p: Pitch, m = cursor().m): Pitch => soundingPitch(p, readAt(part, m));
   const keyFifths = (part: number, m: number) => partKeyAt(score()!, score()!.parts[part], m);
   const pitchFor = (step: number, alterOverride: number | null): Pitch => {
     const alter = alterOverride ?? keyAlter(keyFifths(cursor().part, cursor().m), step);
@@ -461,7 +462,7 @@ export function createEditor() {
     const step = ((idx % 7) + 7) % 7;
     // like a click in note entry: what is on the staff is the written pitch, shifted under an octave line
     const written: Pitch = { step, alter: keyAlter(keyFifths(part, m), step), octave: Math.floor(idx / 7) + ottavaShiftAt(s.parts[part], m, start) };
-    const to = toSounding(part, written);
+    const to = toSounding(part, written, m);
     const from = pitchMidi(ev.pitches[index]);
     if (!(await run(api.editPitch(part, voice, m, start, from, { set: to })))) return;
     const c = { part, voice, m, start };
@@ -533,7 +534,7 @@ export function createEditor() {
     const ev = cursorEvent();
     if (index !== null && ev?.kind === "note") {
       const c = cursor();
-      const written = ev.grace![index].pitches.map((p) => writtenPitch(p, score()!.parts[c.part].transpose));
+      const written = ev.grace![index].pitches.map((p) => writtenPitch(p, readAt(c.part, c.m)));
       const same = written.every((p) => p.alter === alter);
       await editGrace({ alter: same ? keyAlter(keyFifths(c.part, c.m), written[0].step) : alter });
       return;
@@ -545,7 +546,7 @@ export function createEditor() {
     }
     const c = cursor();
     const which = chosenPitch();
-    const written = note.pitches.filter((p) => which === null || pitchMidi(p) === which).map((p) => writtenPitch(p, score()!.parts[c.part].transpose));
+    const written = note.pitches.filter((p) => which === null || pitchMidi(p) === which).map((p) => writtenPitch(p, readAt(c.part, c.m)));
     // asking again for the accidental it has goes back to the key signature
     const same = written.every((p) => p.alter === alter);
     await editPitch({ alter: same ? keyAlter(keyFifths(c.part, c.m), written[0].step) : alter });
@@ -574,7 +575,7 @@ export function createEditor() {
     const alter = pendingAlter() ?? keyAlter(keyFifths(t.part, t.m), step);
     let p: Pitch | null = null;
     for (let o = 0; o <= 8 && !p; o++) {
-      const cand = toSounding(t.part, { step, alter, octave: o });
+      const cand = toSounding(t.part, { step, alter, octave: o }, t.m);
       if (pitchMidi(cand) > top) p = cand;
     }
     if (!p) return;

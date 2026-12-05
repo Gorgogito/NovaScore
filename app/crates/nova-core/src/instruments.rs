@@ -1,8 +1,37 @@
 //! Instruments with several staves (piano, harp, organ). Every staff stays a `Part`; the staves after the first one
 //! of an instrument are marked `joined`. Name, sound and mixer belong to the instrument: all its staves hold the same
 //! values. Clefs, notes and slurs belong to each staff.
-use crate::{Clef, EditError, Score, TimeSig};
+use crate::{Clef, EditError, Part, Score, TimeSig, Transpose};
+use serde::{Deserialize, Serialize};
 use std::ops::Range;
+
+/// From a measure on, the player of a part takes another instrument. Notes are stored as they sound, so they keep
+/// their pitch; what changes is the sound and how a transposing instrument reads them.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct InstrumentChange {
+    pub measure: usize,
+    pub name: String,
+    pub program: u8,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub transpose: Option<Transpose>,
+}
+
+impl Part {
+    /// The change in force at a measure, if the instrument is no longer the first one.
+    pub fn change_at(&self, measure: usize) -> Option<&InstrumentChange> {
+        self.instrument_changes.iter().rev().find(|c| c.measure <= measure)
+    }
+
+    /// The transposition the part reads at a measure.
+    pub fn transpose_at(&self, measure: usize) -> Option<Transpose> {
+        self.change_at(measure).map_or(self.transpose, |c| c.transpose)
+    }
+
+    /// The sound of the part at a measure.
+    pub fn program_at(&self, measure: usize) -> u8 {
+        self.change_at(measure).map_or(self.program, |c| c.program)
+    }
+}
 
 impl Score {
     /// The staves (part indices) of the instrument that `part` belongs to.
@@ -53,7 +82,35 @@ impl Score {
             p.muted = prev.muted;
             p.solo = prev.solo;
             p.transpose = prev.transpose;
+            p.instrument_changes = prev.instrument_changes.clone();
         }
+    }
+
+    /// Change instrument from a measure on, or (`None`) take away the change written at that measure.
+    pub fn set_instrument_change(&mut self, part: usize, measure: usize, change: Option<InstrumentChange>) -> Result<(), EditError> {
+        let Some(p) = self.parts.get(part) else { return Err(EditError::OutOfRange) };
+        // drum staves and tablatures are tied to their instrument; the first measure has the part's own
+        if p.percussion || p.tuning.is_some() || measure == 0 || measure >= p.measures.len() {
+            return Err(EditError::OutOfRange);
+        }
+        if change.is_none() && !p.instrument_changes.iter().any(|c| c.measure == measure) {
+            return Err(EditError::OutOfRange);
+        }
+        let change = change.map(|c| InstrumentChange {
+            measure,
+            name: c.name.chars().filter(|c| !c.is_control()).take(100).collect::<String>().trim().to_string(),
+            program: c.program.min(127),
+            transpose: c.transpose.filter(|t| t.diatonic != 0 || t.chromatic != 0),
+        });
+        for i in self.instrument_staves(part) {
+            let list = &mut self.parts[i].instrument_changes;
+            list.retain(|c| c.measure != measure);
+            if let Some(c) = &change {
+                list.push(c.clone());
+                list.sort_by_key(|c| c.measure);
+            }
+        }
+        Ok(())
     }
 
     /// The score the application starts with: a piano on two staves.
@@ -250,5 +307,29 @@ mod tests {
         assert_eq!(a.instruments(), vec![0..1, 1..3]);
         let empty = Measure::empty(1920);
         assert_eq!(a.parts[2].measures[0], empty);
+    }
+
+    #[test]
+    fn an_instrument_change_lasts_until_the_next_one() {
+        let mut s = Score::new_piano("t", TimeSig { num: 4, den: 4 }, 0, 8);
+        let bb = Transpose { diatonic: -1, chromatic: -2 };
+        let to = |name: &str, program, transpose| Some(InstrumentChange { measure: 0, name: name.into(), program, transpose });
+        s.set_instrument_change(0, 2, to("Clarinete", 71, Some(bb))).unwrap();
+        s.set_instrument_change(0, 5, to("Órgano", 19, None)).unwrap();
+        for p in &s.parts {
+            assert_eq!([p.program_at(1), p.program_at(2), p.program_at(4), p.program_at(7)], [0, 71, 71, 19]);
+            assert_eq!([p.transpose_at(1), p.transpose_at(3), p.transpose_at(6)], [None, Some(bb), None]);
+        }
+        assert!(s.set_instrument_change(0, 0, to("x", 1, None)).is_err());
+        assert!(s.set_instrument_change(0, 8, to("x", 1, None)).is_err());
+        assert!(s.set_instrument_change(0, 3, None).is_err());
+        // the changes move with their measures
+        s.insert_measures(1, 2).unwrap();
+        assert_eq!(s.parts[0].instrument_changes.iter().map(|c| c.measure).collect::<Vec<_>>(), [4, 7]);
+        s.delete_measures(3, 5).unwrap();
+        assert_eq!(s.parts[0].instrument_changes.iter().map(|c| c.measure).collect::<Vec<_>>(), [3, 4]);
+        s.set_instrument_change(0, 3, None).unwrap();
+        s.set_instrument_change(1, 4, None).unwrap();
+        assert!(s.parts.iter().all(|p| p.instrument_changes.is_empty()));
     }
 }
