@@ -604,16 +604,23 @@ pub fn import_mscx(text: &str) -> Result<ImportReport, String> {
 /// El acorde de un `<Harmony>` de MuseScore: (fundamental, calidad, bajo). `None` si no es un cifrado
 /// que NovaScore entienda (sin raíz, o con una calidad fuera de su modelo).
 fn harmony_of(el: Node) -> Option<(u8, crate::chords::Quality, u8)> {
+    // MuseScore 4.6 en adelante mete el acorde en `<harmonyInfo>`; antes iba suelto. Con más de uno es un
+    // poliacorde, que no cabe en el modelo.
+    let mut inner = el.children().filter(|c| c.has_tag_name("harmonyInfo"));
+    let el = match (inner.next(), inner.next()) {
+        (Some(_), Some(_)) => return None,
+        (one, _) => one.unwrap_or(el),
+    };
     let root = int_of(el, "root")? as i32;
-    // MuseScore guarda la calidad como identificador de su lista estándar (`<extension>`, lo habitual en
-    // los archivos reales) o como texto (`<name>`); sin ninguno, el acorde es mayor.
+    // La calidad va como texto (`<name>`) o, en archivos anteriores, como identificador de la lista estándar
+    // (`<extension>`); sin ninguno, el acorde es mayor.
     let quality = match (text_of(el, "name"), int_of(el, "extension")) {
         (Some(name), _) => crate::chords::ChordMark::parse(&format!("C{name}"))?.1,
         (None, Some(id)) => crate::chords::quality_of_mscx_chord_id(id)?,
         (None, None) => crate::chords::Quality::Major,
     };
     let pc = crate::chords::tpc_to_pc(root);
-    let bass = int_of(el, "base").map_or(pc, |b| crate::chords::tpc_to_pc(b as i32));
+    let bass = int_of(el, "bass").or_else(|| int_of(el, "base")).map_or(pc, |b| crate::chords::tpc_to_pc(b as i32));
     Some((pc, quality, bass))
 }
 
@@ -1495,6 +1502,10 @@ pub fn import_mscx_styled(text: &str, style: Option<String>) -> Result<ImportRep
     harmony_chords.sort_by_key(|c| (c.measure, c.tick));
     harmony_chords.dedup_by_key(|c| (c.measure, c.tick));
     score.chords = harmony_chords;
+    // written over a transposing staff, unless the file shows concert pitch
+    if !score.concert_pitch {
+        score.chords = score.chords.iter().map(|c| c.moved(score.chord_shift(0, c.measure))).collect();
+    }
     let (kept, lost) = ignored_features(score_el, preserve, &staves[0].id);
     if !kept.is_empty() {
         warnings.push(format!("Se conservan al guardar como MuseScore, aunque no se muestran aquí: {}.", kept.join(", ")));

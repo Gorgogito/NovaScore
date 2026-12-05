@@ -79,19 +79,6 @@ pub fn pc_to_tpc(pc: u8, fifths: i8) -> i32 {
     if fifths >= 0 { SHARP[pc as usize % 12] } else { FLAT[pc as usize % 12] }
 }
 
-/// Identificador de `<extension>` en la lista de acordes estándar de MuseScore 2/3/4 (`share/styles/stdchords.xml`).
-pub fn mscx_chord_id(q: Quality) -> Option<u32> {
-    Some(match q {
-        Quality::Major => 1,
-        Quality::Major7 => 6,
-        Quality::Minor => 16,
-        Quality::Minor7 => 19,
-        Quality::Dim => 33,
-        Quality::Dominant7 => 64,
-        Quality::Dim7 => return None,
-    })
-}
-
 /// Calidad que corresponde a un identificador de la lista estándar de MuseScore; las variantes extendidas
 /// (novenas, oncenas, trecenas, sextas) se reducen a su base y lo que no es de nuestro modelo (suspendidos,
 /// aumentados, alterados…) da `None`.
@@ -113,24 +100,31 @@ pub fn tpc_to_pc(tpc: i32) -> u8 {
 }
 
 impl ChordMark {
-    /// El elemento `<Harmony>` de MuseScore para este acorde.
+    /// El mismo cifrado subido `semitones` (negativo, bajado).
+    pub(crate) fn moved(mut self, semitones: i32) -> ChordMark {
+        let up = |pc: u8| (pc as i32 + semitones).rem_euclid(12) as u8;
+        (self.root, self.bass) = (up(self.root), up(self.bass));
+        self
+    }
+
+    /// El elemento `<Harmony>` de MuseScore para este acorde, como lo escribe MuseScore 4.6 en adelante: dentro
+    /// de `<harmonyInfo>`, con la calidad por su nombre (el acorde mayor no lleva) y el bajo en `<bass>`.
     pub fn mscx_harmony(&self, fifths: i8) -> String {
-        let mut x = format!("<Harmony>
-  <root>{}</root>
-", pc_to_tpc(self.root, fifths));
-        // Identificador de la lista de acordes estándar de MuseScore (stdchords.xml); el disminuido de séptima
-        // no tiene uno conocido y va por nombre.
-        match mscx_chord_id(self.quality) {
-            Some(id) => x.push_str(&format!("  <extension>{id}</extension>
-")),
-            None => x.push_str(&format!("  <name>{}</name>
-", self.quality.suffix())),
+        let mut x = String::from("<Harmony>
+  <harmonyInfo>
+");
+        if self.quality != Quality::Major {
+            x.push_str(&format!("    <name>{}</name>
+", self.quality.suffix()));
         }
+        x.push_str(&format!("    <root>{}</root>
+", pc_to_tpc(self.root, fifths)));
         if self.bass != self.root {
-            x.push_str(&format!("  <base>{}</base>
+            x.push_str(&format!("    <bass>{}</bass>
 ", pc_to_tpc(self.bass, fifths)));
         }
-        x.push_str("</Harmony>");
+        x.push_str("  </harmonyInfo>
+</Harmony>");
         x
     }
 
@@ -232,7 +226,7 @@ impl ChordMark {
             "" | "maj" | "M" | "major" => Quality::Major,
             "m" | "min" | "mi" | "-" | "minor" => Quality::Minor,
             "7" | "dom7" => Quality::Dominant7,
-            "maj7" | "Maj7" | "M7" | "Δ" | "Δ7" | "△" | "△7" => Quality::Major7,
+            "maj7" | "Maj7" | "M7" | "ma7" | "Ma7" | "^" | "^7" | "Δ" | "Δ7" | "△" | "△7" => Quality::Major7,
             "m7" | "min7" | "mi7" | "-7" => Quality::Minor7,
             "dim" | "°" | "o" => Quality::Dim,
             "dim7" | "°7" | "o7" => Quality::Dim7,
@@ -253,9 +247,20 @@ impl ChordMark {
 }
 
 impl Score {
+    /// Semitonos que van de lo escrito en el pentagrama `staff` a lo que suena, en un compás. El modelo guarda los
+    /// cifrados como suenan; en la pantalla y en los archivos van como los lee quien toca ese pentagrama.
+    pub(crate) fn chord_shift(&self, staff: usize, measure: usize) -> i32 {
+        self.parts.get(staff).and_then(|p| p.transpose_at(measure)).map_or(0, |t| t.chromatic as i32)
+    }
+
     /// Fija el acorde que empieza en `(measure, tick)`: lo sustituye si ya hay uno, lo inserta si no,
     /// y con texto vacío lo borra. Devuelve error si el nombre no se entiende o el compás no existe.
     pub fn set_chord(&mut self, measure: usize, tick: u32, text: &str) -> Result<(), String> {
+        self.set_chord_in(None, measure, tick, text)
+    }
+
+    /// Como [`Score::set_chord`], escrito en la parte cuyo primer pentagrama es `view` (o en la partitura).
+    pub fn set_chord_in(&mut self, view: Option<usize>, measure: usize, tick: u32, text: &str) -> Result<(), String> {
         let nmeasures = self.parts.first().map_or(0, |p| p.measures.len());
         if measure >= nmeasures {
             return Err("ese compás no existe".into());
@@ -264,15 +269,12 @@ impl Score {
             self.chords.retain(|c| (c.measure, c.tick) != (measure, tick));
             return Ok(());
         }
-        let (mut root, quality, mut bass) = ChordMark::parse(text).ok_or_else(|| format!("no entiendo el acorde «{}» (ejemplos: C, Am, G7, Fmaj7, Dm7, B°, C/E)", text.trim()))?;
-        // The symbols are drawn above the first staff: if it transposes, the player typed written names.
-        if let Some(t) = self.parts.first().and_then(|p| p.transpose) {
-            let up = |pc: u8| (pc as i32 + t.chromatic as i32).rem_euclid(12) as u8;
-            root = up(root);
-            bass = up(bass);
-        }
+        let (root, quality, bass) = ChordMark::parse(text).ok_or_else(|| format!("no entiendo el acorde «{}» (ejemplos: C, Am, G7, Fmaj7, Dm7, B°, C/E)", text.trim()))?;
+        // The symbols are drawn above the first staff shown: if it transposes, the player typed written names.
+        // The score may be showing concert pitch; a part never does.
+        let shift = if view.is_none() && self.concert_pitch { 0 } else { self.chord_shift(view.unwrap_or(0), measure) };
         self.chords.retain(|c| (c.measure, c.tick) != (measure, tick));
-        self.chords.push(ChordMark { measure, tick, root, quality, bass, manual: true });
+        self.chords.push(ChordMark { measure, tick, root, quality, bass, manual: true }.moved(shift));
         self.chords.sort_by_key(|c| (c.measure, c.tick));
         Ok(())
     }

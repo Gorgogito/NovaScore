@@ -525,7 +525,14 @@ La fase 3 (grabado y página) va en cuatro bloques: **a** página y saltos (hech
 - Al abrir: se toma de cada parte la página, el nombre, los multicompases, los saltos y los ajustes (`PartLayout.kept` y `style` guardan que existía y su `.mss`). Los compases `<multiMeasureRest>` se descartan. El estilo de la partitura es el `.mss` que no está en `Excerpts/`.
 - Verificado con MuseScore 4.7: los 41 ejemplos con partes se regraban conservando 3826 de 3834 enlaces (los 8 restantes son cifrados, ver abajo) y se vuelven a abrir sin partes perdidas ni diferencias inventadas; una transposición hecha por MuseScore llega a las partes; PDF de las partes en MuseScore y en NovaScore.
 - Límites: lo que exista solo en una parte (textos o música añadidos en MuseScore) se pierde; las partes con varios instrumentos o repetidas no se guardan (se avisa); del estilo de la parte solo se muestran la página y los multicompases (el resto se conserva); no se conservan sus `viewsettings`; MusicXML no lleva partes.
-- **Fallo anterior encontrado, sin corregir:** MuseScore 4.7 guarda los cifrados dentro de `<harmonyInfo>`. NovaScore escribe el formato antiguo (MuseScore 4.7 los descarta al abrir) y tampoco lee el nuevo (`mscx.rs::harmony_of`).
+- El fallo de los cifrados encontrado aquí se corrigió después (ver abajo).
+
+### Cifrados con MuseScore 4.7 y con instrumentos transpositores (2026-12-05)
+- MuseScore 4.6+ guarda el acorde en `<Harmony><harmonyInfo>`, con `<name>`, `<root>` y `<bass>`; así se escribe ahora. Se siguen leyendo los archivos anteriores (`<extension>`, `<base>`).
+- El modelo guarda los cifrados **como suenan**. En los archivos van como se leen en el pentagrama que los lleva: escritos en MusicXML y en `.mscz`, salvo que el `.mscz` muestre altura de concierto (`Score::chord_shift`, `ChordMark::moved`).
+- `set_chord_in(view, …)`: lo tecleado se interpreta según el pentagrama que se ve (parte, partitura o altura de concierto) y los cambios de instrumento.
+- Verificado con MuseScore 4.7: las siete calidades con y sin bajo, clarinete en el primer pentagrama (`.mscz` y MusicXML, ida y vuelta) y cifrados de una parte transpositora, enlazados.
+- Límite: `ChordMark` guarda solo la clase de altura, así que la grafía sigue a la armadura (en Do mayor, `Bb` se muestra como `A♯`).
 
 ### Requisitos de hardware orientativos
 Basic Pitch: CPU, ~1–2 GB RAM. Demucs/MT3/piano de alta precisión: GPU NVIDIA con ≥6–8 GB VRAM recomendable. Audiveris: Java 17+, ~2 GB RAM.

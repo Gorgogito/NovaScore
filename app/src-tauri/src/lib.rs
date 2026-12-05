@@ -1181,11 +1181,11 @@ fn review_score(state: State<AppState>) -> Vec<nova_core::assist::Issue> {
 }
 
 #[tauri::command]
-fn set_chord(state: State<AppState>, measure: usize, tick: u32, text: String) -> Res {
+fn set_chord(state: State<AppState>, measure: usize, tick: u32, text: String, view: Option<usize>) -> Res {
     let mut doc = lock(&state);
     let mut err = None;
     doc.edit(|s| {
-        err = s.set_chord(measure, tick, &text).err();
+        err = s.set_chord_in(view, measure, tick, &text).err();
         Ok(())
     })
     .map_err(|e| e.to_string())?;

@@ -1119,8 +1119,10 @@ pub fn export_musicxml(score: &Score) -> String {
                         x.push_str(&xml_tempo(c, c.tick - e.start));
                     }
                     // el acorde se escribe antes del evento que suena en su tick, con desplazamiento si cae a mitad
+                    // MusicXML holds what is written, the symbols too
+                    let fifths = part.transpose_at(mi).map_or(score.key_at(mi), |t| t.written_fifths(score.key_at(mi)));
                     for c in score.chords.iter().filter(|c| c.measure == mi && e.start <= c.tick && c.tick < e.start + e.ticks) {
-                        x.push_str(&xml_harmony(c, score.key_at(mi), c.tick - e.start));
+                        x.push_str(&xml_harmony(&c.moved(-score.chord_shift(pi, mi)), fifths, c.tick - e.start));
                     }
                 }
                 if v == 0 && ei == 0 && mi > 0 {
@@ -1997,7 +1999,8 @@ pub fn import_musicxml(text: &str) -> Result<ImportReport, String> {
                                     harmony_part = Some(pid.clone());
                                     let bass = child_named(el, "bass").and_then(|b| xml_pc(&text_of(b, "bass-step")?, text_of(b, "bass-alter").and_then(|a| a.parse::<f64>().ok()).unwrap_or(0.0).round() as i64)).unwrap_or(root);
                                     let off = (num_of(el, "offset").unwrap_or(0) as f64 * PPQ as f64 / divisions).round() as i64;
-                                    harmony_chords.push(ChordMark { measure: mi, tick: (pos + off).max(0) as u32, root, quality, bass, manual: true });
+                                    let written = ChordMark { measure: mi, tick: (pos + off).max(0) as u32, root, quality, bass, manual: true };
+                                    harmony_chords.push(written.moved(part_tr.map_or(0, |t| t.chromatic as i32)));
                                 }
                                 // «none» y los rótulos de texto no son acordes; el resto (sus, aug…) no se reconocen
                                 (Some(_), None) if kind_text.as_deref().map_or(false, |k| k != "none" && k != "other") => harmony_skipped += 1,

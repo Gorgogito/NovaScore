@@ -945,12 +945,16 @@ pub fn export_mscx(score: &Score) -> String {
                     let mut owned = evs.to_vec();
                     // MuseScore ancla el cifrado a una nota: un acorde a mitad de nota larga se adelanta al inicio de la
                     // nota y, si caen varios en la misma, se queda el primero.
+                    // the file holds the symbol as it is read: written, unless the score shows concert pitch
+                    let shift = if score.concert_pitch { 0 } else { score.chord_shift(0, mi) };
+                    let concert = score.key_at(mi);
+                    let fifths = score.parts[0].transpose_at(mi).filter(|_| !score.concert_pitch).map_or(concert, |t| t.written_fifths(concert));
                     for c in score.chords.iter().filter(|c| c.measure == mi) {
                         if let Some(e) = owned.iter_mut().find(|e| e.start <= c.tick && c.tick < e.start + e.ticks) {
                             if e.extras.iter().any(|x| x.xml.starts_with("<Harmony>") && x.place == ExtraPlace::Before) {
                                 continue;
                             }
-                            e.extras.insert(0, Extra { place: ExtraPlace::Before, xml: c.mscx_harmony(score.key_at(mi)) });
+                            e.extras.insert(0, Extra { place: ExtraPlace::Before, xml: c.moved(-shift).mscx_harmony(fifths) });
                         }
                     }
                     with_chords = owned;
@@ -1233,14 +1237,53 @@ mod tests {
     }
 
     #[test]
+    fn chord_symbols_over_a_transposing_staff_go_to_files_as_written() {
+        let mut s = Score::new("x", TimeSig { num: 4, den: 4 }, 0, 1);
+        s.parts[0].transpose = Some(crate::Transpose { diatonic: -1, chromatic: -2 });
+        s.put_note(0, 0, 0, 0, 1920, vec![p(0, 5)]).unwrap();
+        s.set_chord(0, 0, "C").unwrap();
+        assert_eq!(s.chords[0].root, 10); // it sounds B flat
+        // C is 14 in MuseScore's circle of fifths
+        let written = export_mscx(&s);
+        assert!(written.contains("<root>14</root>"));
+        assert_eq!(import_mscx(&written).unwrap().score.chords, s.chords);
+        let xml = crate::io::export_musicxml(&s);
+        assert!(xml.contains("<root-step>C</root-step>"));
+        assert_eq!(crate::io::import_musicxml(&xml).unwrap().score.chords, s.chords);
+        // showing concert pitch, MuseScore holds what is on screen; the name typed there is the sounding one
+        s.concert_pitch = true;
+        s.set_chord(0, 0, "Bb").unwrap();
+        assert_eq!(s.chords[0].root, 10);
+        let concert = export_mscz(&s, "x").unwrap();
+        assert_eq!(import_mscz(&concert).unwrap().score.chords, s.chords);
+        assert!(!export_mscx(&s).contains("<root>14</root>"));
+        // typed in the part, which never shows concert pitch
+        s.set_chord_in(Some(0), 0, 0, "C").unwrap();
+        assert_eq!(s.chords[0].root, 10);
+    }
+
+    #[test]
     fn unsupported_harmony_is_kept_literally_not_imported() {
         let mut s = Score::new("x", TimeSig { num: 4, den: 4 }, 0, 1);
         s.put_note(0, 0, 0, 0, 1920, vec![p(0, 5)]).unwrap();
         s.set_chord(0, 0, "G7").unwrap();
-        let xml = export_mscx(&s).replace("<extension>64</extension>", "<extension>128</extension>");
+        let xml = export_mscx(&s).replace("<name>7</name>", "<name>7sus4</name>");
         let r = import_mscx(&xml).unwrap();
         assert!(r.score.chords.is_empty());
         assert!(r.warnings.iter().any(|w| w.contains("cifrado")));
+        assert!(export_mscx(&r.score).contains("<name>7sus4</name>"));
+    }
+
+    #[test]
+    fn chord_symbols_of_older_files_are_still_read() {
+        let mut s = Score::new("x", TimeSig { num: 4, den: 4 }, 0, 1);
+        s.put_note(0, 0, 0, 0, 1920, vec![p(0, 5)]).unwrap();
+        s.set_chord(0, 0, "G7/B").unwrap();
+        let new = export_mscx(&s);
+        let (a, b) = (new.find("<harmonyInfo>").unwrap(), new.find("</Harmony>").unwrap());
+        // how MuseScore wrote it before 4.6: loose, numbered quality and `base`
+        let old = format!("{}<root>15</root><extension>64</extension><base>19</base>{}", &new[..a], &new[b..]);
+        assert_eq!(import_mscx(&old).unwrap().score.chords, s.chords);
     }
 
     #[test]

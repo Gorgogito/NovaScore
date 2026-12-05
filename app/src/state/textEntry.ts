@@ -18,7 +18,7 @@ export function createTextEntry(ed: Editor) {
   const commitChord = async (text: string) => {
     const e = chordEdit();
     if (!e) return;
-    if (await run(api.setChord(e.measure, e.tick, text))) {
+    if (await run(api.setChord(e.measure, e.tick, text, viewStaves()?.[0] ?? null))) {
       setChordEdit(null);
       setStatus(text.trim() ? `Acorde fijado en el compás ${e.measure + 1}.` : `Acorde del compás ${e.measure + 1} borrado.`);
     }
