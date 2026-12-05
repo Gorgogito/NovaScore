@@ -74,7 +74,7 @@ Leyenda: ✅ está · 🟡 parcial · ❌ falta
 | Cambio de instrumento a mitad de pieza | 🟡 | Desde el principio de un compás; no en percusión ni tablatura, sin cambiar de clave |
 | Ocultar pentagramas vacíos, propiedades de pentagrama | 🟡 | Oculta instrumentos enteros que solo tienen silencios; sin ajustes por pentagrama |
 | Notación cruzada entre pentagramas | 🟡 | Notas y acordes enteros (no notas sueltas de un acorde); las vigas entre dos pentagramas son horizontales; las alteraciones se calculan en el pentagrama de origen |
-| Partes | 🟡 | Pestaña por instrumento, editable y enlazada, con nombre, página, saltos, ajustes y visibilidad propios, y PDF; sin intercambio con MuseScore todavía |
+| Partes | 🟡 | Pestaña por instrumento, editable y enlazada, con nombre, página, saltos, ajustes y visibilidad propios, PDF e intercambio en `.mscz`; no hay partes con varios instrumentos ni contenido exclusivo de una parte |
 
 ### Especializada
 | Función | Estado | Detalle |

@@ -46,6 +46,12 @@ pub struct PartLayout {
     /// Write every measure of rest on its own.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub no_multi_rests: bool,
+    /// The file the score came from had this part, so it is written even if nothing in it differs.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub kept: bool,
+    /// The MuseScore style that part came with.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub style: Option<String>,
 }
 
 /// A break after a measure.
@@ -241,7 +247,7 @@ mod tests {
         assert_eq!(s.parts[1].measures[2].part_break, Some(LayoutBreak::System));
         assert!(s.parts[0].measures[2].part_break.is_none() && s.parts[1].measures[2].layout_break.is_none());
         let page = PageSetup { space: 200, ..PageSetup::A4 };
-        s.set_part_layout(1, PartLayout { name: Some(" Flauta 1 ".into()), page: Some(page), no_multi_rests: true }).unwrap();
+        s.set_part_layout(1, PartLayout { name: Some(" Flauta 1 ".into()), page: Some(page), no_multi_rests: true, ..Default::default() }).unwrap();
         assert_eq!(s.parts[1].excerpt.as_ref().unwrap().name.as_deref(), Some("Flauta 1"));
         assert_eq!(s.page, marked().page);
         assert!(s.set_part_layout(1, PartLayout { page: Some(PageSetup { left: 20000, ..page }), ..Default::default() }).is_err());

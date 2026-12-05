@@ -189,6 +189,9 @@ export interface PartLayout {
   name?: string;
   page?: PageSetup;
   no_multi_rests?: boolean;
+  /** Kept as they are: whether the part came in a MuseScore file, and its style. */
+  kept?: boolean;
+  style?: string;
 }
 
 export interface Part {

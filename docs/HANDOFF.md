@@ -519,6 +519,14 @@ La fase 3 (grabado y página) va en cuatro bloques: **a** página y saltos (hech
 - Verificado: núcleo, `tests/ui/partview.test.js`, la batería completa y PDF de una parte con página, salto y ajustes propios.
 - Límites: las casillas de repetición tienen un único ajuste para todas las partes; los marcos, estilos de texto, encabezado y pie son los de la partitura; un texto de sistema traído de otro pentagrama no se puede mover en la parte; una marca de ensayo corta el silencio multicompás aunque lo encabece (ya ocurría).
 
+### Paridad con MuseScore, fase 4 (d-3): partes en `.mscz` (2026-12-05)
+- `excerpts.rs`. Al guardar, cada instrumento con algo propio (`Part.excerpt` o ajustes/saltos de parte), en partituras de dos o más instrumentos, va a `Excerpts/<n>_<nombre>/` con su `.mscx` y su `.mss`, listados en `META-INF/container.xml`. La copia es la partitura como la lee la parte (equivalente a `partView`) y se enlaza elemento a elemento (`<eid>` en la partitura; `<eid>` + `<linkedTo>` en la parte). Sin partes propias, el archivo se escribe como antes.
+- El `eid` de MuseScore son dos enteros de 64 bits en base64 con la cifra menos significativa primero; en otro orden se desbordan, se repiten y los enlaces se pierden al regrabar.
+- Al abrir: se toma de cada parte la página, el nombre, los multicompases, los saltos y los ajustes (`PartLayout.kept` y `style` guardan que existía y su `.mss`). Los compases `<multiMeasureRest>` se descartan. El estilo de la partitura es el `.mss` que no está en `Excerpts/`.
+- Verificado con MuseScore 4.7: los 41 ejemplos con partes se regraban conservando 3826 de 3834 enlaces (los 8 restantes son cifrados, ver abajo) y se vuelven a abrir sin partes perdidas ni diferencias inventadas; una transposición hecha por MuseScore llega a las partes; PDF de las partes en MuseScore y en NovaScore.
+- Límites: lo que exista solo en una parte (textos o música añadidos en MuseScore) se pierde; las partes con varios instrumentos o repetidas no se guardan (se avisa); del estilo de la parte solo se muestran la página y los multicompases (el resto se conserva); no se conservan sus `viewsettings`; MusicXML no lleva partes.
+- **Fallo anterior encontrado, sin corregir:** MuseScore 4.7 guarda los cifrados dentro de `<harmonyInfo>`. NovaScore escribe el formato antiguo (MuseScore 4.7 los descarta al abrir) y tampoco lee el nuevo (`mscx.rs::harmony_of`).
+
 ### Requisitos de hardware orientativos
 Basic Pitch: CPU, ~1–2 GB RAM. Demucs/MT3/piano de alta precisión: GPU NVIDIA con ≥6–8 GB VRAM recomendable. Audiveris: Java 17+, ~2 GB RAM.
 

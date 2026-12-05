@@ -1070,7 +1070,13 @@ pub fn export_mscz(score: &Score, stem: &str) -> Result<Vec<u8>, String> {
         if style.is_some() {
             container.push_str("    <rootfile full-path=\"score_style.mss\"/>\n");
         }
-        let _ = writeln!(container, "    <rootfile full-path=\"{}.mscx\"/>\n    </rootfiles>\n  </container>", esc(&stem));
+        let _ = writeln!(container, "    <rootfile full-path=\"{}.mscx\"/>", esc(&stem));
+        let (main, parts) = crate::excerpts::write(score, export_mscx);
+        for p in &parts {
+            let at = format!("Excerpts/{0}/{0}", p.stem);
+            let _ = writeln!(container, "    <rootfile full-path=\"{0}.mss\"/>\n    <rootfile full-path=\"{0}.mscx\"/>", esc(&at));
+        }
+        container.push_str("    </rootfiles>\n  </container>\n");
         z.start_file("META-INF/container.xml", opts).map_err(zip_err)?;
         z.write_all(container.as_bytes()).map_err(io_err)?;
         if let Some(style) = &style {
@@ -1078,7 +1084,13 @@ pub fn export_mscz(score: &Score, stem: &str) -> Result<Vec<u8>, String> {
             z.write_all(style.as_bytes()).map_err(io_err)?;
         }
         z.start_file(format!("{stem}.mscx"), opts).map_err(zip_err)?;
-        z.write_all(export_mscx(score).as_bytes()).map_err(io_err)?;
+        z.write_all(main.as_bytes()).map_err(io_err)?;
+        for p in &parts {
+            for (ext, text) in [("mss", &p.style), ("mscx", &p.mscx)] {
+                z.start_file(format!("Excerpts/{0}/{0}.{ext}", p.stem), opts).map_err(zip_err)?;
+                z.write_all(text.as_bytes()).map_err(io_err)?;
+            }
+        }
         z.finish().map_err(zip_err)?;
     }
     Ok(buf)

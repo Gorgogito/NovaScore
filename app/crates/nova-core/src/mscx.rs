@@ -54,12 +54,28 @@ pub fn import_mscz(bytes: &[u8]) -> Result<ImportReport, String> {
         .map_err(|e| e.to_string())?
         .read_to_string(&mut text)
         .map_err(|e| format!("No se pudo leer la partitura del .mscz: {e}"))?;
-    let style = names.iter().find(|n| n.to_lowercase().ends_with(".mss")).cloned().and_then(|n| {
+    let mut file = |n: &str| {
         let mut s = String::new();
-        zip.by_name(&n).ok()?.read_to_string(&mut s).ok()?;
+        zip.by_name(n).ok()?.read_to_string(&mut s).ok()?;
         Some(s)
-    });
-    import_mscx_styled(&text, style)
+    };
+    // the style of the score, not that of one of its parts
+    let style = names.iter().find(|n| n.to_lowercase().ends_with(".mss") && !n.starts_with("Excerpts/")).and_then(|n| file(n));
+    let mut folders: Vec<&String> = names.iter().filter(|n| n.starts_with("Excerpts/") && n.to_lowercase().ends_with(".mscx")).collect();
+    folders.sort();
+    let parts: Vec<(String, Option<String>)> = folders
+        .into_iter()
+        .filter_map(|n| {
+            let mss = format!("{}.mss", &n[..n.len() - ".mscx".len()]);
+            Some((file(n)?, file(&mss)))
+        })
+        .collect();
+    let mut report = import_mscx_styled(&text, style)?;
+    let lost = crate::excerpts::read(&mut report.score, &text, &parts, |t, s| import_mscx_styled(t, s).ok().map(|r| r.score));
+    if lost > 0 {
+        report.warnings.push(format!("{lost} parte(s) del archivo no se pueden representar (con varios instrumentos, repetidas o distintas de la partitura) y no se guardarán."));
+    }
+    Ok(report)
 }
 
 // ------------------------------------------------------------------ helpers
@@ -625,6 +641,8 @@ const CHORD_SKIP: [&str; 12] = ["move", "staffMove", "durationType", "dots", "No
 const NOTE_SKIP: [&str; 8] = ["pitch", "tpc", "tpc2", "Tie", "Spanner", "play", "visible", "color"];
 
 pub fn import_mscx_styled(text: &str, style: Option<String>) -> Result<ImportReport, String> {
+    let text = crate::excerpts::without_multi_rests(text);
+    let text: &str = &text;
     let doc = Document::parse(text).map_err(|e| format!("XML de MuseScore inválido: {e}"))?;
     let root = doc.root_element();
     if !root.has_tag_name("museScore") {

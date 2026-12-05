@@ -19,6 +19,7 @@ pub mod grace;
 pub mod effects;
 pub mod engraving;
 pub mod page;
+mod excerpts;
 pub mod tempo;
 pub use tempo::TempoChange;
 pub use measures::{Barline, BarlineMark, MeasureLength};
