@@ -13,6 +13,7 @@ use crate::effects::{Arpeggio, Gliss, Tremolo};
 use crate::io::{build_measures, ImportReport, Raw};
 use crate::adjust::{slur_below, Adjusted, Target};
 use crate::style::{text_styles_from, Frame, HeaderFooter};
+use crate::groups::{Group, GroupKind};
 use crate::*;
 use roxmltree::{Document, Node};
 use std::collections::{BTreeSet, HashMap};
@@ -107,6 +108,42 @@ fn jump_of(n: Node) -> Option<Jump> {
         ("segno", "coda", "codab") => Some(Jump::DsAlCoda),
         _ => None,
     }
+}
+
+/// The family brackets of the file: for each staff, its outermost-but-nearest one that covers more than an instrument
+/// brace does. `staff_of_part` tells which staff of the file each part came from.
+fn apply_brackets(score: &mut Score, staves: &[StaffInfo], staff_of_part: &[usize]) {
+    let mut taken = 0;
+    for pi in 0..score.parts.len() {
+        if pi < taken || score.parts[pi].joined {
+            continue;
+        }
+        let Some(info) = staff_of_part.get(pi).and_then(|&si| staves.get(si)) else { continue };
+        let si = staff_of_part[pi];
+        let mut found: Vec<(u8, usize, u8)> = info.brackets.clone();
+        found.sort_by_key(|&(_, _, col)| col);
+        for (kind, span, _) in found {
+            let Some(kind) = GroupKind::from_mscx(kind) else { continue };
+            // the parts whose staves fall under the bracket, whole instruments
+            let Some(last) = staff_of_part.iter().rposition(|&s| s < si + span) else { continue };
+            if last <= pi {
+                continue;
+            }
+            let end = score.instrument_staves(last).end;
+            // the brace of one instrument is drawn anyway
+            if kind == GroupKind::Brace && score.instrument_staves(pi) == (pi..end) {
+                continue;
+            }
+            let barlines = (pi..end - 1).all(|i| staves.get(staff_of_part[i]).is_some_and(|s| s.barline_down));
+            score.parts[pi].group = Some(Group { kind, barlines });
+            for p in &mut score.parts[pi + 1..end] {
+                p.in_group = true;
+            }
+            taken = end;
+            break;
+        }
+    }
+    score.unify_groups();
 }
 
 /// Vertical frames between the measures of the first staff, keyed by the measure they come before.
@@ -479,6 +516,9 @@ struct StaffInfo {
     tab: bool,
     instrument_xml: Option<String>,
     staff_xml: Option<String>,
+    /// `(type, staves, column)` of the brackets that start here, and whether barlines go on to the next staff.
+    brackets: Vec<(u8, usize, u8)>,
+    barline_down: bool,
 }
 
 /// Elements that are read but not represented yet, with the label used in the warning.
@@ -677,6 +717,15 @@ pub fn import_mscx_styled(text: &str, style: Option<String>) -> Result<ImportRep
                 transpose: transpose.or_else(|| clef_txt.as_deref().and_then(octave_clef)),
                 tuning: inst.and_then(|i| i.descendants().find(|n| n.has_tag_name("StringData"))).map(|d| d.children().filter(|c| c.has_tag_name("string")).filter_map(|c| c.text()?.trim().parse::<u8>().ok()).collect::<Vec<u8>>()).filter(|v| !v.is_empty()),
                 tab: child(*st, "StaffType").and_then(|t| t.attribute("group")) == Some("tablature"),
+                brackets: st
+                    .children()
+                    .filter(|c| c.has_tag_name("bracket"))
+                    .filter_map(|c| {
+                        let number = |name: &str| c.attribute(name).and_then(|v| v.parse::<usize>().ok());
+                        Some((number("type")? as u8, number("span")?, number("col").unwrap_or(0).min(255) as u8))
+                    })
+                    .collect(),
+                barline_down: child(*st, "barLineSpan").and_then(|b| b.text()).is_some_and(|t| t.trim() != "0"),
                 instrument_xml: if preserve { inst.map(src) } else { None },
                 staff_xml: if preserve {
                     // contents between <Staff ...> and </Staff>
@@ -1278,6 +1327,8 @@ pub fn import_mscx_styled(text: &str, style: Option<String>) -> Result<ImportRep
             }
         }
     }
+    // the staff of the file each part came from
+    let mut staff_of_part: Vec<usize> = Vec::new();
     let mut pushed_group = None;
     for (si, info) in staves.iter().enumerate() {
         if tab_target.contains_key(&si) {
@@ -1387,6 +1438,7 @@ pub fn import_mscx_styled(text: &str, style: Option<String>) -> Result<ImportRep
         part.tab_only = tab_only && tuning.is_some();
         part.tuning = tuning;
         part.joined = pushed_group == Some(info.group);
+        staff_of_part.push(si);
         pushed_group = Some(info.group);
         score.parts.push(part);
         if !score.parts[score.parts.len() - 1].percussion {
@@ -1395,6 +1447,7 @@ pub fn import_mscx_styled(text: &str, style: Option<String>) -> Result<ImportRep
         }
     }
     score.unify_instruments();
+    apply_brackets(&mut score, &staves, &staff_of_part);
     score.unify_repeats();
 
     // ---- warnings

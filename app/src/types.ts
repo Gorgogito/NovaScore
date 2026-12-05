@@ -185,6 +185,9 @@ export interface Part {
   clef: ClefKind;
   /** Clef changes after the initial `clef`, sorted by position. */
   clef_changes?: ClefChange[];
+  /** The first staff of a family of instruments, and how it is bracketed; later staves of it have `in_group`. */
+  group?: Group;
+  in_group?: boolean;
   /** This staff belongs to the same instrument as the part before it. */
   joined?: boolean;
   program: number;
@@ -511,3 +514,22 @@ export function showsNumber(numbering: Numbering | undefined, number: number, fi
   if (numbering === "five" || numbering === "ten") return number > 0 && number % (numbering === "five" ? 5 : 10) === 0;
   return true;
 }
+
+export type GroupKind = "bracket" | "brace" | "square";
+export interface Group {
+  kind: GroupKind;
+  /** Barlines run through all the staves of the group. */
+  barlines?: boolean;
+}
+
+/** Families of instruments, as lists of staves. */
+export const families = (s: Pick<Score, "parts">): { staves: number[]; group: Group }[] => {
+  const out: { staves: number[]; group: Group }[] = [];
+  let open = false;
+  s.parts.forEach((p, i) => {
+    if (p.group) out.push({ staves: [i], group: p.group });
+    else if (p.in_group && open) out[out.length - 1].staves.push(i);
+    open = !!p.group || (!!p.in_group && open);
+  });
+  return out;
+};

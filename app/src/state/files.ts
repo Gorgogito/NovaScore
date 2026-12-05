@@ -1,4 +1,5 @@
 /** Files: new, open, save, import, export, and the protection of unsaved work. */
+import type { starterOf } from "../instruments";
 import { createEffect, createSignal, onCleanup } from "solid-js";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
@@ -66,10 +67,10 @@ export function createFiles(ed: Editor) {
   };
 
   // ---- new / open / save -----------------------------------------------------
-  const create = async (title: string, composer: string, num: number, den: number, fifths: number, measures: number) => {
+  const create = async (title: string, composer: string, num: number, den: number, fifths: number, measures: number, ensemble?: ReturnType<typeof starterOf>) => {
     setShowNew(false);
     goToStart();
-    if (await run(api.newScore(title, composer, num, den, fifths, measures), false)) {
+    if (await run(api.newScore(title, composer, num, den, fifths, measures, ensemble), false)) {
       nowhere();
       markClean();
       ed.setLastMidi(67);

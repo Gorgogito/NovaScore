@@ -213,3 +213,7 @@ button.primary { background: var(--accent); border-color: var(--accent); color: 
 .style-dialog .places span { width: 90px; }
 .style-dialog .places input { flex: 1; min-width: 0; }
 .style-dialog .actions .grow { flex: 1; }
+.inst-head button { padding: 3px 6px; }
+.inst-family { display: flex; align-items: center; gap: 8px; }
+.inst-family select { flex: 1; width: auto; }
+.inst-family label { display: flex; align-items: center; gap: 4px; white-space: nowrap; }

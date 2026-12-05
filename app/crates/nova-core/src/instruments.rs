@@ -90,6 +90,7 @@ impl Score {
         self.parts[touched].iter_mut().for_each(|p| p.ms = None);
         self.parts[part].joined = joined;
         self.unify_instruments();
+        self.unify_groups();
         Ok(())
     }
 

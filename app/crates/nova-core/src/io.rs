@@ -873,12 +873,20 @@ pub fn export_musicxml(score: &Score) -> String {
     x.push_str("  <part-list>\n");
     let instruments = score.instruments();
     for (i, r) in instruments.iter().enumerate() {
+        // a family of instruments is a part group around them
+        let families = score.groups();
+        if let Some((_, f)) = families.iter().find(|(g, _)| g.start == r.start) {
+            let _ = writeln!(x, "    <part-group type=\"start\" number=\"1\"><group-symbol>{}</group-symbol><group-barline>{}</group-barline></part-group>", f.kind.xml(), if f.barlines { "yes" } else { "no" });
+        }
         let (first, p) = (r.start, &score.parts[r.start]);
         let _ = writeln!(
             x,
             "    <score-part id=\"P{n}\"><part-name>{}</part-name><score-instrument id=\"P{n}-I1\"><instrument-name>{}</instrument-name></score-instrument><midi-instrument id=\"P{n}-I1\"><midi-channel>{}</midi-channel><midi-program>{}</midi-program></midi-instrument></score-part>",
             esc(&p.name), esc(&p.name), chans[first] as u32 + 1, p.program as u32 + 1, n = i + 1
         );
+        if families.iter().any(|(g, _)| g.end == r.end) {
+            x.push_str("    <part-group type=\"stop\" number=\"1\"/>\n");
+        }
     }
     x.push_str("  </part-list>\n");
 
@@ -1563,6 +1571,41 @@ fn xml_page(root: roxmltree::Node) -> Option<PageSetup> {
     .checked()
 }
 
+/// The part groups of a MusicXML part list as `(first staff, last staff, group)`; `first_staves` tells where the staves
+/// of each part start.
+fn xml_groups(root: &roxmltree::Node, first_staves: &std::collections::HashMap<String, usize>) -> Vec<(usize, usize, crate::groups::Group)> {
+    let mut out = Vec::new();
+    let Some(list) = root.children().find(|n| n.has_tag_name("part-list")) else { return out };
+    // by number: the kind of the group and the first staff, once its first part is seen
+    let mut open: std::collections::BTreeMap<String, (crate::groups::Group, Option<usize>, usize)> = Default::default();
+    for el in list.children().filter(|n| n.is_element()) {
+        let number = el.attribute("number").unwrap_or("1").to_string();
+        match (el.tag_name().name(), el.attribute("type")) {
+            ("part-group", Some("start")) => {
+                let word = |name: &str| el.children().find(|c| c.has_tag_name(name)).and_then(|c| c.text()).map(str::trim);
+                if let Some(kind) = word("group-symbol").and_then(crate::groups::GroupKind::from_xml) {
+                    open.insert(number, (crate::groups::Group { kind, barlines: word("group-barline") == Some("yes") }, None, 0));
+                }
+            }
+            ("part-group", Some("stop")) => {
+                if let Some((group, Some(from), to)) = open.remove(&number) {
+                    out.push((from, to, group));
+                }
+            }
+            ("score-part", _) => {
+                if let Some(&at) = el.attribute("id").and_then(|id| first_staves.get(id)) {
+                    for g in open.values_mut() {
+                        g.1.get_or_insert(at);
+                        g.2 = at;
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+    out
+}
+
 pub fn import_musicxml(text: &str) -> Result<ImportReport, String> {
     let opts = roxmltree::ParsingOptions { allow_dtd: true, ..Default::default() };
     let doc = roxmltree::Document::parse_with_options(text, opts).map_err(|e| format!("XML inválido: {e}"))?;
@@ -1646,6 +1689,8 @@ pub fn import_musicxml(text: &str) -> Result<ImportReport, String> {
     let mut harmony_chords: Vec<ChordMark> = Vec::new();
     let mut harmony_part: Option<String> = None;
     let mut harmony_skipped = 0usize;
+    // where the staves of each part start, for the part groups
+    let mut first_staves: std::collections::HashMap<String, usize> = Default::default();
 
     for part in root.children().filter(|n| n.has_tag_name("part")) {
         let pid = part.attribute("id").unwrap_or("").to_string();
@@ -1685,6 +1730,7 @@ pub fn import_musicxml(text: &str) -> Result<ImportReport, String> {
         let mut tab_strings: std::collections::HashMap<(usize, i64, i32), u8> = Default::default();
         let mut tab_techs: std::collections::HashMap<(usize, i64), Tech> = Default::default();
         let first_staff_idx = staves.len();
+        first_staves.insert(pid.clone(), first_staff_idx);
         // `<staves>` of the part
         let mut declared_staves = 1u32;
         let mut staff_index: std::collections::HashMap<u32, usize> = Default::default();
@@ -2468,6 +2514,9 @@ pub fn import_musicxml(text: &str) -> Result<ImportReport, String> {
         }
     }
     score.unify_instruments();
+    for (from, to, group) in xml_groups(&root, &first_staves) {
+        let _ = score.set_group(from, to, Some(group));
+    }
     score.unify_repeats();
     score.set_file_beams(&file_beams);
     Ok(ImportReport { score, warnings })

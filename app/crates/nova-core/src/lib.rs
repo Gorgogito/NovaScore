@@ -3,6 +3,7 @@
 
 pub mod adjust;
 pub mod style;
+pub mod groups;
 pub use adjust::Adjust;
 pub mod beats;
 pub mod assist;
@@ -602,6 +603,12 @@ pub struct Part {
     /// Transposing instrument: notes are stored at sounding pitch and shown at written pitch.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub transpose: Option<Transpose>,
+    /// The first staff of a family of instruments, and how they are bracketed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub group: Option<groups::Group>,
+    /// A later staff of that family.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub in_group: bool,
     /// Tablature: MIDI pitch of each open string (sounding, lowest string first). When set a tab staff is drawn
     /// under the staff, and the frets go to MusicXML and MuseScore files.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -746,7 +753,7 @@ impl Part {
     }
 
     pub fn new(name: impl Into<String>, clef: Clef, program: u8, measures: Vec<Measure>) -> Part {
-        Part { name: name.into(), clef, program, volume: default_volume(), muted: false, solo: false, percussion: false, ms: None, transpose: None, tuning: None, tab_only: false, tab_staff: false, key: None, spanners: Vec::new(), clef_changes: Vec::new(), joined: false, measures }
+        Part { name: name.into(), clef, program, volume: default_volume(), muted: false, solo: false, percussion: false, ms: None, transpose: None, tuning: None, tab_only: false, tab_staff: false, key: None, spanners: Vec::new(), clef_changes: Vec::new(), joined: false, group: None, in_group: false, measures }
     }
 }
 
@@ -2011,7 +2018,9 @@ impl Score {
         if staves.len() == self.parts.len() {
             return Err(EditError::OutOfRange);
         }
-        self.parts.drain(staves);
+        self.take_instrument(staves);
+        self.unify_groups();
+        self.forget_ms_brackets();
         Ok(())
     }
 

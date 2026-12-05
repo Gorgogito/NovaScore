@@ -762,6 +762,7 @@ fn with_tab_twins(score: &Score) -> Score {
             twin.ms = None;
             twin.tab_staff = true;
             twin.joined = true;
+            (twin.group, twin.in_group) = (None, p.group.is_some() || p.in_group);
             twin.spanners.clear();
             for m in &mut twin.measures {
                 m.extras.clear();
@@ -818,23 +819,31 @@ pub fn export_mscx(score: &Score) -> String {
 
     // ---- parts
     let groups = part_groups(score);
+    // brackets read from a file are written back as they came; once the arrangement changes they are made again
+    let own = score.parts.iter().filter_map(origin_valid).any(|o| o.staff_xml.contains("<bracket ") || o.staff_xml.contains("<barLineSpan"));
+    let families = score.groups();
     for g in &groups {
         x.push_str("    <Part>\n");
         for (k, &pi) in g.iter().enumerate() {
             let p = &score.parts[pi];
-            let inner = origin_valid(p).map(|o| o.staff_xml.clone()).unwrap_or_else(|| {
-                let mut x = generated_staff(p);
-                // a brace over the staves of one instrument, with the barlines running through them
-                if g.len() > 1 && !g.iter().any(|&i| score.parts[i].tab_staff) {
-                    if k == 0 {
-                        let _ = write!(x, "\n        <bracket type=\"1\" span=\"{}\" col=\"0\" visible=\"1\"/>", g.len());
-                    }
-                    if k + 1 < g.len() {
-                        x.push_str("\n        <barLineSpan>1</barLineSpan>");
-                    }
+            let mut inner = origin_valid(p).map_or_else(|| generated_staff(p), |o| o.staff_xml.clone());
+            if !own {
+                let family = families.iter().find(|(r, _)| r.contains(&pi));
+                if let Some((r, f)) = family.filter(|(r, _)| r.start == pi) {
+                    let _ = write!(inner, "\n        <bracket type=\"{}\" span=\"{}\" col=\"0\" visible=\"1\"/>", f.kind.mscx(), r.len());
                 }
-                x
-            });
+                // a brace over the staves of one instrument, inside the bracket of its family
+                let tab = g.iter().any(|&i| score.parts[i].tab_staff);
+                if g.len() > 1 && !tab && k == 0 && !family.is_some_and(|(r, f)| f.kind == crate::groups::GroupKind::Brace && r.len() == g.len()) {
+                    let _ = write!(inner, "\n        <bracket type=\"1\" span=\"{}\" col=\"{}\" visible=\"1\"/>", g.len(), u8::from(family.is_some()));
+                }
+                // barlines run through the staves of one instrument and, when asked, of a family
+                let within = k + 1 < g.len() && !tab;
+                let across = family.is_some_and(|(r, f)| f.barlines && pi + 1 < r.end);
+                if within || across {
+                    inner.push_str("\n        <barLineSpan>1</barLineSpan>");
+                }
+            }
             let _ = writeln!(x, "      <Staff id=\"{}\">{}</Staff>", pi + 1, inner);
         }
         let first = &score.parts[g[0]];

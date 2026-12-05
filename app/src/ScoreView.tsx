@@ -3,7 +3,7 @@ import { DRUM_X } from "./drum";
 import { ACC_GLYPH, ARTIC_GLYPH, CLEFS, dynamicText, ORNAMENT_GLYPH, BREATH_GLYPH, FERMATA_GLYPH } from "./glyphs";
 import { GRACE_SCALE, JOINED_GAP, baseOf, cancelledSigns, LayoutResult, LEvent, LLane, LMeasure, LSystem, LYRIC_CHAR_W, LYRIC_LINE, SP, TAB_LYRIC_DY, TAB_SP, tabHeight, staffIdx, STAFF_H } from "./layout";
 import { tabPositions } from "./tab";
-import { showsNumber, tremoloPair, instruments, ClefKind, clefAt, chordName, ChordMark, Cursor, EventData, JUMP_TEXT, keyAt, lyricCovers, measureLen, measureNumber, notatedTicks, partKeyAt, Pitch, PPQ, pitchMidi, Score, Spanner, SpPos, voiceEvents } from "./types";
+import { showsNumber, tremoloPair, families, instruments, ClefKind, clefAt, chordName, ChordMark, Cursor, EventData, JUMP_TEXT, keyAt, lyricCovers, measureLen, measureNumber, notatedTicks, partKeyAt, Pitch, PPQ, pitchMidi, Score, Spanner, SpPos, voiceEvents } from "./types";
 import { findEvent, Mark, Selection } from "./selection";
 import { followScroll, systemsInBand } from "./viewport";
 import { adjustOf, look, sameMark } from "./adjust";
@@ -1368,6 +1368,9 @@ export function ScoreView(props: Props) {
     );
   };
 
+  /** A brace from `top` to `bottom`: the glyph is one staff high, so it is stretched. */
+  const brace = (x: number, top: number, bottom: number) => <text class="brace" transform={`translate(${x} ${bottom}) scale(2.2 ${(bottom - top) / STAFF_H})`} font-family="Bravura" font-size={FONT} fill="var(--ink)">{g(0xe000)}</text>;
+
   return (
     <svg ref={svg} class="score" viewBox={`0 0 ${props.layout.width} ${props.layout.height}`} width={props.printMode ? String(props.layout.width) : "100%"} height={props.printMode ? String(props.layout.height) : undefined} role="img" aria-label="Partitura">
       {/* the sheets of the page view, with their numbers */}
@@ -1417,18 +1420,39 @@ export function ScoreView(props: Props) {
             const last = sys.measures[sys.measures.length - 1];
             return (
               <g>
+                {/* the line that ties the staves of a system together */}
+                <Show when={props.score.parts.length > 1}>
+                  <line class="system-line" x1={first.x} x2={first.x} y1={tops[0]} y2={tops[tops.length - 1] + STAFF_H} stroke="var(--ink)" stroke-width={1} />
+                </Show>
                 <For each={instruments(props.score).filter((r) => r.length > 1)}>
                   {(r) => {
-                    // brace over the staves of one instrument (the glyph is one staff high: it is stretched)
-                    const bottom = tops[r[r.length - 1]] + STAFF_H;
-                    return <text class="brace" transform={`translate(${first.x - 12} ${bottom}) scale(2.2 ${(bottom - tops[r[0]]) / STAFF_H})`} font-family="Bravura" font-size={FONT} fill="var(--ink)">{g(0xe000)}</text>;
+                    // brace over the staves of one instrument, outside the bracket of its family
+                    const x = first.x - (families(props.score).some((f) => f.staves.includes(r[0])) ? 21 : 12);
+                    return brace(x, tops[r[0]], tops[r[r.length - 1]] + STAFF_H);
+                  }}
+                </For>
+                <For each={families(props.score)}>
+                  {(f) => {
+                    const top = tops[f.staves[0]];
+                    const bottom = tops[f.staves[f.staves.length - 1]] + STAFF_H;
+                    if (f.group.kind === "brace") return brace(first.x - 12, top, bottom);
+                    if (f.group.kind === "square") return <path class="group square" d={`M ${first.x} ${top} h -6 V ${bottom} h 6`} fill="none" stroke="var(--ink)" stroke-width={1.2} />;
+                    return (
+                      <g class="group bracket">
+                        <rect x={first.x - 8} y={top - 1} width={4.5} height={bottom - top + 2} fill="var(--ink)" />
+                        <text x={first.x - 8} y={top - 1} font-family="Bravura" font-size={FONT} fill="var(--ink)">{g(0xe003)}</text>
+                        <text x={first.x - 8} y={bottom + 1} font-family="Bravura" font-size={FONT} fill="var(--ink)">{g(0xe004)}</text>
+                      </g>
+                    );
                   }}
                 </For>
                 <For each={props.score.parts}>
                   {(part, pi) => {
                     const top = tops[pi()];
                     // barlines run through the staves of one instrument
-                    const lineH = () => (props.score.parts[pi() + 1]?.joined ? tops[pi() + 1] - top : STAFF_H);
+                    // and through those of a family that asks for it
+                    const across = () => families(props.score).some((f) => f.group.barlines && f.staves.includes(pi()) && f.staves.includes(pi() + 1));
+                    const lineH = () => (props.score.parts[pi() + 1]?.joined || across() ? tops[pi() + 1] - top : STAFF_H);
                     return (
                       <g>
                         <Show when={!part.tab_only}>

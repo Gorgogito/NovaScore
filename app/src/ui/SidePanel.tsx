@@ -2,13 +2,27 @@
 import { For, Show } from "solid-js";
 import { api } from "../api";
 import { KEY_NAMES } from "../constants";
-import { INSTRUMENTS, stavesOf } from "../instruments";
+import { FAMILIES, INSTRUMENTS, stavesOf } from "../instruments";
 import type { Editor } from "../state/editor";
 import { OCTAVE_BELOW, TUNINGS } from "../tab";
-import { instruments, Part } from "../types";
+import { families, instruments, Part, type GroupKind } from "../types";
+
+/** The catalog by families, for a `<select>` whose values are positions in `INSTRUMENTS`. */
+const Catalog = () => (
+  <For each={FAMILIES}>
+    {(f) => (
+      <optgroup label={f}>
+        <For each={INSTRUMENTS}>{(ins, k) => <Show when={ins.family === f}><option value={k()}>{ins.name}</option></Show>}</For>
+      </optgroup>
+    )}
+  </For>
+);
 
 const instrumentIndex = (p: Part, staves: number) => {
   if (p.percussion) return INSTRUMENTS.findIndex((i) => i.percussion);
+  // several instruments share a sound: the name of the staff tells them apart
+  const named = INSTRUMENTS.findIndex((i) => i.name === p.name && i.program === p.program);
+  if (named >= 0) return named;
   const tr = p.transpose;
   const sameTr = (i: (typeof INSTRUMENTS)[number]) => (i.transpose?.chromatic ?? 0) === (tr?.chromatic ?? 0) && (i.transpose?.diatonic ?? 0) === (tr?.diatonic ?? 0);
   const melodic = (f: (i: (typeof INSTRUMENTS)[number]) => boolean) => INSTRUMENTS.findIndex((i) => !i.percussion && i.program === p.program && f(i));
@@ -35,6 +49,21 @@ export function SidePanel(props: { ed: Editor }) {
   /** A single staff can become the lower staff of the instrument above it. */
   const canJoin = (head: number) => head > 0 && score()!.parts[head - 1].percussion === score()!.parts[head].percussion && !score()!.parts[head - 1].tuning && !score()!.parts[head].tuning;
 
+  /** The family of the instrument whose first staff is `head`. */
+  const familyOf = (head: number) => families(score()!).find((f) => f.staves.includes(head));
+  const lastStaff = (head: number) => { const f = familyOf(head)!; return f.staves[f.staves.length - 1]; };
+  /** Put the instrument in the family of the one above it, making one if that has none. */
+  const groupWithAbove = (head: number, staves: number) => {
+    const above = familyOf(head - 1);
+    return run(api.setGroup(above?.staves[0] ?? head - 1, head + staves - 1, above?.group ?? { kind: "bracket", barlines: false }));
+  };
+  /** Take the instrument and those under it out of their family. */
+  const leaveFamily = (head: number) => {
+    const f = familyOf(head)!;
+    // a family of a single staff would be no family
+    return run(head - f.staves[0] < 2 ? api.setGroup(f.staves[0], f.staves[0], null) : api.setGroup(f.staves[0], head - 1, f.group));
+  };
+
   return (
     <div class="instruments">
       <For each={cards()}>
@@ -46,11 +75,13 @@ export function SidePanel(props: { ed: Editor }) {
               <div class="inst" classList={{ sel: cursor().part >= i && cursor().part < i + n }} onClick={() => { if (cursor().part < i || cursor().part >= i + n) selectPart(i); }}>
                 <div class="inst-head">
                   <input class="inst-name" value={p().name} onChange={(e) => run(api.updatePart(i, { name: e.currentTarget.value }))} onClick={(e) => e.stopPropagation()} />
-                  <button title="Quitar instrumento" disabled={cards().length < 2} onClick={(e) => { e.stopPropagation(); run(api.removePart(i)); }}>✕</button>
+                  <button data-move="up" title="Subir" disabled={i === 0} onClick={(e) => { e.stopPropagation(); run(api.moveInstrument(i, true)); }}>▲</button>
+                  <button data-move="down" title="Bajar" disabled={i + n >= score()!.parts.length} onClick={(e) => { e.stopPropagation(); run(api.moveInstrument(i, false)); }}>▼</button>
+                  <button class="inst-remove" title="Quitar instrumento" disabled={cards().length < 2} onClick={(e) => { e.stopPropagation(); run(api.removePart(i)); }}>✕</button>
                 </div>
                 <select value={instrumentIndex(p(), n)} onClick={(e) => e.stopPropagation()} onChange={(e) => change(i, n, Number(e.currentTarget.value))}>
                   <Show when={instrumentIndex(p(), n) < 0}><option value="-1">Programa GM {p().program + 1}</option></Show>
-                  <For each={INSTRUMENTS}>{(ins, k) => <option value={k()}>{ins.name}</option>}</For>
+                  <Catalog />
                 </select>
                 <Show when={n === 1}>
                   <select
@@ -81,6 +112,25 @@ export function SidePanel(props: { ed: Editor }) {
                 <Show when={n === 1 && canJoin(i)}>
                   <button class="inst-staves" title="Este pentagrama pasa a ser parte del instrumento de arriba, con su nombre, sonido y volumen" onClick={(e) => { e.stopPropagation(); run(api.setJoined(i, true)); }}>Unir al instrumento de arriba</button>
                 </Show>
+                <Show when={score()!.parts[i].group}>
+                  <div class="inst-family" onClick={(e) => e.stopPropagation()}>
+                    <select data-family="kind" title="Cómo se abraza la familia que empieza aquí" value={p().group!.kind} onChange={(e) => run(api.setGroup(i, lastStaff(i), { ...p().group!, kind: e.currentTarget.value as GroupKind }))}>
+                      <option value="bracket">Corchete</option>
+                      <option value="brace">Llave</option>
+                      <option value="square">Corchete recto</option>
+                    </select>
+                    <label title="Las barras de compás atraviesan toda la familia">
+                      <input type="checkbox" data-family="barlines" checked={!!p().group!.barlines} onChange={(e) => run(api.setGroup(i, lastStaff(i), { ...p().group!, barlines: e.currentTarget.checked }))} />
+                      Barras unidas
+                    </label>
+                  </div>
+                </Show>
+                <Show when={i > 0 && !p().in_group && !p().group}>
+                  <button class="inst-staves" data-family="join" title="Abraza este instrumento junto al de arriba (o lo suma a su familia)" onClick={(e) => { e.stopPropagation(); groupWithAbove(i, n); }}>Agrupar con el de arriba</button>
+                </Show>
+                <Show when={p().in_group || p().group}>
+                  <button class="inst-staves" data-family="leave" title={p().group ? "Deshace la familia" : "Este instrumento y los de debajo salen de la familia"} onClick={(e) => { e.stopPropagation(); leaveFamily(i); }}>{p().group ? "Deshacer el grupo" : "Sacar del grupo"}</button>
+                </Show>
                 <div class="inst-mix" onClick={(e) => e.stopPropagation()}>
                   <button classList={{ on: p().muted }} title="Silenciar" onClick={() => run(api.updatePart(i, { muted: !p().muted }))}>M</button>
                   <button classList={{ on: p().solo, solo: p().solo }} title="Solo" onClick={() => run(api.updatePart(i, { solo: !p().solo }))}>S</button>
@@ -93,7 +143,7 @@ export function SidePanel(props: { ed: Editor }) {
       </For>
       <div class="inst-add">
         <select value={newInstrument()} onChange={(e) => setNewInstrument(Number(e.currentTarget.value))}>
-          <For each={INSTRUMENTS}>{(ins, k) => <option value={k()}>{ins.name}</option>}</For>
+          <Catalog />
         </select>
         <button class="primary" onClick={addInstrument}>+ Añadir</button>
       </div>

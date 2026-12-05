@@ -66,11 +66,11 @@ Leyenda: ✅ está · 🟡 parcial · ❌ falta
 ### Instrumentos y pentagramas
 | Función | Estado | Detalle |
 |---|---|---|
-| Catálogo de instrumentos | 🟡 | 31 en la lista; MuseScore tiene cientos |
+| Catálogo de instrumentos | 🟡 | Unos 100, por familias; sin buscador ni variantes de pentagramas; MuseScore tiene cientos |
 | Instrumentos transpositores | ✅ | Sin vista en altura de concierto |
 | Instrumentos de varios pentagramas (piano, órgano) | 🟡 | Piano, órgano y arpa con dos pentagramas; sin añadir un tercero ni notación cruzada |
-| Llaves, corchetes, barras entre pentagramas | 🟡 | Llave y barras unidas por instrumento; sin corchetes de familia |
-| Reordenar instrumentos | ❌ | |
+| Llaves, corchetes, barras entre pentagramas | 🟡 | Llave por instrumento y grupos de familia (corchete, llave o recto, barras unidas). Un solo nivel: sin subcorchetes |
+| Reordenar instrumentos | ✅ | Subir y bajar en el panel de instrumentos |
 | Cambio de instrumento a mitad de pieza | ❌ | |
 | Ocultar pentagramas vacíos, propiedades de pentagrama | ❌ | |
 | Notación cruzada entre pentagramas | ❌ | |
@@ -134,7 +134,7 @@ Es la distancia más grande: la maquetación actual (`layout.ts`) son unas 400 l
 | PNG, SVG, audio (WAV/MP3/OGG/FLAC), vídeo MP4 | ❌ | |
 | Importar Guitar Pro, ABC, Capella y otros | ❌ | |
 | Abrir cualquier formato desde «Abrir», archivos recientes, varias pestañas | 🟡 | Todos los formatos y recientes; sin pestañas |
-| Plantillas y asistente de nueva partitura | ❌ | Un diálogo con 4 opciones |
+| Plantillas y asistente de nueva partitura | 🟡 | 15 plantillas en «Nueva partitura»; sin plantillas propias ni asistente por pasos |
 | Imprimir directamente | ❌ | |
 | «Guardar» sobre el archivo abierto y «Guardar como» | ✅ | Solo `.nova`; los demás formatos se exportan |
 

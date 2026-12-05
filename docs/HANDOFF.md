@@ -480,6 +480,13 @@ La fase 3 (grabado y página) va en cuatro bloques: **a** página y saltos (hech
 - Límites: la letra no tiene estilo; las colisiones estiman el ancho de los textos (una fuente muy ancha puede solaparse); los marcos no se arrastran ni admiten imágenes; la extracción de partes no se ha probado con marcos.
 - Verificado: pruebas del núcleo, `tests/ui/style.test.js`, PDF y MuseScore. Los diálogos «Cargar/Guardar estilo» (selector de archivos de Windows) no se han probado; sí las órdenes que ejecutan.
 
+### Paridad con MuseScore, fase 4 (a): catálogo, plantillas, orden y corchetes (2026-12-04)
+- Fase 4 dividida: 4a (esto), 4b cambio de instrumento, ocultar pentagramas vacíos y altura de concierto, 4c notación cruzada, 4d partes enlazadas.
+- Modelo (`nova-core/src/groups.rs`): `Part.group {kind, barlines}` en el primer pentagrama de la familia e `in_group` en los siguientes (mismo patrón que `joined`). `set_group`, `move_instrument` (instrumento completo; las familias conservan su sitio; las casillas siguen en el pentagrama superior) y `new_ensemble`.
+- `.mscz`: se leen y escriben `<bracket>` y `<barLineSpan>`. Los de un archivo importado se conservan tal cual (también los subcorchetes, que no se dibujan) hasta que cambia la disposición; entonces se regeneran desde el modelo. MusicXML: `<part-group>`.
+- Interfaz: Nuevo ▸ Plantilla; pestaña Instrumentos con ▲▼, agrupar, tipo de corchete y barras unidas. Los sistemas de varios pentagramas llevan ahora la línea vertical inicial.
+- Verificado: pruebas del núcleo, `tests/ui/groups.test.js`, PDF y MuseScore 4.6 (`samples/grupos.musicxml`). No se ha revisado a mano cada instrumento nuevo del catálogo (sonido, transposición) ni cada plantilla.
+
 ### Requisitos de hardware orientativos
 Basic Pitch: CPU, ~1–2 GB RAM. Demucs/MT3/piano de alta precisión: GPU NVIDIA con ≥6–8 GB VRAM recomendable. Audiveris: Java 17+, ~2 GB RAM.
 

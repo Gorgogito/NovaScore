@@ -36,7 +36,7 @@ uiTest("instrumentos de varios pentagramas", async (app, check) => {
     check("separar deja tres instrumentos", (await shape()) === "Piano|Clave|Clave" && (await cards()) === 3 && (await braces()) === 0, await shape());
     await key("z", { ctrlKey: true });
     check("deshacer los vuelve a unir", (await shape()) === "Piano|Clave|Clave+" && (await cards()) === 2, await shape());
-    await ev(`document.querySelectorAll(".inst-head button")[1].click()`); await sleep(500);
+    await ev(`document.querySelectorAll(".inst-remove")[1].click()`); await sleep(500);
     check("quitar el instrumento quita sus dos pentagramas", (await shape()) === "Piano" && (await cards()) === 1, await shape());
     await choose(".inst-add select", 0, "Violonchelo"); await click(".inst-add button");
     await press("Unir");

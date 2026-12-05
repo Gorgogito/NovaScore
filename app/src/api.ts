@@ -1,4 +1,6 @@
 import type { Item } from "./adjust";
+import type { starterOf } from "./instruments";
+import type { Group } from "./types";
 import type { AdjustPatch, Frame, HeaderFooter, StyleKind, TextStyle } from "./types";
 import type { TempoMap } from "./tempo";
 import { invoke } from "@tauri-apps/api/core";
@@ -71,8 +73,10 @@ export type AudioOptions = { minAmplitude?: number; minRelative?: number; tempo?
 
 export const api = {
   getScore: () => invoke<Score>("get_score"),
-  newScore: (title: string, composer: string, num: number, den: number, fifths: number, measures: number) =>
-    invoke<Score>("new_score", { title, composer, num, den, fifths, measures }),
+  newScore: (title: string, composer: string, num: number, den: number, fifths: number, measures: number, ensemble?: ReturnType<typeof starterOf>) =>
+    invoke<Score>("new_score", { title, composer, num, den, fifths, measures, ...ensemble }),
+  setGroup: (first: number, last: number, group: Group | null) => invoke<Score>("set_group", { first, last, group }),
+  moveInstrument: (part: number, up: boolean) => invoke<Score>("move_instrument", { part, up }),
   open: (path: string) => invoke<Imported>("open_score", { path }),
   startupFile: () => invoke<string | null>("startup_file"),
   recentFiles: () => invoke<string[]>("recent_files"),
