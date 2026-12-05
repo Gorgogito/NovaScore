@@ -603,7 +603,7 @@ pub fn import_mscx(text: &str) -> Result<ImportReport, String> {
 /// Elements that stay local to a place in the score and can be copied back verbatim.
 /// El acorde de un `<Harmony>` de MuseScore: (fundamental, calidad, bajo). `None` si no es un cifrado
 /// que NovaScore entienda (sin raíz, o con una calidad fuera de su modelo).
-fn harmony_of(el: Node) -> Option<(u8, crate::chords::Quality, u8)> {
+fn harmony_of(el: Node) -> Option<(u8, crate::chords::Quality, u8, [i8; 2])> {
     // MuseScore 4.6 en adelante mete el acorde en `<harmonyInfo>`; antes iba suelto. Con más de uno es un
     // poliacorde, que no cabe en el modelo.
     let mut inner = el.children().filter(|c| c.has_tag_name("harmonyInfo"));
@@ -619,9 +619,9 @@ fn harmony_of(el: Node) -> Option<(u8, crate::chords::Quality, u8)> {
         (None, Some(id)) => crate::chords::quality_of_mscx_chord_id(id)?,
         (None, None) => crate::chords::Quality::Major,
     };
-    let pc = crate::chords::tpc_to_pc(root);
-    let bass = int_of(el, "bass").or_else(|| int_of(el, "base")).map_or(pc, |b| crate::chords::tpc_to_pc(b as i32));
-    Some((pc, quality, bass))
+    let root = root.clamp(-1, 33);
+    let bass = int_of(el, "bass").or_else(|| int_of(el, "base")).map_or(root, |b| (b as i32).clamp(-1, 33));
+    Some((crate::chords::tpc_to_pc(root), quality, crate::chords::tpc_to_pc(bass), [root as i8, bass as i8]))
 }
 
 /// ¿Es un cifrado que NovaScore importa de forma nativa? Solo el de la primera voz del primer pentagrama.
@@ -937,8 +937,8 @@ pub fn import_mscx_styled(text: &str, style: Option<String>) -> Result<ImportRep
                     let native_dyn = el.has_tag_name("Dynamic") && dynamic_of(el).is_some();
                     let native_harmony = si == 0 && vi == 0 && el.has_tag_name("Harmony") && harmony_of(el).is_some();
                     if native_harmony {
-                        if let Some((root, quality, bass)) = harmony_of(el) {
-                            harmony_chords.push(crate::chords::ChordMark { measure: mi, tick: pos.max(0) as u32, root, quality, bass, manual: true });
+                        if let Some((root, quality, bass, spelling)) = harmony_of(el) {
+                            harmony_chords.push(crate::chords::ChordMark { measure: mi, tick: pos.max(0) as u32, root, quality, bass, manual: true, spelling: Some(spelling) });
                         }
                     }
                     let native_text = staff_text_of(el);
@@ -1504,7 +1504,10 @@ pub fn import_mscx_styled(text: &str, style: Option<String>) -> Result<ImportRep
     score.chords = harmony_chords;
     // written over a transposing staff, unless the file shows concert pitch
     if !score.concert_pitch {
-        score.chords = score.chords.iter().map(|c| c.moved(score.chord_shift(0, c.measure))).collect();
+        score.chords = score.chords.iter().map(|c| {
+            let (semitones, steps) = score.chord_shift(0, c.measure);
+            c.moved(semitones, steps)
+        }).collect();
     }
     let (kept, lost) = ignored_features(score_el, preserve, &staves[0].id);
     if !kept.is_empty() {

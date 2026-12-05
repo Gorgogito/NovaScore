@@ -532,7 +532,7 @@ La fase 3 (grabado y página) va en cuatro bloques: **a** página y saltos (hech
 - El modelo guarda los cifrados **como suenan**. En los archivos van como se leen en el pentagrama que los lleva: escritos en MusicXML y en `.mscz`, salvo que el `.mscz` muestre altura de concierto (`Score::chord_shift`, `ChordMark::moved`).
 - `set_chord_in(view, …)`: lo tecleado se interpreta según el pentagrama que se ve (parte, partitura o altura de concierto) y los cambios de instrumento.
 - Verificado con MuseScore 4.7: las siete calidades con y sin bajo, clarinete en el primer pentagrama (`.mscz` y MusicXML, ida y vuelta) y cifrados de una parte transpositora, enlazados.
-- Límite: `ChordMark` guarda solo la clase de altura, así que la grafía sigue a la armadura (en Do mayor, `Bb` se muestra como `A♯`).
+- Grafía: `ChordMark.spelling` guarda el «tpc» de fundamental y bajo como suenan (lo tecleado o lo leído del archivo); los detectados, los movidos por grados y los `.nova` antiguos no lo tienen y se nombran por la armadura. Réplica del nombre en `types.ts::chordName`.
 
 ### Requisitos de hardware orientativos
 Basic Pitch: CPU, ~1–2 GB RAM. Demucs/MT3/piano de alta precisión: GPU NVIDIA con ≥6–8 GB VRAM recomendable. Audiveris: Java 17+, ~2 GB RAM.

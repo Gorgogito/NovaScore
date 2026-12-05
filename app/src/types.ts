@@ -320,6 +320,8 @@ export interface ChordMark {
   bass: number;
   /** Written by hand or read from a file: "Actualizar acordes" keeps it. */
   manual?: boolean;
+  /** Spelling of root and bass as they sound, on the line of fifths (C = 14, B♭ = 12); without it, by the key. */
+  spelling?: [number, number];
 }
 
 const CHORD_SUFFIX: Record<ChordMark["quality"], string> = { major: "", minor: "m", dominant7: "7", major7: "maj7", minor7: "m7", dim: "dim", dim7: "dim7" };
@@ -330,8 +332,17 @@ const FLAT_NAMES = ["C", "D♭", "D", "E♭", "E", "F", "G♭", "G", "A♭", "A"
 /** Chord symbol text. Stored chords are at concert pitch; with `tr` (the first staff transposes) it is the written name. */
 export const chordName = (c: ChordMark, fifths: number, tr?: Transpose): string => {
   const names = writtenFifths(fifths, tr) >= 0 ? SHARP_NAMES : FLAT_NAMES;
-  const pc = (n: number) => (((n - (tr?.chromatic ?? 0)) % 12) + 12) % 12;
-  return names[pc(c.root)] + CHORD_SUFFIX[c.quality] + (c.bass !== c.root ? "/" + names[pc(c.bass)] : "");
+  // what a transposing player reads is the interval away, in semitones and along the line of fifths
+  const steps = tr ? 7 * tr.chromatic - 12 * tr.diatonic : 0;
+  const mod = (n: number, m: number) => ((n % m) + m) % m;
+  const name = (sounding: number, i: 0 | 1) => {
+    let tpc = c.spelling?.[i];
+    if (tpc === undefined || mod((tpc - 14) * 7, 12) !== sounding) return names[mod(sounding - (tr?.chromatic ?? 0), 12)];
+    for (tpc -= steps; tpc > 33; ) tpc -= 12;
+    while (tpc < -1) tpc += 12;
+    return "FCGDAEB"[mod(tpc + 1, 7)] + ["♭♭", "♭", "", "♯", "♯♯"][Math.floor((tpc + 1) / 7)];
+  };
+  return name(c.root, 0) + CHORD_SUFFIX[c.quality] + (c.bass !== c.root ? "/" + name(c.bass, 1) : "");
 };
 
 export interface Cursor {

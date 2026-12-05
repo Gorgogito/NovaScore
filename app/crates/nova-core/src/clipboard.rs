@@ -566,7 +566,7 @@ mod tests {
         s.set_lyric_extend(0, 0, 0, 0, 0, Some(pos(0, PPQ * 2))).unwrap();
         s.add_spanner(0, Spanner { kind: SpannerKind::Slur, voice: 0, start: pos(0, 0), end: pos(0, PPQ * 3), endings: 0, adjust: Default::default(), part_adjust: Default::default() }).unwrap();
         s.add_spanner(0, Spanner { kind: SpannerKind::Crescendo, voice: 0, start: pos(0, 0), end: pos(0, PPQ * 4), endings: 0, adjust: Default::default(), part_adjust: Default::default() }).unwrap();
-        s.chords.push(ChordMark { measure: 0, tick: PPQ, root: 0, quality: crate::chords::Quality::Major, bass: 0, manual: true });
+        s.chords.push(ChordMark { measure: 0, tick: PPQ, root: 0, quality: crate::chords::Quality::Major, bass: 0, manual: true, spelling: None });
         let clip = s.copy(&quarters()).unwrap();
         let done = s.paste(&clip, 0, 0, pos(2, 0)).unwrap();
         assert_eq!((done.first, done.last), (r(0, 0, 2, 0), r(0, 0, 2, PPQ * 3)));

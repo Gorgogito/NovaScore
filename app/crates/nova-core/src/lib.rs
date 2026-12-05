@@ -1400,8 +1400,7 @@ impl Score {
             }
         }
         for c in self.chords.iter_mut().filter(|c| c.measure >= from && c.measure <= to) {
-            c.root = (c.root as i32 + semitones).rem_euclid(12) as u8;
-            c.bass = (c.bass as i32 + semitones).rem_euclid(12) as u8;
+            *c = c.transposed(semitones);
         }
         for (p, arr) in self.parts.iter_mut().zip(&own) {
             if let Some(arr) = arr {
@@ -2826,7 +2825,7 @@ mod tests {
                 s.put_note(0, 0, m, 0, 960, vec![Pitch::from_midi(60, true)]).unwrap();
                 s.put_note(0, 0, m, 960, 960, vec![Pitch::from_midi(64, true)]).unwrap();
             }
-            s.chords = vec![chords::ChordMark { measure: 1, tick: 0, root: 0, quality: chords::Quality::Major, bass: 0, manual: true }];
+            s.chords = vec![chords::ChordMark { measure: 1, tick: 0, root: 0, quality: chords::Quality::Major, bass: 0, manual: true, spelling: None }];
             s
         };
         let notes = |s: &Score, m: usize| s.parts[0].measures[m].events.iter().filter_map(|e| if let Content::Note { pitches, .. } = &e.content { Some((pitches[0].midi(), pitches[0].step, pitches[0].alter)) } else { None }).collect::<Vec<_>>();
@@ -2910,7 +2909,7 @@ mod tests {
         b.set_lyric(0, 0, 0, 0, 0, "la", Syllabic::Single).unwrap();
         b.set_lyric_extend(0, 0, 0, 0, 0, Some(SpPos { measure: 1, tick: 0 })).unwrap();
         b.parts[0].spanners.push(Spanner { kind: SpannerKind::Slur, voice: 0, start: SpPos { measure: 0, tick: 0 }, end: SpPos { measure: 1, tick: 0 }, endings: 0, adjust: Default::default(), part_adjust: Default::default() });
-        b.chords.push(chords::ChordMark { measure: 1, tick: 0, root: 0, quality: chords::Quality::Major, bass: 0, manual: true });
+        b.chords.push(chords::ChordMark { measure: 1, tick: 0, root: 0, quality: chords::Quality::Major, bass: 0, manual: true, spelling: None });
         assert!(a.append(&b), "different key is reported");
         assert_eq!((a.fifths, a.key_changes.clone()), (0, vec![KeyChange { measure: 3, fifths: 2 }]), "and written as a change at the join");
         assert_eq!((a.key_at(2), a.key_at(3), a.key_at(5)), (0, 2, 2));

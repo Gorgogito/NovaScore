@@ -946,7 +946,7 @@ pub fn export_mscx(score: &Score) -> String {
                     // MuseScore ancla el cifrado a una nota: un acorde a mitad de nota larga se adelanta al inicio de la
                     // nota y, si caen varios en la misma, se queda el primero.
                     // the file holds the symbol as it is read: written, unless the score shows concert pitch
-                    let shift = if score.concert_pitch { 0 } else { score.chord_shift(0, mi) };
+                    let (semitones, steps) = if score.concert_pitch { (0, 0) } else { score.chord_shift(0, mi) };
                     let concert = score.key_at(mi);
                     let fifths = score.parts[0].transpose_at(mi).filter(|_| !score.concert_pitch).map_or(concert, |t| t.written_fifths(concert));
                     for c in score.chords.iter().filter(|c| c.measure == mi) {
@@ -954,7 +954,7 @@ pub fn export_mscx(score: &Score) -> String {
                             if e.extras.iter().any(|x| x.xml.starts_with("<Harmony>") && x.place == ExtraPlace::Before) {
                                 continue;
                             }
-                            e.extras.insert(0, Extra { place: ExtraPlace::Before, xml: c.moved(-shift).mscx_harmony(fifths) });
+                            e.extras.insert(0, Extra { place: ExtraPlace::Before, xml: c.moved(-semitones, -steps).mscx_harmony(fifths) });
                         }
                     }
                     with_chords = owned;
@@ -1260,6 +1260,38 @@ mod tests {
         // typed in the part, which never shows concert pitch
         s.set_chord_in(Some(0), 0, 0, "C").unwrap();
         assert_eq!(s.chords[0].root, 10);
+    }
+
+    #[test]
+    fn chord_symbols_keep_their_spelling() {
+        let mut s = Score::new("x", TimeSig { num: 4, den: 4 }, 0, 2);
+        for m in 0..2 {
+            for k in 0..2 {
+                s.put_note(0, 0, m, k * 960, 960, vec![p(0, 5)]).unwrap();
+            }
+        }
+        // in C major the key alone would say A sharp and G flat
+        s.set_chord(0, 0, "Bb/D").unwrap();
+        s.set_chord(1, 0, "F#m7").unwrap();
+        s.set_chord(1, 960, "Db").unwrap();
+        let names = |s: &Score| s.chords.iter().map(|c| c.name(s.fifths)).collect::<Vec<_>>();
+        assert_eq!(names(&s), ["B♭/D", "F♯m7", "D♭"]);
+        let xml = export_mscx(&s);
+        assert!(xml.contains("<root>12</root>") && xml.contains("<root>9</root>"));
+        assert_eq!(import_mscx(&xml).unwrap().score.chords, s.chords);
+        let music = crate::io::export_musicxml(&s);
+        assert!(music.contains("<root-step>B</root-step><root-alter>-1</root-alter>"));
+        assert_eq!(crate::io::import_musicxml(&music).unwrap().score.chords, s.chords);
+        // transposing keeps the letters apart by the interval
+        s.transpose_range(0, 1, 2).unwrap();
+        assert_eq!(names(&s), ["C/E", "G♯m7", "E♭"]);
+        // over a clarinet what is typed is what is read
+        let mut t = Score::new("x", TimeSig { num: 4, den: 4 }, 0, 1);
+        t.parts[0].transpose = Some(crate::Transpose { diatonic: -1, chromatic: -2 });
+        t.put_note(0, 0, 0, 0, 1920, vec![p(0, 5)]).unwrap();
+        t.set_chord(0, 0, "Db").unwrap();
+        assert_eq!(t.chords[0].name(0), "C♭");
+        assert!(export_mscx(&t).contains("<root>9</root>"));
     }
 
     #[test]

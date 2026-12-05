@@ -417,7 +417,11 @@ fn move_chord(how: PhraseMove, c: &ChordMark, tonic: i32, pivot: i32) -> ChordMa
         _ => c.quality,
     };
     let bass = (root as i32 + (c.bass as i32 - c.root as i32)).rem_euclid(12) as u8;
-    ChordMark { root, quality, bass, ..*c }
+    match how {
+        PhraseMove::Semitones(n) => ChordMark { quality, ..c.transposed(n) },
+        // along the scale the new chord is named by the key
+        _ => ChordMark { root, quality, bass, spelling: None, ..*c },
+    }
 }
 
 /// How [`Score::vary_phrase`] changes the pitches of the repeated measures.
@@ -733,7 +737,7 @@ impl Score {
             if marks.last().map_or(false, |l| (l.root, l.quality, l.bass) == (root, quality, bass)) {
                 continue;
             }
-            marks.push(ChordMark { measure, tick, root, quality, bass, manual: true });
+            marks.push(ChordMark { measure, tick, root, quality, bass, manual: true, spelling: None });
         }
         self.chords = marks;
     }
@@ -1000,7 +1004,7 @@ mod tests {
         }
         // C | C | F | G7
         for (m, root, q) in [(0, 0, Quality::Major), (2, 5, Quality::Major), (3, 7, Quality::Dominant7)] {
-            s.chords.push(ChordMark { measure: m, tick: 0, root, quality: q, bass: root, manual: true });
+            s.chords.push(ChordMark { measure: m, tick: 0, root, quality: q, bass: root, manual: true, spelling: None });
         }
         s
     }
@@ -1330,7 +1334,7 @@ mod tests {
 
     #[test]
     fn the_chords_of_a_phrase_travel_with_it() {
-        let mark = |measure: usize, root: u8, quality: Quality| ChordMark { measure, tick: 0, root, quality, bass: root, manual: true };
+        let mark = |measure: usize, root: u8, quality: Quality| ChordMark { measure, tick: 0, root, quality, bass: root, manual: true, spelling: None };
         let mut s = two_bars();
         s.chords = vec![mark(0, 0, Quality::Major), mark(1, 9, Quality::Minor)];
         // two bars a degree lower: C -> B diminished, Am -> G major

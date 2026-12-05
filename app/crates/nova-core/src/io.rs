@@ -905,23 +905,24 @@ fn quality_from_kind(k: &str) -> Option<Quality> {
     })
 }
 
+/// «tpc» de `<root-step>`/`<root-alter>` (o los del bajo).
+fn xml_tpc(step: &str, alter: i64) -> Option<i32> {
+    let mut letters = step.chars();
+    match (letters.next(), letters.next()) {
+        (Some(c), None) if c.is_ascii_uppercase() => crate::chords::tpc_of(c, alter as i32),
+        _ => None,
+    }
+}
+
+/// Clase de altura de una letra con su alteración.
 fn xml_pc(step: &str, alter: i64) -> Option<u8> {
-    let base = match step {
-        "C" => 0,
-        "D" => 2,
-        "E" => 4,
-        "F" => 5,
-        "G" => 7,
-        "A" => 9,
-        "B" => 11,
-        _ => return None,
-    };
-    Some((base + alter).rem_euclid(12) as u8)
+    xml_tpc(step, alter).map(crate::chords::tpc_to_pc)
 }
 
 /// `<harmony>` de un acorde; `offset` son ticks tras el inicio del evento donde se escribe.
 fn xml_harmony(c: &ChordMark, fifths: i8, offset: u32) -> String {
-    let (rs, ra) = xml_step(c.root, fifths);
+    let (root, bass) = c.tpcs(fifths);
+    let (rs, ra) = crate::chords::tpc_name(root);
     let mut h = String::from("      <harmony><root>");
     let _ = write!(h, "<root-step>{rs}</root-step>");
     if ra != 0 {
@@ -929,7 +930,7 @@ fn xml_harmony(c: &ChordMark, fifths: i8, offset: u32) -> String {
     }
     let _ = write!(h, "</root><kind text=\"{}\">{}</kind>", c.quality.suffix(), xml_kind(c.quality));
     if c.bass != c.root {
-        let (bs, ba) = xml_step(c.bass, fifths);
+        let (bs, ba) = crate::chords::tpc_name(bass);
         let _ = write!(h, "<bass><bass-step>{bs}</bass-step>");
         if ba != 0 {
             let _ = write!(h, "<bass-alter>{ba}</bass-alter>");
@@ -1121,8 +1122,9 @@ pub fn export_musicxml(score: &Score) -> String {
                     // el acorde se escribe antes del evento que suena en su tick, con desplazamiento si cae a mitad
                     // MusicXML holds what is written, the symbols too
                     let fifths = part.transpose_at(mi).map_or(score.key_at(mi), |t| t.written_fifths(score.key_at(mi)));
+                    let (semitones, steps) = score.chord_shift(pi, mi);
                     for c in score.chords.iter().filter(|c| c.measure == mi && e.start <= c.tick && c.tick < e.start + e.ticks) {
-                        x.push_str(&xml_harmony(&c.moved(-score.chord_shift(pi, mi)), fifths, c.tick - e.start));
+                        x.push_str(&xml_harmony(&c.moved(-semitones, -steps), fifths, c.tick - e.start));
                     }
                 }
                 if v == 0 && ei == 0 && mi > 0 {
@@ -1993,14 +1995,16 @@ pub fn import_musicxml(text: &str) -> Result<ImportReport, String> {
                             let root_el = child_named(el, "root");
                             let kind_text = text_of(el, "kind");
                             let q = kind_text.as_deref().and_then(quality_from_kind);
-                            let rpc = root_el.and_then(|r| xml_pc(&text_of(r, "root-step")?, text_of(r, "root-alter").and_then(|a| a.parse::<f64>().ok()).unwrap_or(0.0).round() as i64));
-                            match (rpc, q) {
+                            let rtpc = root_el.and_then(|r| xml_tpc(&text_of(r, "root-step")?, text_of(r, "root-alter").and_then(|a| a.parse::<f64>().ok()).unwrap_or(0.0).round() as i64));
+                            match (rtpc, q) {
                                 (Some(root), Some(quality)) => {
                                     harmony_part = Some(pid.clone());
-                                    let bass = child_named(el, "bass").and_then(|b| xml_pc(&text_of(b, "bass-step")?, text_of(b, "bass-alter").and_then(|a| a.parse::<f64>().ok()).unwrap_or(0.0).round() as i64)).unwrap_or(root);
+                                    let bass = child_named(el, "bass").and_then(|b| xml_tpc(&text_of(b, "bass-step")?, text_of(b, "bass-alter").and_then(|a| a.parse::<f64>().ok()).unwrap_or(0.0).round() as i64)).unwrap_or(root);
                                     let off = (num_of(el, "offset").unwrap_or(0) as f64 * PPQ as f64 / divisions).round() as i64;
-                                    let written = ChordMark { measure: mi, tick: (pos + off).max(0) as u32, root, quality, bass, manual: true };
-                                    harmony_chords.push(written.moved(part_tr.map_or(0, |t| t.chromatic as i32)));
+                                    let pc = crate::chords::tpc_to_pc;
+                                    let written = ChordMark { measure: mi, tick: (pos + off).max(0) as u32, root: pc(root), quality, bass: pc(bass), manual: true, spelling: Some([root as i8, bass as i8]) };
+                                    let (semitones, steps) = part_tr.map_or((0, 0), |t| (t.chromatic as i32, 7 * t.chromatic as i32 - 12 * t.diatonic as i32));
+                                    harmony_chords.push(written.moved(semitones, steps));
                                 }
                                 // «none» y los rótulos de texto no son acordes; el resto (sus, aug…) no se reconocen
                                 (Some(_), None) if kind_text.as_deref().map_or(false, |k| k != "none" && k != "other") => harmony_skipped += 1,

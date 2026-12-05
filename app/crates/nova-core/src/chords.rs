@@ -69,6 +69,44 @@ pub struct ChordMark {
     /// Escrito a mano o leído de un archivo: «Actualizar acordes» lo conserva; los detectados (`false`) se recalculan.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub manual: bool,
+    /// Grafía de la fundamental y del bajo, como suenan, en el círculo de quintas (el «tpc» de MuseScore: do = 14,
+    /// sol = 15, si♭ = 12). Sin ella se nombran según la armadura.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub spelling: Option<[i8; 2]>,
+}
+
+/// Del fa doble bemol al si doble sostenido.
+const TPC_RANGE: std::ops::RangeInclusive<i32> = -1..=33;
+
+/// Nombre de un «tpc»: letra y alteración (-2 a 2).
+pub fn tpc_name(tpc: i32) -> (char, i32) {
+    (['F', 'C', 'G', 'D', 'A', 'E', 'B'][(tpc + 1).rem_euclid(7) as usize], (tpc + 1).div_euclid(7) - 2)
+}
+
+/// «tpc» de una letra con su alteración.
+pub fn tpc_of(step: char, alter: i32) -> Option<i32> {
+    let natural = match step.to_ascii_uppercase() {
+        'F' => 13,
+        'C' => 14,
+        'G' => 15,
+        'D' => 16,
+        'A' => 17,
+        'E' => 18,
+        'B' => 19,
+        _ => return None,
+    };
+    Some(natural + 7 * alter.clamp(-2, 2))
+}
+
+/// El enarmónico de `tpc` que cabe en `range`.
+fn within(mut tpc: i32, range: std::ops::RangeInclusive<i32>) -> i32 {
+    while tpc > *range.end() {
+        tpc -= 12;
+    }
+    while tpc < *range.start() {
+        tpc += 12;
+    }
+    tpc
 }
 
 /// Clase de altura → "tonal pitch class" de MuseScore (C = 14, G = 15, F = 13…, cada quinta suma 1),
@@ -100,11 +138,25 @@ pub fn tpc_to_pc(tpc: i32) -> u8 {
 }
 
 impl ChordMark {
-    /// El mismo cifrado subido `semitones` (negativo, bajado).
-    pub(crate) fn moved(mut self, semitones: i32) -> ChordMark {
+    /// «tpc» de la fundamental y del bajo: los guardados, si siguen siendo de esas notas, o los de la armadura.
+    pub fn tpcs(&self, fifths: i8) -> (i32, i32) {
+        let one = |i: usize, pc: u8| self.spelling.map(|s| s[i] as i32).filter(|&t| tpc_to_pc(t) == pc % 12).unwrap_or_else(|| pc_to_tpc(pc, fifths));
+        (one(0, self.root), one(1, self.bass))
+    }
+
+    /// El mismo cifrado subido `semitones` (negativo, bajado), que en el círculo de quintas son `steps` pasos.
+    pub(crate) fn moved(mut self, semitones: i32, steps: i32) -> ChordMark {
         let up = |pc: u8| (pc as i32 + semitones).rem_euclid(12) as u8;
+        self.spelling = self.spelling.map(|s| s.map(|t| within(t as i32 + steps, TPC_RANGE) as i8));
         (self.root, self.bass) = (up(self.root), up(self.bass));
         self
+    }
+
+    /// Transportado `semitones` por el intervalo más sencillo, sin dobles alteraciones.
+    pub(crate) fn transposed(self, semitones: i32) -> ChordMark {
+        let mut out = self.moved(semitones, (7 * semitones + 6).rem_euclid(12) - 6);
+        out.spelling = out.spelling.map(|s| s.map(|t| within(t as i32, 6..=26) as i8));
+        out
     }
 
     /// El elemento `<Harmony>` de MuseScore para este acorde, como lo escribe MuseScore 4.6 en adelante: dentro
@@ -117,26 +169,29 @@ impl ChordMark {
             x.push_str(&format!("    <name>{}</name>
 ", self.quality.suffix()));
         }
-        x.push_str(&format!("    <root>{}</root>
-", pc_to_tpc(self.root, fifths)));
+        let (root, bass) = self.tpcs(fifths);
+        x.push_str(&format!("    <root>{root}</root>
+"));
         if self.bass != self.root {
-            x.push_str(&format!("    <bass>{}</bass>
-", pc_to_tpc(self.bass, fifths)));
+            x.push_str(&format!("    <bass>{bass}</bass>
+"));
         }
         x.push_str("  </harmonyInfo>
 </Harmony>");
         x
     }
 
-    /// Cifrado, con sostenidos o bemoles según la tonalidad (`fifths`).
+    /// Cifrado como se escribió; lo que no tiene grafía propia, según la tonalidad (`fifths`).
     pub fn name(&self, fifths: i8) -> String {
-        const SHARP: [&str; 12] = ["C", "C♯", "D", "D♯", "E", "F", "F♯", "G", "G♯", "A", "A♯", "B"];
-        const FLAT: [&str; 12] = ["C", "D♭", "D", "E♭", "E", "F", "G♭", "G", "A♭", "A", "B♭", "B"];
-        let n = if fifths >= 0 { &SHARP } else { &FLAT };
-        let mut s = format!("{}{}", n[self.root as usize % 12], self.quality.suffix());
+        let note = |tpc: i32| {
+            let (step, alter) = tpc_name(tpc);
+            format!("{step}{}", ["♭♭", "♭", "", "♯", "♯♯"][(alter + 2) as usize])
+        };
+        let (root, bass) = self.tpcs(fifths);
+        let mut s = format!("{}{}", note(root), self.quality.suffix());
         if self.bass != self.root {
             s.push('/');
-            s.push_str(n[self.bass as usize % 12]);
+            s.push_str(&note(bass));
         }
         s
     }
@@ -196,25 +251,27 @@ impl ChordMark {
     /// Lee un nombre de acorde escrito a mano ("Am7", "F♯dim", "Bb/D", "CM7", "Dm", "G7"…).
     /// Devuelve (fundamental, calidad, bajo) o `None` si no se entiende.
     pub fn parse(text: &str) -> Option<(u8, Quality, u8)> {
-        fn note(s: &str) -> Option<(u8, &str)> {
+        Self::parse_spelled(text).map(|(root, quality, bass, _)| (root, quality, bass))
+    }
+
+    /// Como [`ChordMark::parse`], con la grafía que se escribió.
+    pub fn parse_spelled(text: &str) -> Option<(u8, Quality, u8, [i8; 2])> {
+        fn note(s: &str) -> Option<(i32, &str)> {
             let mut ch = s.chars();
-            let base = match ch.next()?.to_ascii_uppercase() {
-                'C' => 0,
-                'D' => 2,
-                'E' => 4,
-                'F' => 5,
-                'G' => 7,
-                'A' => 9,
-                'B' => 11,
-                _ => return None,
-            };
-            let rest = ch.as_str();
-            let (alt, rest) = match rest.chars().next() {
-                Some('#') | Some('♯') => (1, &rest[rest.chars().next()?.len_utf8()..]),
-                Some('b') | Some('♭') => (-1, &rest[rest.chars().next()?.len_utf8()..]),
-                _ => (0, rest),
-            };
-            Some((((base + alt + 12) % 12) as u8, rest))
+            let step = ch.next()?;
+            let mut rest = ch.as_str();
+            let mut alter = 0;
+            for _ in 0..2 {
+                let Some(c) = rest.chars().next() else { break };
+                let one = match c {
+                    '#' | '♯' => 1,
+                    'b' | '♭' => -1,
+                    _ => break,
+                };
+                alter += one;
+                rest = &rest[c.len_utf8()..];
+            }
+            Some((tpc_of(step, alter)?, rest))
         }
         let text = text.trim();
         let (body, bass_txt) = match text.split_once('/') {
@@ -242,15 +299,17 @@ impl ChordMark {
             }
             None => root,
         };
-        Some((root, quality, bass))
+        Some((tpc_to_pc(root), quality, tpc_to_pc(bass), [root as i8, bass as i8]))
     }
 }
 
 impl Score {
-    /// Semitonos que van de lo escrito en el pentagrama `staff` a lo que suena, en un compás. El modelo guarda los
-    /// cifrados como suenan; en la pantalla y en los archivos van como los lee quien toca ese pentagrama.
-    pub(crate) fn chord_shift(&self, staff: usize, measure: usize) -> i32 {
-        self.parts.get(staff).and_then(|p| p.transpose_at(measure)).map_or(0, |t| t.chromatic as i32)
+    /// El intervalo que va de lo escrito en el pentagrama `staff` a lo que suena, en un compás: semitonos y pasos en
+    /// el círculo de quintas. El modelo guarda los cifrados como suenan; en la pantalla y en los archivos van como
+    /// los lee quien toca ese pentagrama.
+    pub(crate) fn chord_shift(&self, staff: usize, measure: usize) -> (i32, i32) {
+        let t = self.parts.get(staff).and_then(|p| p.transpose_at(measure));
+        t.map_or((0, 0), |t| (t.chromatic as i32, 7 * t.chromatic as i32 - 12 * t.diatonic as i32))
     }
 
     /// Fija el acorde que empieza en `(measure, tick)`: lo sustituye si ya hay uno, lo inserta si no,
@@ -269,12 +328,12 @@ impl Score {
             self.chords.retain(|c| (c.measure, c.tick) != (measure, tick));
             return Ok(());
         }
-        let (root, quality, bass) = ChordMark::parse(text).ok_or_else(|| format!("no entiendo el acorde «{}» (ejemplos: C, Am, G7, Fmaj7, Dm7, B°, C/E)", text.trim()))?;
+        let (root, quality, bass, spelling) = ChordMark::parse_spelled(text).ok_or_else(|| format!("no entiendo el acorde «{}» (ejemplos: C, Am, G7, Fmaj7, Dm7, B°, C/E)", text.trim()))?;
         // The symbols are drawn above the first staff shown: if it transposes, the player typed written names.
         // The score may be showing concert pitch; a part never does.
-        let shift = if view.is_none() && self.concert_pitch { 0 } else { self.chord_shift(view.unwrap_or(0), measure) };
+        let (semitones, steps) = if view.is_none() && self.concert_pitch { (0, 0) } else { self.chord_shift(view.unwrap_or(0), measure) };
         self.chords.retain(|c| (c.measure, c.tick) != (measure, tick));
-        self.chords.push(ChordMark { measure, tick, root, quality, bass, manual: true }.moved(shift));
+        self.chords.push(ChordMark { measure, tick, root, quality, bass, manual: true, spelling: Some(spelling) }.moved(semitones, steps));
         self.chords.sort_by_key(|c| (c.measure, c.tick));
         Ok(())
     }
@@ -419,7 +478,7 @@ fn detect_in_segments(notes: &[CNote], segs: &[(usize, u32, u32, u32)]) -> Vec<C
             let quality = Quality::ALL[path[i] % Quality::ALL.len()];
             // bajo del primer segmento donde suena este acorde
             let bass = basses[i].unwrap_or(root);
-            out.push(ChordMark { measure: segs[i].0, tick: segs[i].1, root, quality, bass, manual: false });
+            out.push(ChordMark { measure: segs[i].0, tick: segs[i].1, root, quality, bass, manual: false, spelling: None });
         }
     }
     out
@@ -520,7 +579,7 @@ mod tests {
     #[test]
     fn chords_survive_json_and_old_files_without_them_open() {
         let mut sc = Score::new("t", crate::TimeSig { num: 4, den: 4 }, 0, 2);
-        sc.chords = vec![ChordMark { measure: 1, tick: 480, root: 9, quality: Quality::Minor7, bass: 4, manual: true }];
+        sc.chords = vec![ChordMark { measure: 1, tick: 480, root: 9, quality: Quality::Minor7, bass: 4, manual: true, spelling: None }];
         let json = serde_json::to_string(&sc).unwrap();
         assert!(json.contains("\"minor7\""));
         let back: Score = serde_json::from_str(&json).unwrap();
@@ -541,15 +600,17 @@ mod tests {
                 sc.put_note(0, 0, m, 0, PPQ * 4, vec![Pitch::from_midi(60, true)]).unwrap();
             }
             sc.chords = vec![
-                ChordMark { measure: 0, tick: 0, root: 0, quality: Quality::Major, bass: 0, manual: true },
-                ChordMark { measure: 0, tick: PPQ * 2, root: 9, quality: Quality::Minor7, bass: 4, manual: true }, // a mitad de una nota larga: desplazamiento
-                ChordMark { measure: 1, tick: 0, root: 3, quality: Quality::Dominant7, bass: 3, manual: true }, // Mi♭7 / Re♯7 según la tonalidad
-                ChordMark { measure: 2, tick: PPQ, root: 6, quality: Quality::Dim7, bass: 6, manual: true },
+                ChordMark { measure: 0, tick: 0, root: 0, quality: Quality::Major, bass: 0, manual: true, spelling: None },
+                ChordMark { measure: 0, tick: PPQ * 2, root: 9, quality: Quality::Minor7, bass: 4, manual: true, spelling: None }, // a mitad de una nota larga: desplazamiento
+                ChordMark { measure: 1, tick: 0, root: 3, quality: Quality::Dominant7, bass: 3, manual: true, spelling: None }, // Mi♭7 / Re♯7 según la tonalidad
+                ChordMark { measure: 2, tick: PPQ, root: 6, quality: Quality::Dim7, bass: 6, manual: true, spelling: None },
             ];
             let xml = crate::io::export_musicxml(&sc);
             assert!(xml.contains("<harmony>") && xml.contains("<offset>960</offset>"));
             let back = crate::io::import_musicxml(&xml).unwrap().score;
-            assert_eq!(back.chords, sc.chords, "tonalidad {fifths}");
+            // the file names every note, so they come back spelled as the key spelled them
+            let names = |chords: &[ChordMark]| chords.iter().map(|c| (c.measure, c.tick, c.name(fifths))).collect::<Vec<_>>();
+            assert_eq!(names(&back.chords), names(&sc.chords), "tonalidad {fifths}");
         }
     }
 
@@ -557,7 +618,7 @@ mod tests {
     fn unknown_harmony_kinds_are_skipped_with_a_warning() {
         let mut sc = Score::new("t", crate::TimeSig { num: 4, den: 4 }, 0, 1);
         sc.put_note(0, 0, 0, 0, PPQ * 4, vec![crate::Pitch::from_midi(60, true)]).unwrap();
-        sc.chords = vec![ChordMark { measure: 0, tick: 0, root: 0, quality: Quality::Major, bass: 0, manual: true }];
+        sc.chords = vec![ChordMark { measure: 0, tick: 0, root: 0, quality: Quality::Major, bass: 0, manual: true, spelling: None }];
         let xml = crate::io::export_musicxml(&sc).replace("<kind text=\"\">major</kind>", "<kind>suspended-fourth</kind>");
         let r = crate::io::import_musicxml(&xml).unwrap();
         assert!(r.score.chords.is_empty());
