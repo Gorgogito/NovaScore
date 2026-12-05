@@ -9,7 +9,7 @@ import type { Assistant } from "./state/assistant";
 import type { Editor } from "./state/editor";
 import type { Files } from "./state/files";
 import type { Fret } from "./state/fret";
-import type { Playback } from "./state/playback";
+import { SPEEDS, type Playback } from "./state/playback";
 import type { TextEntry } from "./state/textEntry";
 
 export type Panel = "palettes" | "properties" | "instruments" | "assistant";
@@ -196,6 +196,10 @@ export function createAppCommands({ ed, files, assistant, fret, text, playback, 
     { id: "help.about", label: "Acerca de NovaScore", run: () => setHelp("about") },
     { id: "play.rewind", label: "Ir al principio", title: "Ir al principio (Inicio)", keys: ["Home"], run: async () => { if (playback.isPlaying()) await playback.toggle(); ed.setCursor({ ...ed.cursor(), m: 0, start: 0 }); } },
     { id: "play.toggle", label: () => (playback.isPlaying() ? "■ Parar" : "▶ Reproducir"), title: "Reproducir (Espacio)", keys: ["Space"], checked: playback.isPlaying, run: playback.toggle },
+    { id: "play.loop", label: "Repetir en bucle", button: "Bucle", title: "Repite los compases seleccionados o, sin selección, desde el cursor hasta el final", checked: playback.loop, run: playback.toggleLoop },
+    { id: "play.metronome", label: "Metrónomo", title: "Marca los pulsos al reproducir", checked: playback.metronome, run: playback.toggleMetronome },
+    { id: "play.countIn", label: "Cuenta previa", button: "Cuenta", title: "Un compás de pulsos antes de empezar", checked: playback.countIn, run: playback.toggleCountIn },
+    ...SPEEDS.map((n): Command => ({ id: `play.speed.${n}`, label: `${n} %`, checked: () => playback.speed() === n, run: () => playback.setSpeed(n) })),
   ];
 
   const noteCommands: Command[] = [

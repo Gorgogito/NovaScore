@@ -3,9 +3,18 @@ import { api } from "../api";
 import { Player } from "../playback";
 import type { Editor } from "./editor";
 
+export const SPEEDS = [25, 50, 60, 70, 80, 90, 100, 110, 125, 150, 200];
+
+const stored = (key: string) => localStorage.getItem(`novascore.${key}`);
+const store = (key: string, value: string) => localStorage.setItem(`novascore.${key}`, value);
+
 export function createPlayback(ed: Editor) {
   const [playing, setPlaying] = createSignal<string | null>(null);
   const [isPlaying, setIsPlaying] = createSignal(false);
+  const [metronome, setMetronome] = createSignal(stored("metronome") === "1");
+  const [countIn, setCountIn] = createSignal(stored("countIn") === "1");
+  const [speed, setSpeedSignal] = createSignal(SPEEDS.find((x) => x === Number(stored("speed"))) ?? 100);
+  const [loop, setLoop] = createSignal(false);
   const player = new Player();
   onCleanup(() => player.stop());
 
@@ -19,25 +28,64 @@ export function createPlayback(ed: Editor) {
     setPlaying(null);
   };
 
+  /** What is played now: from the cursor to the end, or the selected measures when looping. */
+  let passage: { from: number; to?: number } = { from: 0 };
+  const start = async (count: boolean) => {
+    setIsPlaying(true);
+    try {
+      const sounds = await api.getSounds();
+      await player.play(ed.score()!, sounds, { ...passage, speed: speed(), countIn: count, loop: loop(), metronome }, setPlaying, stop);
+    } catch (e) {
+      setIsPlaying(false);
+      ed.setStatus(`No se pudo reproducir: ${e}`);
+    }
+  };
+  const choosePassage = (from: number) => {
+    const measures = loop() ? (ed.selection()?.refs.map((r) => r.measure) ?? []) : [];
+    passage = measures.length ? { from: Math.min(...measures), to: Math.max(...measures) } : { from };
+  };
+
   const toggle = async () => {
     if (isPlaying()) {
       player.stop();
       stop();
       return;
     }
-    setIsPlaying(true);
-    try {
-      const sounds = await api.getSounds();
-      await player.play(ed.score()!, sounds, ed.cursor().m, setPlaying, stop);
-    } catch (e) {
-      setIsPlaying(false);
-      ed.setStatus(`No se pudo reproducir: ${e}`);
-    }
+    choosePassage(ed.cursor().m);
+    await start(countIn());
   };
 
-    const key = (midi: number, velocity: number, program: number, percussion: boolean) => player.key(midi, velocity, program, percussion);
+  /** Carry on with the new settings from the measure being heard. */
+  const restart = async () => {
+    if (!isPlaying()) return;
+    const heard = playing() === null ? passage.from : Number(playing()!.split(":")[0]);
+    player.stop();
+    choosePassage(heard);
+    await start(false);
+  };
 
-  return { playing, isPlaying, init, toggle, key };
+  const toggleMetronome = () => {
+    setMetronome(!metronome());
+    store("metronome", metronome() ? "1" : "0");
+  };
+  const toggleCountIn = () => {
+    setCountIn(!countIn());
+    store("countIn", countIn() ? "1" : "0");
+  };
+  const toggleLoop = async () => {
+    setLoop(!loop());
+    ed.setStatus(loop() ? "Bucle: se repiten los compases seleccionados o, sin selección, desde el cursor hasta el final." : "Bucle desactivado.");
+    await restart();
+  };
+  const setSpeed = async (value: number) => {
+    setSpeedSignal(value);
+    store("speed", String(value));
+    await restart();
+  };
+
+  const key = (midi: number, velocity: number, program: number, percussion: boolean) => player.key(midi, velocity, program, percussion);
+
+  return { playing, isPlaying, init, toggle, key, metronome, toggleMetronome, countIn, toggleCountIn, loop, toggleLoop, speed, setSpeed };
 }
 
 export type Playback = ReturnType<typeof createPlayback>;

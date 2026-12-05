@@ -90,7 +90,8 @@ button.primary { background: var(--accent); border-color: var(--accent); color: 
 .cell:disabled { opacity: .35; cursor: default; }
 .cell.flat { min-height: 26px; padding: 1px 8px; }
 .topbar [data-command="edit.undo"], .topbar [data-command="edit.redo"] { font-size: 19px; line-height: 1; }
-.cell .icon { display: block; overflow: visible; }
+/* glyphs spill out of their button: the spill must not take the clicks of whatever is next to it */
+.cell .icon { display: block; overflow: visible; pointer-events: none; }
 .cell .icon-word { font-family: Georgia, serif; font-weight: 700; padding: 0 4px; }
 .cell .icon-word.italic { font-style: italic; }
 .note-bar { justify-content: flex-start; }

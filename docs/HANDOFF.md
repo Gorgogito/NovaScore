@@ -534,6 +534,13 @@ La fase 3 (grabado y página) va en cuatro bloques: **a** página y saltos (hech
 - Verificado con MuseScore 4.7: las siete calidades con y sin bajo, clarinete en el primer pentagrama (`.mscz` y MusicXML, ida y vuelta) y cifrados de una parte transpositora, enlazados.
 - Grafía: `ChordMark.spelling` guarda el «tpc» de fundamental y bajo como suenan (lo tecleado o lo leído del archivo); los detectados, los movidos por grados y los `.nova` antiguos no lo tienen y se nombran por la armadura. Réplica del nombre en `types.ts::chordName`.
 
+### Paridad con MuseScore, fase 5 (a): metrónomo, cuenta previa, bucle y velocidad (2026-12-05)
+- Fase 5 en bloques: **a** (hecho), b swing, panorama, efectos y SoundFont propio; c exportar PNG, SVG y audio, e imprimir; d salida MIDI y, aparte, VST3.
+- `src/transport.ts`: función pura `plan(score, playback, {from, to, speed, countIn})` → notas, pulsos, resaltado y duraciones; `playback.ts` solo programa el audio y repite el pasaje en bucle. Probada en `tests/transport.test.ts`.
+- El metrónomo son tonos propios (osciladores), ajenos al mezclador. El bucle repite los compases seleccionados o, sin selección, desde el cursor hasta el final; cambiar bucle o velocidad mientras suena reanuda desde el compás que se oye.
+- Corregido: los glifos de los iconos sobresalían de su botón y se quedaban con los clics del botón vecino (`.cell .icon { pointer-events: none }`).
+- Verificado: 32 pruebas del frontend y 33 de interfaz (`tests/ui/transport.test.js`). **No se ha escuchado**: ni el timbre y volumen del metrónomo ni la continuidad del bucle al dar la vuelta.
+
 ### Requisitos de hardware orientativos
 Basic Pitch: CPU, ~1–2 GB RAM. Demucs/MT3/piano de alta precisión: GPU NVIDIA con ≥6–8 GB VRAM recomendable. Audiveris: Java 17+, ~2 GB RAM.
 

@@ -119,7 +119,7 @@ Es la distancia más grande: la maquetación actual (`layout.ts`) son unas 400 l
 | Reproducción con SoundFont | ✅ | Con repeticiones, dinámicas, pedal y trinos |
 | Mezclador | 🟡 | Volumen, mute, solo; sin panorama, reverb ni efectos |
 | Elegir SoundFont propio | ❌ | |
-| Metrónomo, cuenta previa, bucle, velocidad de práctica | ❌ | |
+| Metrónomo, cuenta previa, bucle, velocidad de práctica | ✅ | Pulsos según el compás (compuestos a la negra con puntillo), bucle de los compases seleccionados, 25–200 %. Sin elegir el sonido ni el volumen del metrónomo |
 | Swing | ❌ | |
 | VST/VSTi, ASIO | ❌ | |
 | MuseSounds, sonidos en línea, *sound flags* | ❌ | Ver «Fuera de alcance» |

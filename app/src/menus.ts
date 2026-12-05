@@ -23,7 +23,7 @@ export function buildMenus(registry: Registry): Menu[] {
     },
     {
       label: "Ver",
-      items: ["view.palettes", "view.properties", "view.instruments", "view.assistant", "view.pages", S, "view.concert", "view.hideEmpty", "view.hideFirst", S, "view.zoomIn", "view.zoomOut", "view.zoomReset", { label: "Números de compás", items: group("numbers.") }, S, "play.toggle", "play.rewind"],
+      items: ["view.palettes", "view.properties", "view.instruments", "view.assistant", "view.pages", S, "view.concert", "view.hideEmpty", "view.hideFirst", S, "view.zoomIn", "view.zoomOut", "view.zoomReset", { label: "Números de compás", items: group("numbers.") }, S, "play.toggle", "play.rewind", "play.loop", "play.metronome", "play.countIn", { label: "Velocidad de reproducción", items: group("play.speed.") }],
     },
     {
       label: "Añadir",

@@ -7,7 +7,7 @@ import { measureLen, measureNumber, PPQ, tempoMarkAt, timeAt } from "../types";
 import { createCommandControls } from "./CommandControls";
 
 export function Toolbars(props: { registry: Registry; ctx: AppContext }) {
-  const { ed } = props.ctx;
+  const { ed, playback } = props.ctx;
   const { Cell, Cells, Menu } = createCommandControls(props.registry);
   const ids = (prefix: string) => props.registry.all().filter((c) => c.id.startsWith(prefix)).map((c) => c.id);
   const score = ed.score;
@@ -33,6 +33,10 @@ export function Toolbars(props: { registry: Registry; ctx: AppContext }) {
         <span class="grow" />
         <Cell id="play.rewind" class="flat">⏮</Cell>
         <Cell id="play.toggle" class="play" text />
+        <Cell id="play.loop" class="flat" />
+        <Cell id="play.metronome" class="flat" />
+        <Cell id="play.countIn" class="flat" />
+        <Menu heading={`${playback.speed()} %`} title="Velocidad de reproducción, sin cambiar el tempo escrito" class="speed" ids={ids("play.speed.")} />
         <span class="position" title="Compás y pulso del cursor">{position()}</span>
         <Show when={score()}>
           <label class="field" title="Tempo en el cursor (negras por minuto). Al cambiarlo se cambia la marca en vigor; para añadir un cambio usa la paleta Tempo">♩ =
