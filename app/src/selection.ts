@@ -12,7 +12,8 @@ export interface EventRef {
 export type Mark =
   | { type: "spanner"; part: number; spanner: Spanner }
   | { type: "dynamic" | "text" | "system" | "expression"; ref: EventRef }
-  | { type: "rehearsal"; measure: number };
+  | { type: "rehearsal"; measure: number }
+  | { type: "frame"; measure: number };
 
 export interface Selection {
   /** The selected events, in time order inside each part and voice. */

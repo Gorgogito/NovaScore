@@ -1,5 +1,5 @@
 import type { Item } from "./adjust";
-import type { AdjustPatch } from "./types";
+import type { AdjustPatch, Frame, HeaderFooter, StyleKind, TextStyle } from "./types";
 import type { TempoMap } from "./tempo";
 import { invoke } from "@tauri-apps/api/core";
 import type { EventRef } from "./selection";
@@ -78,7 +78,11 @@ export const api = {
   recentFiles: () => invoke<string[]>("recent_files"),
   addRecent: (path: string) => invoke<string[]>("add_recent", { path }),
   clearRecent: () => invoke<void>("clear_recent"),
-  setHeader: (title: string, composer: string) => invoke<Score>("set_header", { title, composer }),
+  setHeader: (title: string, composer: string, subtitle: string, lyricist: string, copyright: string) => invoke<Score>("set_header", { title, composer, subtitle, lyricist, copyright }),
+  setStyle: (textStyles: Partial<Record<StyleKind, TextStyle>>, headerFooter: HeaderFooter | null) => invoke<Score>("set_style", { textStyles, headerFooter }),
+  setFrame: (measure: number, frame: Frame | null) => invoke<Score>("set_frame", { measure, frame }),
+  loadStyle: (path: string) => invoke<Score>("load_style", { path }),
+  saveStyle: (path: string) => invoke<void>("save_style", { path }),
 
   enterNote: (part: number, voice: number, measure: number, start: number, ticks: number, p: Pitch) =>
     invoke<Entered>("enter_note", { part, voice, measure, start, ticks, step: p.step, alter: p.alter, octave: p.octave }),

@@ -66,6 +66,7 @@ export interface Measure {
   jump?: Jump;
   rehearsal?: string;
   rehearsal_adjust?: Adjust;
+  frame?: Frame;
   layout_break?: LayoutBreak;
 }
 
@@ -135,6 +136,29 @@ export interface Adjust {
   bulge?: number;
   hidden?: boolean;
   color?: [number, number, number];
+  /** Texts: size in points (0 or absent: that of the style), bold and italic. */
+  size?: number;
+  bold?: boolean;
+  italic?: boolean;
+}
+export type StyleKind = "title" | "subtitle" | "composer" | "lyricist" | "staff" | "system" | "expression" | "rehearsal" | "chord" | "frame" | "header" | "footer";
+export interface TextStyle {
+  face?: string;
+  size?: number;
+  bold?: boolean;
+  italic?: boolean;
+}
+/** Left, centre and right of the top and bottom of the pages; with `$p`, `$n`, `$C`… (see `textStyle.ts`). */
+export interface HeaderFooter {
+  header: [string, string, string];
+  footer: [string, string, string];
+  header_first?: boolean;
+  no_footer_first?: boolean;
+}
+/** A text box before a measure; the height is in tenths of a staff space. */
+export interface Frame {
+  height: number;
+  text?: string;
 }
 export type AdjustTarget = "note" | "dynamic" | "text" | "expression" | "system";
 /** What to change; `color: []` goes back to the usual one. */
@@ -234,6 +258,11 @@ export interface TimeSig {
 export interface Score {
   title: string;
   composer: string;
+  subtitle?: string;
+  lyricist?: string;
+  copyright?: string;
+  text_styles?: Partial<Record<StyleKind, TextStyle>>;
+  header_footer?: HeaderFooter;
   /** Initial time signature. */
   time: TimeSig;
   /** Later changes (measure is 0-based); each applies until the next one. */

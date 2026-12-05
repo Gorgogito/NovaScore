@@ -23,7 +23,7 @@ export function sameMark(a: Mark | null | undefined, b: Mark): boolean {
     const key = (s: Spanner) => `${s.kind}:${s.voice}:${s.start.measure}:${s.start.tick}:${s.end.measure}:${s.end.tick}`;
     return a.part === b.part && key(a.spanner) === key(b.spanner);
   }
-  if (a.type === "rehearsal" && b.type === "rehearsal") return a.measure === b.measure;
+  if ((a.type === "rehearsal" || a.type === "frame") && (b.type === "rehearsal" || b.type === "frame")) return a.type === b.type && a.measure === b.measure;
   if ("ref" in a && "ref" in b) return a.ref.part === b.ref.part && a.ref.voice === b.ref.voice && a.ref.measure === b.ref.measure && a.ref.start === b.ref.start;
   return false;
 }
@@ -35,7 +35,7 @@ export type Item =
   | { type: "rehearsal"; measure: number };
 
 /** What the core calls the element of a mark. */
-export function itemOf(m: Mark): Item {
+export function itemOf(m: Exclude<Mark, { type: "frame" }>): Item {
   if (m.type === "spanner") return { type: "spanner" as const, part: m.part, kind: m.spanner.kind, voice: m.spanner.voice, start: m.spanner.start, end: m.spanner.end };
   if (m.type === "rehearsal") return { type: "rehearsal" as const, measure: m.measure };
   return { type: "event" as const, at: m.ref, of: m.type };
@@ -43,6 +43,7 @@ export function itemOf(m: Mark): Item {
 
 /** The mark as it is in this score now (`null` if it is gone). */
 export function refreshMark(score: Score, m: Mark): Mark | null {
+  if (m.type === "frame") return score.parts[0]?.measures[m.measure]?.frame ? m : null;
   if (m.type === "spanner") {
     const spanner = score.parts[m.part]?.spanners?.find((s) => sameMark(m, { type: "spanner", part: m.part, spanner: s }));
     return spanner ? { type: "spanner", part: m.part, spanner } : null;
@@ -56,6 +57,8 @@ export function adjustOfMark(score: Score, m: Mark): Adjust {
     return (now?.type === "spanner" && now.spanner.adjust) || {};
   }
   if (m.type === "rehearsal") return score.parts[0]?.measures[m.measure]?.rehearsal_adjust ?? {};
+  // frames have their own properties
+  if (m.type === "frame") return {};
   const measure = score.parts[m.ref.part]?.measures[m.ref.measure];
   const events = m.ref.voice === 0 ? measure?.events : measure?.voices?.[m.ref.voice - 1];
   return adjustOf(events?.find((e) => e.start === m.ref.start), m.type);

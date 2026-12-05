@@ -18,6 +18,9 @@ import { HelpDialog } from "./ui/HelpDialog";
 import { MeasureDialog } from "./ui/MeasureDialog";
 import { ScoreDialog } from "./ui/ScoreDialog";
 import { PageDialog } from "./ui/PageDialog";
+import { StyleDialog } from "./ui/StyleDialog";
+import { open, save } from "@tauri-apps/plugin-dialog";
+import type { Score } from "./types";
 import { DEFAULT_SETUP } from "./paginate";
 import { createMidi } from "./state/midi";
 import { LeftPanel } from "./ui/LeftPanel";
@@ -38,18 +41,21 @@ export default function App() {
   const [measureDialog, setMeasureDialog] = createSignal(false);
   const [scoreDialog, setScoreDialog] = createSignal(false);
   const [pageDialog, setPageDialog] = createSignal(false);
+  const [styleDialog, setStyleDialog] = createSignal(false);
+  const scoreData = (s: Score) => ({ title: s.title, composer: s.composer, subtitle: s.subtitle ?? "", lyricist: s.lyricist ?? "", copyright: s.copyright ?? "" });
   /** Something else has the focus: what is played must not end up in the score. */
-  const busy = () => !!(measureDialog() || scoreDialog() || pageDialog() || help() || !ed.score() || files.modalOpen() || assistant.issues() || ["INPUT", "SELECT"].includes(document.activeElement?.tagName ?? ""));
+  const busy = () => !!(measureDialog() || scoreDialog() || pageDialog() || styleDialog() || help() || !ed.score() || files.modalOpen() || assistant.issues() || ["INPUT", "SELECT"].includes(document.activeElement?.tagName ?? ""));
   const midi = createMidi(ed, playback, busy);
-  const ctx: AppContext = { midi, ed, files, assistant, fret, text, playback, zoom, setZoom, panel, setPanel, help, setHelp, measureDialog, setMeasureDialog, scoreDialog, setScoreDialog, setPageDialog };
+  const ctx: AppContext = { midi, ed, files, assistant, fret, text, playback, zoom, setZoom, panel, setPanel, help, setHelp, measureDialog, setMeasureDialog, scoreDialog, setScoreDialog, setPageDialog, setStyleDialog };
   const registry = createAppCommands(ctx);
   const menus = buildMenus(registry);
   const { Cell } = createCommandControls(registry);
 
   // ---- keyboard ----------------------------------------------------------
   const onKey = async (e: KeyboardEvent) => {
-    if (measureDialog() || scoreDialog() || pageDialog()) {
+    if (measureDialog() || scoreDialog() || pageDialog() || styleDialog()) {
       if (e.key === "Escape") {
+        setStyleDialog(false);
         setPageDialog(false);
         setMeasureDialog(false);
         setScoreDialog(false);
@@ -73,7 +79,7 @@ export default function App() {
     // with a mark picked the arrows move it instead of the notes
     const arrow = ({ ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] } as Record<string, [number, number]>)[e.key];
     const picked = ed.mark();
-    if (arrow && picked && !e.altKey && !e.shiftKey) {
+    if (arrow && picked && picked.type !== "frame" && !e.altKey && !e.shiftKey) {
       e.preventDefault();
       const step = e.ctrlKey || e.metaKey ? 10 : 1;
       await ed.adjustMark(picked, { x: arrow[0] * step, y: arrow[1] * step, relative: true });
@@ -143,13 +149,33 @@ export default function App() {
       </Show>
       <Show when={scoreDialog() && ed.score()}>
         <ScoreDialog
-          title={ed.score()!.title}
-          composer={ed.score()!.composer}
+          data={scoreData(ed.score()!)}
           onCancel={() => setScoreDialog(false)}
-          onApply={(title, composer) => {
+          onApply={(d) => {
             setScoreDialog(false);
             // nothing changed: no undo step and no unsaved mark
-            if (title.trim() !== ed.score()!.title || composer.trim() !== ed.score()!.composer) void ed.run(api.setHeader(title, composer));
+            const now = scoreData(ed.score()!);
+            if ((Object.keys(now) as (keyof typeof now)[]).some((k) => d[k].trim() !== now[k])) void ed.run(api.setHeader(d.title, d.composer, d.subtitle, d.lyricist, d.copyright));
+          }}
+        />
+      </Show>
+      <Show when={styleDialog() && ed.score()}>
+        <StyleDialog
+          score={ed.score()!}
+          onCancel={() => setStyleDialog(false)}
+          onApply={(styles, headerFooter) => {
+            setStyleDialog(false);
+            void ed.run(api.setStyle(styles, headerFooter));
+          }}
+          onLoad={async () => {
+            setStyleDialog(false);
+            const path = await open({ filters: [{ name: "Estilo de MuseScore", extensions: ["mss"] }], multiple: false });
+            if (path) await ed.run(api.loadStyle(path));
+          }}
+          onSave={async () => {
+            setStyleDialog(false);
+            const path = await save({ filters: [{ name: "Estilo de MuseScore", extensions: ["mss"] }], defaultPath: "estilo.mss" });
+            if (path) await api.saveStyle(path).catch((e) => ed.setStatus(String(e)));
           }}
         />
       </Show>

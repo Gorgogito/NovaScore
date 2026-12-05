@@ -7,6 +7,7 @@ import { showsNumber, tremoloPair, instruments, ClefKind, clefAt, chordName, Cho
 import { findEvent, Mark, Selection } from "./selection";
 import { followScroll, systemsInBand } from "./viewport";
 import { adjustOf, look, sameMark } from "./adjust";
+import { expand, fontOf, textAttrs } from "./textStyle";
 import { headY, keys, printedTempos, rehearsalWidth, slurHeight, systemTexts, tempoX, tickX } from "./engrave";
 import { BEAM_T, HEAD_W, computeBeams, flagsOf, type BeamGeo } from "./beams";
 
@@ -53,6 +54,8 @@ interface Props {
   /** Draw the title and composer (first page only when printing). */
   showTitle?: boolean;
   footer?: string;
+  /** Number (from 1) of the page being exported and how many there are, for the header and footer of the score. */
+  pageNumber?: [number, number];
 }
 
 export function ScoreView(props: Props) {
@@ -353,10 +356,10 @@ export function ScoreView(props: Props) {
             fill={isPlaying() ? "var(--play)" : "var(--accent)"} opacity={0.14} pointer-events="none" />
         </Show>
         <Show when={ev.text}>
-          <text class="staff-text" x={le.x - 2 + (adjustOf(ev, "text").x ?? 0)} y={top - 14 + (adjustOf(ev, "text").y ?? 0) + shift(keys.event("text", partIdx, lane.voice, m.index, ev.start))} font-family="serif" font-style="italic" font-size="13" fill={look(adjustOf(ev, "text"), !!props.printMode).ink}>{ev.text}</text>
+          <text class="staff-text" x={le.x - 2 + (adjustOf(ev, "text").x ?? 0)} y={top - 14 + (adjustOf(ev, "text").y ?? 0) + shift(keys.event("text", partIdx, lane.voice, m.index, ev.start))} fill={look(adjustOf(ev, "text"), !!props.printMode).ink} {...textAttrs(props.score, "staff", adjustOf(ev, "text"))}>{ev.text}</text>
         </Show>
         <Show when={ev.expression}>
-          <text class="expression" x={le.x - 2 + (adjustOf(ev, "expression").x ?? 0) + (ev.dynamic ? 12 + ev.dynamic.length * 10 : 0)} y={top + STAFF_H + 34 + (adjustOf(ev, "expression").y ?? 0) + shift(keys.event("expr", partIdx, lane.voice, m.index, ev.start))} font-family="serif" font-style="italic" font-size="13" fill={look(adjustOf(ev, "expression"), !!props.printMode).ink}>{ev.expression}</text>
+          <text class="expression" x={le.x - 2 + (adjustOf(ev, "expression").x ?? 0) + (ev.dynamic ? 12 + ev.dynamic.length * 10 : 0)} y={top + STAFF_H + 34 + (adjustOf(ev, "expression").y ?? 0) + shift(keys.event("expr", partIdx, lane.voice, m.index, ev.start))} fill={look(adjustOf(ev, "expression"), !!props.printMode).ink} {...textAttrs(props.score, "expression", adjustOf(ev, "expression"))}>{ev.expression}</text>
         </Show>
       </>
     );
@@ -721,7 +724,7 @@ export function ScoreView(props: Props) {
     const pick = (mark: Mark) => (e: MouseEvent) => {
       e.stopPropagation();
       props.onMark!(mark);
-      if (e.button === 0) dragMark(e, mark);
+      if (e.button === 0 && mark.type !== "frame") dragMark(e, mark);
     };
     /** Drag the mark picked: it follows the pointer and is moved where it is let go. */
     const dragMark = (e: MouseEvent, mark: Mark) => {
@@ -767,6 +770,11 @@ export function ScoreView(props: Props) {
           const first = props.layout.staffTops(props.layout.systems[g.sys])[0];
           out.push({ mark: { type: "system", ref }, x: g.x - 4 + dx("system"), y: dy("system") + first + headY(props.score) + shift(keys.head(measure)) - 12, w: 8 + ev.system_text.length * 7.5, h: 16 });
         }
+      }
+      for (const sys of props.layout.systems) {
+        if (sys.hidden || !sys.frame) continue;
+        const x = props.layout.left ?? 30;
+        out.push({ mark: { type: "frame", measure: sys.frame.measure }, x, y: frameTop(sys), w: props.layout.width - x - (props.layout.right ?? 30), h: sys.frame.height });
       }
       // rehearsal marks, over the first staff
       for (const [index, box] of geometry().measures) {
@@ -1077,7 +1085,7 @@ export function ScoreView(props: Props) {
                             <text x={cx} y={ty + tabHeight(n) / 2 + (restBase >= 1920 ? -SP : 0)} font-family="Bravura" font-size={FONT} fill="var(--ink)">{g(REST_GLYPH[restBase] ?? REST_GLYPH[480])}</text>
                           </Show>
                           <Show when={ev.text}>
-                            <text x={le.x - 2 + (adjustOf(ev, "text").x ?? 0)} y={ty - 18 + (adjustOf(ev, "text").y ?? 0)} font-family="serif" font-style="italic" font-size="13" fill={look(adjustOf(ev, "text"), !!props.printMode).ink}>{ev.text}</text>
+                            <text x={le.x - 2 + (adjustOf(ev, "text").x ?? 0)} y={ty - 18 + (adjustOf(ev, "text").y ?? 0)} {...textAttrs(props.score, "staff", adjustOf(ev, "text"))} fill={look(adjustOf(ev, "text"), !!props.printMode).ink}>{ev.text}</text>
                           </Show>
                           <Show when={ev.dynamic}>
                             <text x={le.x - 2} y={top + STAFF_H + 31 + TAB_LYRIC_DY} font-family="Bravura" font-size={FONT} fill="var(--ink)">{dynamicText(ev.dynamic!)}</text>
@@ -1317,6 +1325,49 @@ export function ScoreView(props: Props) {
     );
   };
 
+  /** Header and footer of one page, whose top is `y`. */
+  const headerFooter = (page: number, pages: number, y: number, height: number) => {
+    const set = () => props.score.header_footer!;
+    const left = () => props.layout.left ?? 30;
+    const right = () => props.layout.width - (props.layout.right ?? 30);
+    const line = (kind: "header" | "footer", at: number) => (
+      <For each={set()[kind]}>
+        {(text, i) => {
+          const words = () => expand(text, props.score, page, pages);
+          return (
+            <Show when={words()}>
+              <text class={`page-${kind}`} x={[left(), props.layout.width / 2, right()][i()]} y={at} text-anchor={(["start", "middle", "end"] as const)[i()]} fill="var(--ink)" {...textAttrs(props.score, kind)}>{words()}</text>
+            </Show>
+          );
+        }}
+      </For>
+    );
+    return (
+      <g>
+        <Show when={page > 1 || set().header_first}>{line("header", y + 26)}</Show>
+        <Show when={page > 1 || !set().no_footer_first}>{line("footer", y + height - 28)}</Show>
+      </g>
+    );
+  };
+
+  /** Where the text box of a system goes: above everything that stands over its first staff. */
+  const frameTop = (sys: LSystem) => sys.top - 40 - sys.frame!.height;
+  const frameBox = (sys: LSystem) => {
+    const x = () => props.layout.left ?? 30;
+    const width = () => props.layout.width - x() - (props.layout.right ?? 30);
+    const font = () => fontOf(props.score, "frame");
+    return (
+      <g class="text-frame">
+        <Show when={!props.printMode}>
+          <rect x={x()} y={frameTop(sys)} width={width()} height={sys.frame!.height} fill="none" stroke="#c8c8c0" stroke-dasharray="4 4" />
+        </Show>
+        <For each={(sys.frame!.text ?? "").split("\n")}>
+          {(text, i) => <text x={x() + 6} y={frameTop(sys) + font().size * (1.1 + 1.25 * i())} fill="var(--ink)" {...textAttrs(props.score, "frame")}>{text}</text>}
+        </For>
+      </g>
+    );
+  };
+
   return (
     <svg ref={svg} class="score" viewBox={`0 0 ${props.layout.width} ${props.layout.height}`} width={props.printMode ? String(props.layout.width) : "100%"} height={props.printMode ? String(props.layout.height) : undefined} role="img" aria-label="Partitura">
       {/* the sheets of the page view, with their numbers */}
@@ -1324,23 +1375,39 @@ export function ScoreView(props: Props) {
         {(page, n) => (
           <g class="sheet">
             <rect x={0} y={page.y} width={props.layout.width} height={page.height} fill="var(--paper)" />
-            <Show when={props.layout.pages!.length > 1}>
-              <text x={props.layout.width / 2} y={page.y + page.height - 30} text-anchor="middle" font-size="11" fill="var(--ink-dim)" font-family="system-ui">{`${props.score.title} — ${n() + 1}/${props.layout.pages!.length}`}</text>
+            <Show when={props.score.header_footer} fallback={
+              <Show when={props.layout.pages!.length > 1}>
+                <text x={props.layout.width / 2} y={page.y + page.height - 30} text-anchor="middle" font-size="11" fill="var(--ink-dim)" font-family="system-ui">{`${props.score.title} — ${n() + 1}/${props.layout.pages!.length}`}</text>
+              </Show>
+            }>
+              {headerFooter(n() + 1, props.layout.pages!.length, page.y, page.height)}
             </Show>
           </g>
         )}
       </For>
       <Show when={props.showTitle !== false}>
-        <text class="score-title" onDblClick={() => props.onEditHeader?.()} x={props.layout.width / 2} y={(props.layout.top ?? 110) - 60} text-anchor="middle" font-size="26" font-weight="600" fill="var(--ink)" font-family="Georgia, serif">
+        <text class="score-title" onDblClick={() => props.onEditHeader?.()} x={props.layout.width / 2} y={(props.layout.top ?? 110) - 60} text-anchor="middle" fill="var(--ink)" {...textAttrs(props.score, "title")}>
           {props.score.title}
         </text>
+        <Show when={props.score.subtitle}>
+          <text class="score-subtitle" onDblClick={() => props.onEditHeader?.()} x={props.layout.width / 2} y={(props.layout.top ?? 110) - 38} text-anchor="middle" fill="var(--ink)" {...textAttrs(props.score, "subtitle")}>{props.score.subtitle}</text>
+        </Show>
+        <Show when={props.score.lyricist}>
+          <text class="score-lyricist" onDblClick={() => props.onEditHeader?.()} x={(props.layout.left ?? 30) + 10} y={(props.layout.top ?? 110) - 32} fill="var(--ink-dim)" {...textAttrs(props.score, "lyricist")}>{props.score.lyricist}</text>
+        </Show>
         <Show when={props.score.composer}>
-          <text class="score-composer" onDblClick={() => props.onEditHeader?.()} x={props.layout.width - (props.layout.right ?? 30) - 10} y={(props.layout.top ?? 110) - 32} text-anchor="end" font-size="13" fill="var(--ink-dim)" font-family="Georgia, serif">{props.score.composer}</text>
+          <text class="score-composer" onDblClick={() => props.onEditHeader?.()} x={props.layout.width - (props.layout.right ?? 30) - 10} y={(props.layout.top ?? 110) - 32} text-anchor="end" fill="var(--ink-dim)" {...textAttrs(props.score, "composer")}>{props.score.composer}</text>
         </Show>
       </Show>
-      <Show when={props.footer}>
+      <Show when={props.pageNumber && props.score.header_footer}>
+        {headerFooter(props.pageNumber![0], props.pageNumber![1], 0, props.layout.height)}
+      </Show>
+      <Show when={props.footer && !props.score.header_footer}>
         <text x={props.layout.width / 2} y={props.layout.height - 30} text-anchor="middle" font-size="11" fill="var(--ink-dim)" font-family="system-ui">{props.footer}</text>
       </Show>
+      <For each={props.layout.systems}>
+        {(sys) => (sys.hidden || !sys.frame ? null : frameBox(sys))}
+      </For>
       <For each={props.layout.systems}>
         {(sys, index) => {
           if (sys.hidden) return null;
@@ -1475,7 +1542,7 @@ export function ScoreView(props: Props) {
                     const m = sys.measures.find((x) => x.index === c.measure)!;
                     const x = tickX(m, c.tick);
                     return (
-                      <text class="chord-symbol" x={x - 2} y={tops[0] - 8 + shift(keys.chords(index()))} font-size="13" font-weight="600" fill="var(--ink)" font-family="system-ui" style={props.onChordClick ? { cursor: "pointer" } : undefined} onClick={(e) => props.onChordClick?.(c, e.clientX, e.clientY)}>{chordName(c, keyAt(props.score, c.measure), props.score.parts[0]?.transpose)}<title>{c.manual ? "Fijado a mano (se conserva al actualizar)" : "Detectado (se recalcula al actualizar)"}</title></text>
+                      <text class="chord-symbol" x={x - 2} y={tops[0] - 8 + shift(keys.chords(index()))} fill="var(--ink)" style={props.onChordClick ? { cursor: "pointer" } : undefined} onClick={(e) => props.onChordClick?.(c, e.clientX, e.clientY)} {...textAttrs(props.score, "chord")}>{chordName(c, keyAt(props.score, c.measure), props.score.parts[0]?.transpose)}<title>{c.manual ? "Fijado a mano (se conserva al actualizar)" : "Detectado (se recalcula al actualizar)"}</title></text>
                     );
                   }}
                 </For>
@@ -1494,6 +1561,7 @@ export function ScoreView(props: Props) {
                     const y = tops[0] + headY(props.score) + shift(keys.head(m.index));
                     const letter = () => props.score.parts[0]?.measures[m.index]?.rehearsal;
                     const texts = () => systemTexts(props.score, m);
+                    const big = () => fontOf(props.score, "rehearsal", props.score.parts[0]?.measures[m.index]?.rehearsal_adjust).size / 14;
                     const mine = () => look(props.score.parts[0]?.measures[m.index]?.rehearsal_adjust, !!props.printMode);
                     return (
                       <>
@@ -1502,8 +1570,8 @@ export function ScoreView(props: Props) {
                         </Show>
                         <Show when={letter()}>
                           <g class="rehearsal" transform={`translate(${mine().dx} ${mine().dy})`}>
-                            <rect x={m.x} y={y - 15} width={rehearsalWidth(letter()!)} height={20} fill="none" stroke={mine().ink} stroke-width={1.4} />
-                            <text x={m.x + rehearsalWidth(letter()!) / 2} y={y} text-anchor="middle" font-size="14" font-weight="700" fill={mine().ink} font-family="serif">{letter()}</text>
+                            <rect x={m.x} y={y + 5 - 20 * big()} width={rehearsalWidth(letter()!) * big()} height={20 * big()} fill="none" stroke={mine().ink} stroke-width={1.4} />
+                            <text x={m.x + (rehearsalWidth(letter()!) * big()) / 2} y={y} text-anchor="middle" fill={mine().ink} {...textAttrs(props.score, "rehearsal", props.score.parts[0]?.measures[m.index]?.rehearsal_adjust)}>{letter()}</text>
                           </g>
                         </Show>
                         <Show when={!props.printMode && props.score.parts[0]?.measures[m.index]?.layout_break}>
@@ -1512,7 +1580,7 @@ export function ScoreView(props: Props) {
                             {props.score.parts[0].measures[m.index].layout_break === "page" ? "⤓" : "↵"}
                           </text>
                         </Show>
-                        <For each={texts()}>{(t) => <text class="system-text" x={t.x + (t.adjust?.x ?? 0)} y={y + (t.adjust?.y ?? 0)} font-size="14" font-weight="700" fill={look(t.adjust, !!props.printMode).ink} font-family="serif">{t.text}</text>}</For>
+                        <For each={texts()}>{(t) => <text class="system-text" x={t.x + (t.adjust?.x ?? 0)} y={y + (t.adjust?.y ?? 0)} fill={look(t.adjust, !!props.printMode).ink} {...textAttrs(props.score, "system", t.adjust)}>{t.text}</text>}</For>
                       </>
                     );
                   }}

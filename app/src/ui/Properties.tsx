@@ -3,7 +3,8 @@ import { For, Match, Show, Switch } from "solid-js";
 import { adjustOf, adjustOfMark, hexColor, itemOf, rgbColor, type Item } from "../adjust";
 import { findEvent, toRef, type Mark } from "../selection";
 import type { Editor } from "../state/editor";
-import type { Adjust, AdjustPatch, BeamMode, Score, SpannerKind, StemDir } from "../types";
+import { fontOf } from "../textStyle";
+import { measureNumber, type Adjust, type AdjustPatch, type BeamMode, type Score, type SpannerKind, type StemDir, type StyleKind } from "../types";
 
 const LINE_NAMES: Partial<Record<SpannerKind, string>> = {
   slur: "Ligadura de expresión", volta: "Casilla", crescendo: "Regulador (crescendo)", decrescendo: "Regulador (diminuendo)",
@@ -13,6 +14,7 @@ const LINE_NAMES: Partial<Record<SpannerKind, string>> = {
 function titleOf(s: Score, m: Mark): string {
   if (m.type === "spanner") return LINE_NAMES[m.spanner.kind] ?? "Línea de octava";
   if (m.type === "rehearsal") return `Marca de ensayo «${s.parts[0]?.measures[m.measure]?.rehearsal ?? ""}»`;
+  if (m.type === "frame") return `Marco antes del compás ${measureNumber(s, m.measure) ?? m.measure + 1}`;
   const ev = findEvent(s, m.ref);
   if (m.type === "dynamic") return `Dinámica ${ev?.dynamic ?? ""}`;
   const [name, text] = m.type === "system" ? ["Texto de sistema", ev?.system_text] : m.type === "expression" ? ["Texto de expresión", ev?.expression] : ["Texto de pentagrama", ev?.text];
@@ -33,7 +35,16 @@ export function Properties(props: { ed: Editor }) {
   };
   const change = (patch: AdjustPatch) => {
     const m = ed.mark();
-    return ed.adjust(m ? [itemOf(m)] : notes(), patch);
+    return m?.type === "frame" ? undefined : ed.adjust(m ? [itemOf(m)] : notes(), patch);
+  };
+  const frame = () => {
+    const m = ed.mark();
+    return m?.type === "frame" ? { measure: m.measure, ...score().parts[0].measures[m.measure].frame! } : null;
+  };
+  /** The kind of text style of the mark picked, when it is a text. */
+  const textKind = (): StyleKind | null => {
+    const t = ed.mark()?.type;
+    return t === "text" ? "staff" : t === "system" || t === "expression" || t === "rehearsal" ? t : null;
   };
   const spanner = () => {
     const m = ed.mark();
@@ -52,6 +63,19 @@ export function Properties(props: { ed: Editor }) {
   return (
     <div class="properties">
       <Show when={ed.mark() || refs().length} fallback={<p class="hint">Nada seleccionado.</p>}>
+        <Show when={!frame()} fallback={
+          <>
+            <h3>{titleOf(score(), ed.mark()!)}</h3>
+            <label class="prop">
+              <span>Altura (espacios)</span>
+              <input type="number" step="0.5" min="2" max="100" data-prop="height" value={frame()!.height / 10}
+                onChange={(e) => Number.isFinite(e.currentTarget.valueAsNumber) && ed.setFrame(frame()!.measure, { height: Math.round(e.currentTarget.valueAsNumber * 10), text: frame()!.text })} />
+            </label>
+            <textarea rows="4" data-prop="frame-text" value={frame()!.text ?? ""} onChange={(e) => ed.setFrame(frame()!.measure, { height: frame()!.height, text: e.currentTarget.value })} />
+            <button data-prop="remove" onClick={() => ed.deleteMark()}>Quitar el marco</button>
+            <p class="hint">La fuente de los marcos se elige en Archivo ▸ Estilo de la partitura.</p>
+          </>
+        }>
         <h3>
           <Show when={ed.mark()} fallback={refs().length === 1 ? (findEvent(score(), refs()[0])?.kind === "rest" ? "Silencio" : "Nota") : `${refs().length} notas y silencios`}>
             {titleOf(score(), ed.mark()!)}
@@ -79,6 +103,21 @@ export function Properties(props: { ed: Editor }) {
             <Show when={spanner()?.kind === "slur"}>
               <Distance name="bulge" label="Curvatura" />
             </Show>
+            <Show when={textKind()}>
+              <h4>Texto</h4>
+              <label class="prop">
+                <span>Tamaño (pt)</span>
+                <input type="number" min="4" max="96" data-prop="size" placeholder="del estilo" value={shown().size ?? ""} onChange={(e) => change({ size: Math.round(e.currentTarget.valueAsNumber) || 0 })} />
+              </label>
+              <label class="prop check">
+                <input type="checkbox" data-prop="bold" checked={fontOf(score(), textKind()!, shown()).weight > 500} onChange={(e) => change({ bold: e.currentTarget.checked })} />
+                <span>Negrita</span>
+              </label>
+              <label class="prop check">
+                <input type="checkbox" data-prop="italic" checked={fontOf(score(), textKind()!, shown()).italic} onChange={(e) => change({ italic: e.currentTarget.checked })} />
+                <span>Cursiva</span>
+              </label>
+            </Show>
             <button data-prop="reset" onClick={() => change({ reset: true })}>Restablecer</button>
             <p class="hint">Arrastra el elemento en la partitura, o muévelo con las flechas (Ctrl: de espacio en espacio).</p>
           </Match>
@@ -97,6 +136,7 @@ export function Properties(props: { ed: Editor }) {
             </label>
           </Match>
         </Switch>
+        </Show>
       </Show>
     </div>
   );

@@ -1,5 +1,5 @@
 /** Core state of the open score (cursor, selection, input settings) and the editing operations on it. */
-import type { AdjustPatch } from "../types";
+import type { AdjustPatch, Frame } from "../types";
 import { batch, createMemo, createSignal } from "solid-js";
 import { api, type Pasted, type PitchEdit } from "../api";
 import { BASE, dotsFit, dottedTicks, KEY_NAMES, LETTER_STEP, pitchFromMidi } from "../constants";
@@ -314,7 +314,8 @@ export function createEditor() {
   };
   const adjustMark = (m: Mark, patch: AdjustPatch) => {
     setMark(m);
-    return adjust([itemOf(m)], patch);
+    // a frame stays between its systems
+    return m.type === "frame" ? undefined : adjust([itemOf(m)], patch);
   };
   const selectMark = (m: Mark) => {
     clearSelection();
@@ -325,13 +326,30 @@ export function createEditor() {
     const what = kind ? (names[kind] ?? "Línea") : m.type === "dynamic" ? "Dinámica" : m.type === "rehearsal" ? "Marca de ensayo" : "Texto";
     const ending = hairpin || what === "Texto" ? "seleccionado" : "seleccionada";
     // it is also what the properties panel shows
-    setStatus(`${what} ${ending}: arrastra o usa las flechas para mover; Supr ${ending === "seleccionado" ? "lo" : "la"} borra.`);
+    if (m.type === "frame") setStatus("Marco seleccionado: su texto y altura están en Propiedades; Supr lo quita.");
+    else setStatus(`${what} ${ending}: arrastra o usa las flechas para mover; Supr ${ending === "seleccionado" ? "lo" : "la"} borra.`);
+  };
+  /** Change the frame picked, which stays picked. */
+  const setFrame = async (measure: number, frame: Frame) => {
+    if (await run(api.setFrame(measure, frame))) setMark({ type: "frame", measure });
+  };
+  /** Put a text frame before the measure under the cursor, or pick the one that is there; `false` if there is none. */
+  const insertFrame = async () => {
+    const measure = cursor().m;
+    if (measure === 0) {
+      setStatus("Antes del primer compás ya está el título: elige un compás posterior.");
+      return false;
+    }
+    if (!score()!.parts[0].measures[measure].frame && !(await run(api.setFrame(measure, { height: 100, text: "Texto" })))) return false;
+    selectMark({ type: "frame", measure });
+    return true;
   };
   /** Remove the mark picked with the mouse; `false` when there is none. */
   const deleteMark = async () => {
     const m = mark();
     if (!m) return false;
-    if (m.type === "rehearsal") await run(api.setRehearsal(m.measure, ""));
+    if (m.type === "frame") await run(api.setFrame(m.measure, null));
+    else if (m.type === "rehearsal") await run(api.setRehearsal(m.measure, ""));
     else if (m.type === "spanner") await run(api.toggleSpanner(m.part, m.spanner.kind, m.spanner.voice, m.spanner.start, m.spanner.end, m.spanner.endings));
     else if (m.type === "dynamic") await run(api.setDynamic(m.ref.part, m.ref.voice, m.ref.measure, m.ref.start, null));
     else if (m.type === "system" || m.type === "expression") await run(api.setTextOf(m.ref.part, m.ref.voice, m.ref.measure, m.ref.start, m.type, ""));
@@ -932,7 +950,7 @@ export function createEditor() {
   return {
     score, cursor, setCursor, dur, setDur, dots, chooseDuration, chooseDots, pendingAlter, setPendingAlter, inputMode, setInputMode,
     setLastMidi, status, setStatus, dirty, setDirty, newInstrument, setNewInstrument, transposeScope, setTransposeScope,
-    shown, layout, ticks, selection, mark, clearSelection, selectMeasure, selectAll, extendStaff, extendToEnd, selectMark, adjust, adjustMark, apply, run, goToStart, cursorEvent, positions, move, moveWithSelection,
+    shown, layout, ticks, selection, mark, clearSelection, selectMeasure, selectAll, extendStaff, extendToEnd, selectMark, deleteMark, adjust, adjustMark, setFrame, insertFrame, apply, run, goToStart, cursorEvent, positions, move, moveWithSelection,
     enterSounding, enterLetter, enterMidi, dragPitch, enterRest, toggleInputMode, toggleInputModeByKey, toggleAlter, enharmonic, chosenPitch, chosenIndex, stepInChord, targetNote, addToChord, toggleTie,
     deleteAtCursor, deleteBackwards, addSpanner, setDynamic, toggleArtic, pageView, setPageView, toggleHold, toggleEffect, setStem, setBeam, addGrace, toggleGraceSlur, chooseGrace, chosenGrace, stepGrace, addVolta, toggleRepeat, toggleMarker, setJump, removeSpanners,
     copy, cut, paste, repeatSelection, insertMeasure, deleteMeasures, setVoice, makeTuplet, clearTuplet, transpose, transposeRange, onPick, cycleString, selectPart, addInstrument,

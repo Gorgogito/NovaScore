@@ -36,6 +36,7 @@ export function scoreToSvgPages(realScore: Score, opts: LayoutOptions = {}): str
             printMode
             showTitle={i === 0}
             footer={pages.length > 1 ? `${score.title} — ${i + 1}/${pages.length}` : undefined}
+            pageNumber={[i + 1, pages.length]}
           />
         ),
         host,

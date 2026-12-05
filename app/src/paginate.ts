@@ -44,10 +44,13 @@ export const pageWidthFor = (pitch: number, page: PageGeometry = DEFAULT_PAGE) =
 export const widened = (page: PageGeometry, width: number): PageGeometry => ({ ...page, width, height: Math.round((page.height * width) / page.width) });
 
 /** Distance between the tops of two consecutive systems (also known when there is only one). */
-export const systemPitch = (layout: LayoutResult) => (layout.systems.length ? (layout.height - (layout.top ?? DEFAULT_PAGE.firstTop)) / layout.systems.length : 0);
+export const systemPitch = (layout: LayoutResult) => {
+  const framed = layout.systems.reduce((a, s) => a + (s.frame?.height ?? 0), 0);
+  return layout.systems.length ? (layout.height - framed - (layout.top ?? DEFAULT_PAGE.firstTop)) / layout.systems.length : 0;
+};
 
 /** Room one system needs below the top of its first staff, spacing to the next one included. */
-export const tallest = (layout: LayoutResult) => Math.max(systemPitch(layout), ...layout.systems.map((s) => (s.height === undefined ? 0 : s.height + SYSTEM_GAP)));
+export const tallest = (layout: LayoutResult) => Math.max(systemPitch(layout), ...layout.systems.map((s) => (s.height === undefined ? 0 : s.height + SYSTEM_GAP) + (s.frame?.height ?? 0)));
 
 /** How far above the first staff of a page marks may reach without moving it down: more under the title. */
 const RISE_FIRST = 100;
@@ -56,7 +59,7 @@ const RISE_NEXT = 70;
 /** How much lower than usual the system that opens a page starts, so that nothing of it leaves the page or lands on
  *  the title. */
 export const pageDrop = (s: LSystem | undefined, firstPage: boolean) =>
-  firstPage ? Math.max(0, s?.underTitle ?? 0, (s?.rise ?? 0) - RISE_FIRST) : Math.max(0, (s?.rise ?? 0) - RISE_NEXT);
+  (s?.frame?.height ?? 0) + (firstPage ? Math.max(0, s?.underTitle ?? 0, (s?.rise ?? 0) - RISE_FIRST) : Math.max(0, (s?.rise ?? 0) - RISE_NEXT));
 
 /** Which systems `[from, to)` go on each page: as many as fit, ending earlier at a page break. */
 export function pageRanges(layout: LayoutResult, page: PageGeometry): [number, number][] {

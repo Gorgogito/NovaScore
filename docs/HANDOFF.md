@@ -470,6 +470,16 @@ La fase 3 (grabado y página) va en cuatro bloques: **a** página y saltos (hech
 - Verificado: pruebas del núcleo (ida y vuelta en ambos formatos), `tests/ui/properties.test.js`, PDF de la muestra y MuseScore. El arrastre se probó con eventos de ratón simulados, no a mano.
 - Intermitentes en la batería UI completa (solas pasan): «cambios sin guardar y recuperación» y «notas de adorno» (una vez agotó el tiempo).
 
+### Paridad con MuseScore, fase 3 (d): estilo, marcos, encabezado y formato de texto (2026-12-04)
+- Modelo (`nova-core/src/style.rs`): `Score.subtitle/lyricist/copyright`, `Score.text_styles` (12 tipos: fuente, tamaño en puntos, negrita, cursiva), `Score.header_footer`, `Measure.frame` (marco vertical antes del compás, en todas las partes; no antes del primero). Formato por elemento: `Adjust.size/bold/italic` (textos y marcas de ensayo).
+- Tamaños: se guardan en puntos de MuseScore y se dibujan en proporción al tamaño habitual de NovaScore (`src/textStyle.ts`): el aspecto por defecto no cambia y no es idéntico al de MuseScore.
+- `.mscz`/`.mss`: claves `<tipo>FontFace/Size/Style`, `showHeader`, `oddHeaderL…`, `VBox` entre compases, `<size>/<bold>/<italic>`, metadatos. Encabezados de páginas pares: se leen como las impares. MuseScore 4.6 conserva y dibuja lo probado.
+- MusicXML: datos de la partitura y formato por elemento. No guarda estilos de texto, encabezado, pie ni marcos.
+- Un `.mscz` importado que traiga encabezado y pie (los de MuseScore: número de página y derechos) ahora se dibuja con ellos.
+- Interfaz: Archivo ▸ Propiedades de la partitura / Estilo de la partitura (`ui/StyleDialog.tsx`, cargar y guardar `.mss`), Añadir ▸ Texto ▸ Marco de texto (se edita en Propiedades), formato en Propiedades.
+- Límites: la letra no tiene estilo; las colisiones estiman el ancho de los textos (una fuente muy ancha puede solaparse); los marcos no se arrastran ni admiten imágenes; la extracción de partes no se ha probado con marcos.
+- Verificado: pruebas del núcleo, `tests/ui/style.test.js`, PDF y MuseScore. Los diálogos «Cargar/Guardar estilo» (selector de archivos de Windows) no se han probado; sí las órdenes que ejecutan.
+
 ### Requisitos de hardware orientativos
 Basic Pitch: CPU, ~1–2 GB RAM. Demucs/MT3/piano de alta precisión: GPU NVIDIA con ≥6–8 GB VRAM recomendable. Audiveris: Java 17+, ~2 GB RAM.
 

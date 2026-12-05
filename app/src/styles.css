@@ -201,3 +201,15 @@ button.primary { background: var(--accent); border-color: var(--accent); color: 
 .prop.check > span { flex: 1; }
 .prop input[type="number"] { width: 76px; }
 .prop select { width: 150px; }
+.properties textarea { resize: vertical; font: inherit; }
+.style-dialog { width: min(720px, 94vw); max-height: 90vh; overflow: auto; }
+.style-dialog table { border-collapse: collapse; width: 100%; }
+.style-dialog th, .style-dialog td { text-align: left; padding: 2px 4px; font-weight: normal; }
+.style-dialog td input:not([type]), .style-dialog td input[list] { width: 100%; }
+.style-dialog input[type="number"] { width: 70px; }
+.style-dialog h3 { margin: 10px 0 4px; font-size: 13px; }
+.style-dialog label.check { flex-direction: row; align-items: center; }
+.style-dialog .places { display: flex; gap: 6px; align-items: center; margin: 4px 0; }
+.style-dialog .places span { width: 90px; }
+.style-dialog .places input { flex: 1; min-width: 0; }
+.style-dialog .actions .grow { flex: 1; }

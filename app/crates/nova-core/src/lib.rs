@@ -2,6 +2,7 @@
 //! Licensed under GPL-3.0-or-later.
 
 pub mod adjust;
+pub mod style;
 pub use adjust::Adjust;
 pub mod beats;
 pub mod assist;
@@ -501,6 +502,9 @@ pub struct Measure {
     /// How the rehearsal mark is drawn differently from usual (the same in every part).
     #[serde(default, skip_serializing_if = "Adjust::is_default")]
     pub rehearsal_adjust: Adjust,
+    /// A text box before the measure (the same in every part).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub frame: Option<style::Frame>,
 }
 
 /// Navigation markers. `Segno` and `Coda` are jump targets; `ToCoda` and `Fine` act at the end of their measure.
@@ -791,6 +795,18 @@ pub struct KeyChange {
 pub struct Score {
     pub title: String,
     pub composer: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub subtitle: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub lyricist: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub copyright: String,
+    /// Kinds of text that do not look as usual.
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub text_styles: std::collections::BTreeMap<style::TextKind, style::TextStyle>,
+    /// What goes at the top and bottom of the pages, when it is not NovaScore's own.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub header_footer: Option<style::HeaderFooter>,
     /// Initial time signature.
     pub time: TimeSig,
     /// Later changes, sorted by measure and never equal to the signature in force before them.
@@ -896,7 +912,7 @@ fn tuplet_rests(from: u32, to: u32, t: Tuplet) -> Result<Vec<Event>, EditError> 
 
 impl Measure {
     pub fn empty(len: u32) -> Measure {
-        Measure { events: fill_rests(Vec::new(), len), voices: Vec::new(), extras: Vec::new(), start_repeat: false, end_repeat: 0, markers: Vec::new(), jump: None, rehearsal: None, layout_break: None, rehearsal_adjust: Default::default() }
+        Measure { events: fill_rests(Vec::new(), len), voices: Vec::new(), extras: Vec::new(), start_repeat: false, end_repeat: 0, markers: Vec::new(), jump: None, rehearsal: None, layout_break: None, rehearsal_adjust: Default::default(), frame: None }
     }
 
     /// Events of a voice (0-based), or `None` if the voice has no content in this measure.
@@ -967,6 +983,11 @@ impl Score {
         Score {
             title: title.to_string(),
             composer: String::new(),
+            subtitle: String::new(),
+            lyricist: String::new(),
+            copyright: String::new(),
+            text_styles: Default::default(),
+            header_footer: None,
             time,
             time_changes: Vec::new(),
             fifths,

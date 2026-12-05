@@ -13,6 +13,10 @@ fn is_zero(v: &i32) -> bool {
     *v == 0
 }
 
+fn is_zero_size(v: &u16) -> bool {
+    *v == 0
+}
+
 /// How one element differs from its automatic drawing. Distances are tenths of a staff space, `y` downwards.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Adjust {
@@ -33,6 +37,13 @@ pub struct Adjust {
     /// Red, green and blue.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub color: Option<[u8; 3]>,
+    /// Texts: size in points (0 = that of their style), bold and italic.
+    #[serde(default, skip_serializing_if = "is_zero_size")]
+    pub size: u16,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bold: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub italic: Option<bool>,
 }
 
 impl Adjust {
@@ -122,6 +133,10 @@ pub struct Patch {
     pub hidden: Option<bool>,
     /// `[]` (an empty list) goes back to the usual colour.
     pub color: Option<ColorChoice>,
+    /// Texts: points, or 0 for the size of the style.
+    pub size: Option<u16>,
+    pub bold: Option<bool>,
+    pub italic: Option<bool>,
     /// Add `x` and `y` to what the element already has instead of replacing it.
     pub relative: bool,
     /// Forget every adjustment first.
@@ -158,6 +173,11 @@ impl Patch {
             Some(ColorChoice::Usual(_)) => a.color = None,
             None => {}
         }
+        if let Some(size) = self.size {
+            a.size = if size == 0 { 0 } else { size.clamp(4, 96) };
+        }
+        a.bold = self.bold.or(a.bold);
+        a.italic = self.italic.or(a.italic);
     }
 }
 
@@ -205,6 +225,10 @@ impl Score {
                     if of == Target::Note {
                         how = Adjust { hidden: how.hidden, color: how.color, ..Adjust::default() };
                     }
+                    // a dynamic is drawn with music symbols
+                    if of == Target::Dynamic {
+                        (how.size, how.bold, how.italic) = (0, None, None);
+                    }
                     changed |= how != before;
                     e.set_adjust_of(of, how);
                 }
@@ -212,6 +236,7 @@ impl Score {
                     let Some(s) = self.spanner_of(item) else { continue };
                     let before = s.adjust;
                     patch.apply(&mut s.adjust);
+                    (s.adjust.size, s.adjust.bold, s.adjust.italic) = (0, None, None);
                     changed |= s.adjust != before;
                 }
                 Item::Rehearsal { measure } => {

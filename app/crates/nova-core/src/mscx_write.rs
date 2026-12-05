@@ -4,9 +4,7 @@
 //! (`Event::extras`, `Measure::extras`, `Part::ms`, `Score::ms_style`) is copied back so that
 //! dynamics, articulations, lyrics, repeats, instruments and style survive a round trip.
 
-use crate::page::PageSetup;
 use crate::adjust::{slur_below, Target};
-use crate::engraving::Numbering;
 use crate::effects::{Gliss, Tremolo};
 use crate::*;
 use std::fmt::Write as _;
@@ -308,6 +306,15 @@ fn adjust_xml(a: Adjust, indent: &str, offset: bool) -> String {
     }
     if let Some([r, g, b]) = a.color {
         let _ = writeln!(s, "{indent}<color r=\"{r}\" g=\"{g}\" b=\"{b}\" a=\"255\"/>");
+    }
+    if a.size != 0 {
+        let _ = writeln!(s, "{indent}<size>{}</size>", a.size);
+    }
+    if let Some(b) = a.bold {
+        let _ = writeln!(s, "{indent}<bold>{}</bold>", u8::from(b));
+    }
+    if let Some(i) = a.italic {
+        let _ = writeln!(s, "{indent}<italic>{}</italic>", u8::from(i));
     }
     if offset && (a.x != 0 || a.y != 0) {
         let _ = writeln!(s, "{indent}<offset x=\"{}\" y=\"{}\"/>", f64::from(a.x) / 10.0, f64::from(a.y) / 10.0);
@@ -796,11 +803,12 @@ pub fn export_mscx(score: &Score) -> String {
     for (name, value) in [
         ("arranger", ""),
         ("composer", score.composer.as_str()),
-        ("copyright", ""),
-        ("lyricist", ""),
+        ("copyright", score.copyright.as_str()),
+        ("lyricist", score.lyricist.as_str()),
         ("movementNumber", ""),
         ("movementTitle", ""),
         ("source", ""),
+        ("subtitle", score.subtitle.as_str()),
         ("translator", ""),
         ("workNumber", ""),
         ("workTitle", score.title.as_str()),
@@ -843,8 +851,10 @@ pub fn export_mscx(score: &Score) -> String {
         let _ = writeln!(x, "    <Staff id=\"{}\">", pi + 1);
         if pi == 0 {
             let _ = write!(x, "      <VBox>\n        <height>10</height>\n        <Text>\n          <style>title</style>\n          <text>{}</text>\n          </Text>\n", esc(&score.title));
-            if !score.composer.is_empty() {
-                let _ = write!(x, "        <Text>\n          <style>composer</style>\n          <text>{}</text>\n          </Text>\n", esc(&score.composer));
+            for (style, value) in [("subtitle", &score.subtitle), ("composer", &score.composer), ("lyricist", &score.lyricist)] {
+                if !value.is_empty() {
+                    let _ = write!(x, "        <Text>\n          <style>{style}</style>\n          <text>{}</text>\n          </Text>\n", esc(value));
+                }
             }
             x.push_str("        </VBox>\n");
         }
@@ -852,6 +862,13 @@ pub fn export_mscx(score: &Score) -> String {
             let Some(m) = part.measures.get(mi) else { break };
             let mlen = score.measure_len(mi);
             let nominal = score.time_at(mi).measure_ticks();
+            if let Some(f) = m.frame.as_ref().filter(|_| pi == 0 && mi > 0) {
+                let _ = writeln!(x, "      <VBox>\n        <height>{}</height>", f.height as f64 / 10.0);
+                if !f.text.is_empty() {
+                    let _ = write!(x, "        <Text>\n          <style>frame</style>\n          <text>{}</text>\n          </Text>\n", esc(&f.text));
+                }
+                x.push_str("        </VBox>\n");
+            }
             if mlen == nominal {
                 x.push_str("      <Measure>\n");
             } else {
@@ -1024,14 +1041,7 @@ pub fn export_mscz(score: &Score, stem: &str) -> Result<Vec<u8>, String> {
         let io_err = |e: std::io::Error| e.to_string();
         let zip_err = |e: zip::result::ZipError| e.to_string();
         let mut container = String::from("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<container>\n  <rootfiles>\n");
-        // the style is only touched where it does not already say what the score asks for
-        let mut style = score.ms_style.clone();
-        if let Some(n) = score.numbering.filter(|&n| style.as_deref().and_then(Numbering::from_style) != Some(n)) {
-            style = Some(n.apply_to_style(style.as_deref()));
-        }
-        if let Some(p) = score.page.filter(|&p| style.as_deref().and_then(PageSetup::from_style) != Some(p)) {
-            style = Some(p.apply_to_style(style.as_deref()));
-        }
+        let style = score.style_xml();
         if style.is_some() {
             container.push_str("    <rootfile full-path=\"score_style.mss\"/>\n");
         }

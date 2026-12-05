@@ -12,6 +12,7 @@ use crate::grace::{Grace, MAX_GRACES};
 use crate::effects::{Arpeggio, Gliss, Tremolo};
 use crate::io::{build_measures, ImportReport, Raw};
 use crate::adjust::{slur_below, Adjusted, Target};
+use crate::style::{text_styles_from, Frame, HeaderFooter};
 use crate::*;
 use roxmltree::{Document, Node};
 use std::collections::{BTreeSet, HashMap};
@@ -106,6 +107,27 @@ fn jump_of(n: Node) -> Option<Jump> {
         ("segno", "coda", "codab") => Some(Jump::DsAlCoda),
         _ => None,
     }
+}
+
+/// Vertical frames between the measures of the first staff, keyed by the measure they come before.
+fn frames_of(score: Node) -> std::collections::BTreeMap<usize, Frame> {
+    let mut out = std::collections::BTreeMap::new();
+    let Some(staff) = score.children().find(|c| c.has_tag_name("Staff")) else { return out };
+    let mut measures = 0;
+    for el in staff.children().filter(|c| c.is_element()) {
+        match el.tag_name().name() {
+            "Measure" => measures += 1,
+            "VBox" if measures > 0 => {
+                let height = child(el, "height").and_then(|h| h.text()).and_then(|t| t.trim().parse::<f64>().ok()).unwrap_or(10.0);
+                let text = el.children().filter(|c| c.has_tag_name("Text")).filter_map(|t| child(t, "text").map(plain_text)).filter(|t| !t.is_empty()).collect::<Vec<_>>().join(" ");
+                out.insert(measures, Frame { height: (height * 10.0).round().clamp(20.0, 1000.0) as u16, text });
+            }
+            _ => {}
+        }
+    }
+    // one after the last measure has nowhere to go
+    out.retain(|&m, _| m < measures);
+    out
 }
 
 fn int_of(n: Node, name: &str) -> Option<i64> {
@@ -250,6 +272,12 @@ fn adjust_of(n: Node) -> Adjust {
     if let Some(o) = child(n, "offset") {
         (a.x, a.y) = (tenths(attr(o, "x")), tenths(attr(o, "y")));
     }
+    // only texts carry these
+    if matches!(n.tag_name().name(), "StaffText" | "SystemText" | "Expression" | "RehearsalMark") {
+        a.size = int_of(n, "size").map_or(0, |v| v.clamp(4, 96) as u16);
+        a.bold = int_of(n, "bold").map(|v| v != 0);
+        a.italic = int_of(n, "italic").map(|v| v != 0);
+    }
     a
 }
 
@@ -281,7 +309,7 @@ fn spanner_adjust_of(n: Node, below: bool) -> Adjust {
 }
 
 /// The settings of an element that `adjust_of` reads.
-const ADJUSTABLE: [&str; 3] = ["visible", "color", "offset"];
+const ADJUSTABLE: [&str; 6] = ["visible", "color", "offset", "size", "bold", "italic"];
 
 /// A line or page break of a measure.
 fn break_of(n: Node) -> Option<LayoutBreak> {
@@ -308,7 +336,7 @@ fn plain_text_of(n: Node) -> Option<String> {
     let mut text = None;
     for c in n.children().filter(|c| c.is_element()) {
         match c.tag_name().name() {
-            "eid" | "direction" | "placement" | "visible" | "color" | "offset" => {}
+            "eid" | "direction" | "placement" | "visible" | "color" | "offset" | "size" | "bold" | "italic" => {}
             "text" if c.descendants().filter(|k| k.is_element() && *k != c).all(|k| matches!(k.tag_name().name(), "b" | "i" | "u")) => {
                 let all: String = c.descendants().filter(|k| k.is_text()).filter_map(|k| k.text()).collect();
                 text = Some(all.trim().to_string()).filter(|t| !t.is_empty());
@@ -601,6 +629,11 @@ pub fn import_mscx_styled(text: &str, style: Option<String>) -> Result<ImportRep
     if let Some(c) = meta("composer").or_else(|| styled_text("Composer")) {
         score.composer = c.lines().next().unwrap_or("").trim().to_string();
     }
+    score.subtitle = meta("subtitle").or_else(|| styled_text("subtitle")).or_else(|| styled_text("Subtitle")).unwrap_or_default();
+    score.lyricist = meta("lyricist").or_else(|| meta("poet")).or_else(|| styled_text("lyricist")).or_else(|| styled_text("poet")).unwrap_or_default();
+    score.copyright = meta("copyright").unwrap_or_default();
+    score.header_footer = style_text.as_deref().and_then(HeaderFooter::from_style);
+    score.text_styles = style_text.as_deref().map(text_styles_from).unwrap_or_default();
 
     // ---- parts and staves (one of our parts per staff)
     let mut staves: Vec<StaffInfo> = Vec::new();
@@ -676,6 +709,7 @@ pub fn import_mscx_styled(text: &str, style: Option<String>) -> Result<ImportRep
     let mut rehearsals: std::collections::BTreeMap<usize, String> = Default::default();
     let mut breaks: std::collections::BTreeMap<usize, LayoutBreak> = Default::default();
     let mut rehearsal_adjusts: std::collections::BTreeMap<usize, Adjust> = Default::default();
+    let frames = frames_of(score_el);
     // keyed by staff, kind, voice and start
     let mut line_adjusts: HashMap<(usize, SpannerKind, usize, usize, u32), Adjust> = Default::default();
     let mut harmony_chords: Vec<crate::chords::ChordMark> = Vec::new();
@@ -1297,6 +1331,11 @@ pub fn import_mscx_styled(text: &str, style: Option<String>) -> Result<ImportRep
         for (&mi, &kind) in &breaks {
             if let Some(me) = measures.get_mut(mi) {
                 me.layout_break = Some(kind);
+            }
+        }
+        for (&mi, frame) in &frames {
+            if let Some(me) = measures.get_mut(mi) {
+                me.frame = Some(frame.clone());
             }
         }
         for (&mi, text) in &rehearsals {

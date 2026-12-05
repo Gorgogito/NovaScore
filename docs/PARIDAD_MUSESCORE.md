@@ -35,7 +35,7 @@ Leyenda: ✅ está · 🟡 parcial · ❌ falta
 | Modos de entrada (inserción, por duración, repitch, tiempo real) | ❌ | |
 | Entrada con teclado MIDI | 🟡 | Paso a paso con acordes; sin probar con un dispositivo real; sin entrada en tiempo real |
 | Arrastrar notas y elementos con el ratón | 🟡 | Notas en vertical; otros elementos no |
-| Editar título, compositor y datos del proyecto | 🟡 | Título y compositor; sin subtítulo, letrista ni derechos |
+| Editar título, compositor y datos del proyecto | 🟡 | Título, subtítulo, compositor, letrista y derechos; sin el resto de metadatos |
 | Buscar / ir a compás, línea de tiempo, navegador | ❌ | |
 | Implode / explode, reagrupar ritmos | ❌ | |
 
@@ -94,8 +94,8 @@ Leyenda: ✅ está · 🟡 parcial · ❌ falta
 | Texto de pentagrama | 🟡 | Solo texto plano |
 | Texto de sistema y de expresión | ✅ | Sin formato propio |
 | Marcas de tempo y cambios de tempo (rit., accel.) | 🟡 | Cambios a lo largo de la pieza y rit./accel. graduales; sin texto en la indicación de tempo ni «a tempo» |
-| Formato (fuente, tamaño, negrita) | ❌ | |
-| Encabezado, pie, marcos de texto | ❌ | |
+| Formato (fuente, tamaño, negrita) | 🟡 | Por tipo de texto (estilo) y tamaño, negrita y cursiva por elemento. Sin fuente por elemento, subrayado ni formato de parte de un texto; letra, tempo y dinámicas sin ajuste |
+| Encabezado, pie, marcos de texto | 🟡 | Encabezado y pie (izquierda, centro, derecha, macros) y marcos verticales con texto. Sin distinguir páginas pares e impares; MusicXML no los guarda |
 
 ### Grabado y página
 Es la distancia más grande: la maquetación actual (`layout.ts`) son unas 400 líneas.
@@ -109,9 +109,9 @@ Es la distancia más grande: la maquetación actual (`layout.ts`) son unas 400 l
 | Evitar colisiones automáticamente | 🟡 | Marcas, textos, letra, dinámicas, líneas y ligaduras se apartan de las notas y entre sí; pentagramas y sistemas se separan si hace falta. No ajusta el espaciado horizontal ni las partes solo en tablatura |
 | Panel de propiedades | 🟡 | Visible, color, posición, extremos y curvatura; plica y viga de las notas. Sin el resto de opciones de MuseScore (tamaño, fuente, autocolocación…) |
 | Ajustar a mano la posición y forma de elementos | 🟡 | Arrastrar, flechas y panel: dinámicas, textos, marcas de ensayo, líneas y ligaduras. No tempo, acordes, letra ni articulaciones |
-| Estilo de la partitura y archivos de estilo | ❌ | Solo se conserva el de un `.mscz` importado |
+| Estilo de la partitura y archivos de estilo | 🟡 | Textos, encabezado y pie; cargar y guardar `.mss` (página, numeración y textos). No el resto de propiedades de estilo de MuseScore |
 | Fuentes musicales alternativas | ❌ | |
-| Marcos, imágenes, secciones/movimientos | ❌ | |
+| Marcos, imágenes, secciones/movimientos | 🟡 | Solo marcos verticales de texto |
 
 ### Sonido
 | Función | Estado | Detalle |

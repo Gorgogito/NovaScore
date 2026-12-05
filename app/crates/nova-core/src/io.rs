@@ -617,6 +617,16 @@ fn xml_adjust(a: Adjust) -> String {
     if let Some(c) = a.hex_color() {
         let _ = write!(s, " color=\"{c}\"");
     }
+    if a.size != 0 {
+        let _ = write!(s, " font-size=\"{}\"", a.size);
+    }
+    let word = |on: bool, yes: &'static str| if on { yes } else { "normal" };
+    if let Some(b) = a.bold {
+        let _ = write!(s, " font-weight=\"{}\"", word(b, "bold"));
+    }
+    if let Some(i) = a.italic {
+        let _ = write!(s, " font-style=\"{}\"", word(i, "italic"));
+    }
     s
 }
 
@@ -661,12 +671,20 @@ fn adjust_from(el: &roxmltree::Node) -> Adjust {
     Adjust { x: tenths("relative-x"), y: -tenths("relative-y"), color: el.attribute("color").and_then(Adjust::parse_color), ..Adjust::default() }
 }
 
+/// The same with the look of a text; what is usual for that kind of text (points, bold, italic) is not a change.
+fn text_adjust_from(el: &roxmltree::Node, size: u16, bold: bool, italic: bool) -> Adjust {
+    let flag = |name: &str, yes: &str, usual: bool| el.attribute(name).map(|v| v == yes).filter(|&v| v != usual);
+    let points = el.attribute("font-size").and_then(|v| v.parse::<f64>().ok()).map_or(0, |v| v.round().clamp(4.0, 96.0) as u16);
+    Adjust { size: if points == size { 0 } else { points }, bold: flag("font-weight", "bold", bold), italic: flag("font-style", "italic", italic), ..adjust_from(el) }
+}
+
 /// Where each end of a line was moved to, keyed by its staff, kind and start.
 type LineAdjusts = std::collections::HashMap<(u32, SpannerKind, usize, u32), Adjust>;
 
 fn line_adjust(map: &mut LineAdjusts, el: &roxmltree::Node, staff: u32, kind: SpannerKind, from: (usize, i64), start: bool) {
     let key = (staff, kind, from.0, from.1.max(0) as u32);
-    let at = adjust_from(el);
+    let mut at = adjust_from(el);
+    (at.size, at.bold, at.italic) = (0, None, None);
     if start {
         let bulge = el.attribute("bezier-y").and_then(|v| v.parse::<f64>().ok()).map_or(0, |v| v.round().clamp(-1000.0, 1000.0) as i32);
         let at = Adjust { bulge, ..at };
@@ -842,9 +860,14 @@ pub fn export_musicxml(score: &Score) -> String {
     x.push_str("<score-partwise version=\"4.0\">\n");
     let _ = writeln!(x, "  <work><work-title>{}</work-title></work>", esc(&score.title));
     let composer = if score.composer.is_empty() { String::new() } else { format!("<creator type=\"composer\">{}</creator>", esc(&score.composer)) };
-    let _ = writeln!(x, "  <identification>{composer}<encoding><software>NovaScore</software></encoding></identification>");
+    let lyricist = if score.lyricist.is_empty() { String::new() } else { format!("<creator type=\"lyricist\">{}</creator>", esc(&score.lyricist)) };
+    let rights = if score.copyright.is_empty() { String::new() } else { format!("<rights>{}</rights>", esc(&score.copyright)) };
+    let _ = writeln!(x, "  <identification>{composer}{lyricist}{rights}<encoding><software>NovaScore</software></encoding></identification>");
     if let Some(page) = score.page {
         let _ = writeln!(x, "{}", page.to_xml());
+    }
+    if !score.subtitle.is_empty() {
+        let _ = writeln!(x, "  <credit page=\"1\"><credit-type>subtitle</credit-type><credit-words>{}</credit-words></credit>", esc(&score.subtitle));
     }
     let chans = score.midi_channels();
     x.push_str("  <part-list>\n");
@@ -1005,10 +1028,10 @@ pub fn export_musicxml(score: &Score) -> String {
                 }
                 x.push_str(&xm[ei].dir);
                 if let Some(t) = &e.system_text {
-                    let _ = writeln!(x, "      <direction placement=\"above\" system=\"only-top\"><direction-type><words font-weight=\"bold\"{}>{}</words></direction-type></direction>", xml_adjust(e.adjust_of(Target::System)), esc(t));
+                    let _ = writeln!(x, "      <direction placement=\"above\" system=\"only-top\"><direction-type><words{}{}>{}</words></direction-type></direction>", if e.adjust_of(Target::System).bold.is_none() { " font-weight=\"bold\"" } else { "" }, xml_adjust(e.adjust_of(Target::System)), esc(t));
                 }
                 if let Some(t) = &e.expression {
-                    let _ = writeln!(x, "      <direction placement=\"below\"><direction-type><words font-style=\"italic\"{}>{}</words></direction-type></direction>", xml_adjust(e.adjust_of(Target::Expression)), esc(t));
+                    let _ = writeln!(x, "      <direction placement=\"below\"><direction-type><words{}{}>{}</words></direction-type></direction>", if e.adjust_of(Target::Expression).italic.is_none() { " font-style=\"italic\"" } else { "" }, xml_adjust(e.adjust_of(Target::Expression)), esc(t));
                 }
                 if let Some(t) = &e.text {
                     let _ = writeln!(x, "      <direction placement=\"above\"><direction-type><words{}>{}</words></direction-type></direction>", xml_adjust(e.adjust_of(Target::Text)), esc(t));
@@ -1514,7 +1537,7 @@ pub(crate) fn build_measures(voices: &[Vec<Vec<Raw>>], max_measures: usize, lens
           while extra.last().map_or(false, |v| v.is_empty()) {
               extra.pop();
           }
-          out.push(Measure { events: first, voices: extra, extras: Vec::new(), start_repeat: false, end_repeat: 0, markers: Vec::new(), jump: None, rehearsal: None, layout_break: None, rehearsal_adjust: Default::default() });
+          out.push(Measure { events: first, voices: extra, extras: Vec::new(), start_repeat: false, end_repeat: 0, markers: Vec::new(), jump: None, rehearsal: None, layout_break: None, rehearsal_adjust: Default::default(), frame: None });
         }
     out
 }
@@ -1555,6 +1578,15 @@ pub fn import_musicxml(text: &str) -> Result<ImportReport, String> {
     }
     if let Some(c) = root.descendants().find(|n| n.has_tag_name("creator") && n.attribute("type") == Some("composer")).and_then(|n| n.text()) {
         score.composer = c.trim().to_string();
+    }
+    if let Some(c) = root.descendants().find(|n| n.has_tag_name("creator") && matches!(n.attribute("type"), Some("lyricist" | "poet"))).and_then(|n| n.text()) {
+        score.lyricist = c.trim().to_string();
+    }
+    if let Some(c) = root.descendants().find(|n| n.has_tag_name("rights")).and_then(|n| n.text()) {
+        score.copyright = c.trim().to_string();
+    }
+    if let Some(c) = root.children().filter(|n| n.has_tag_name("credit")).find(|n| n.children().any(|k| k.has_tag_name("credit-type") && k.text().map(str::trim) == Some("subtitle"))) {
+        score.subtitle = c.descendants().find(|n| n.has_tag_name("credit-words")).and_then(|n| n.text()).unwrap_or("").trim().to_string();
     }
     let mut time_map: std::collections::BTreeMap<usize, TimeSig> = Default::default();
     // (measure, tick) -> (tempo, silent)
@@ -1905,7 +1937,8 @@ pub fn import_musicxml(text: &str) -> Result<ImportReport, String> {
                         let raw_words = el.descendants().filter(|n| n.has_tag_name("words")).filter_map(|n| n.text()).collect::<Vec<_>>().join(" ");
                         if !is_sign && !raw_words.trim().is_empty() {
                             let staff = num_of(el, "staff").unwrap_or(1).max(1) as u32;
-                            let italic = el.descendants().any(|n| n.has_tag_name("words") && n.attribute("font-style") == Some("italic"));
+                            // an expression is written below in italics, or says that it is not
+                            let italic = el.descendants().any(|n| n.has_tag_name("words") && matches!(n.attribute("font-style"), Some("italic" | "normal")));
                             let (map, of) = if el.attribute("system").is_some_and(|v| v != "none") {
                                 (&mut pending_system, Target::System)
                             } else if italic && el.attribute("placement") == Some("below") {
@@ -1914,12 +1947,12 @@ pub fn import_musicxml(text: &str) -> Result<ImportReport, String> {
                                 (&mut pending_text, Target::Text)
                             };
                             if let Some(n) = el.descendants().find(|n| n.has_tag_name("words")) {
-                                pending_adjust.insert((staff, of), adjust_from(&n));
+                                pending_adjust.insert((staff, of), text_adjust_from(&n, 10, of == Target::System, of == Target::Expression));
                             }
                             map.insert(staff, raw_words.trim().to_string());
                         }
                         if let Some((n, r)) = el.descendants().find(|n| n.has_tag_name("rehearsal")).and_then(|n| Some((n, n.text()?.trim()))).filter(|(_, t)| !t.is_empty()) {
-                            rehearsal_adjusts.entry(mi).or_insert_with(|| adjust_from(&n));
+                            rehearsal_adjusts.entry(mi).or_insert_with(|| text_adjust_from(&n, 14, true, false));
                             rehearsals.entry(mi).or_insert_with(|| r.to_string());
                         }
                         let t = el
@@ -2198,6 +2231,7 @@ pub fn import_musicxml(text: &str) -> Result<ImportReport, String> {
                         let raw_idx = ms[mi].len();
                         let mut adjust: Vec<Adjusted> = Vec::new();
                         let mut own = adjust_from(&el);
+                        (own.size, own.bold, own.italic) = (0, None, None);
                         own.hidden = el.attribute("print-object") == Some("no");
                         (own.x, own.y) = (0, 0);
                         if !own.is_default() {

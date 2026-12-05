@@ -1,6 +1,7 @@
 // Keeps marks from landing on notes and on each other. It takes a laid-out score and works out, for every system,
 // how far each mark has to move from its usual place (`LayoutResult.shifts`), and then how far apart the staves and
 // the systems must be. Marks that are clear where they are do not move. The usual places are the ones of `ScoreView`.
+import { textScale } from "./textStyle";
 import { computeBeams, flagsOf, HEAD_W } from "./beams";
 import { ORNAMENT_GLYPH } from "./glyphs";
 import { baseOf, lyricWidth, LYRIC_LINE, SP, STAFF_H, staffIdx, tabHeight, TAB_LYRIC_DY, type LayoutResult, type LEvent, type LLane, type LMeasure, type LSystem } from "./layout";
@@ -183,7 +184,13 @@ export function engrave(score: Score, layout: LayoutResult): LayoutResult {
     });
     if (si === 0 && score.composer) {
       const right = layout.width - (layout.right ?? 30) - 10;
-      skies[0][0]?.add(right - score.composer.length * 7, right, -43, -29);
+      const big = textScale(score, "composer");
+      skies[0][0]?.add(right - score.composer.length * 7 * big, right, -32 - 11 * big, -29);
+    }
+    if (si === 0 && score.lyricist) {
+      const left = (layout.left ?? 30) + 10;
+      const big = textScale(score, "lyricist");
+      skies[0][0]?.add(left, left + score.lyricist.length * 7 * big, -32 - 11 * big, -29);
     }
     for (const m of sys.measures) {
       measures.set(m.index, { sys: si, m });
@@ -294,7 +301,10 @@ export function engrave(score: Score, layout: LayoutResult): LayoutResult {
       }
       eachEvent((m, lane, le) => {
         const text = le.ev.text;
-        if (text) up(keys.event("text", pi, lane.voice, m.index, le.ev.start), le.x - 2, le.x - 2 + text.length * 6, -24, -11);
+        if (text) {
+          const big = textScale(score, "staff", le.ev.adjust?.find((a) => a.of === "text"));
+          up(keys.event("text", pi, lane.voice, m.index, le.ev.start), le.x - 2, le.x - 2 + text.length * 6 * big, -14 - 10 * big, -11);
+        }
       });
       if (pi === 0) {
         for (const m of sys.measures) {
@@ -317,7 +327,7 @@ export function engrave(score: Score, layout: LayoutResult): LayoutResult {
           const m = sys.measures.find((x) => x.index === c.measure);
           if (!m) return [];
           const x = tickX(m, c.tick) - 2;
-          return [{ key: "", x1: x, x2: x + chordName(c, keyAt(score, c.measure), part.transpose).length * 8, y1: -19, y2: -5 }];
+          return [{ key: "", x1: x, x2: x + chordName(c, keyAt(score, c.measure), part.transpose).length * 8 * textScale(score, "chord"), y1: -8 - 11 * textScale(score, "chord"), y2: -5 }];
         });
         move(keys.chords(si), placeRow(sky, chords, "up"));
         // and so do the mark, the tempo and the system texts of each measure
@@ -325,12 +335,18 @@ export function engrave(score: Score, layout: LayoutResult): LayoutResult {
         for (const m of sys.measures) {
           const row: Wanted[] = [];
           const letter = score.parts[0].measures[m.index]?.rehearsal;
-          if (letter) row.push({ key: "", x1: m.x, x2: m.x + rehearsalWidth(letter), y1: y - 15, y2: y + 5 });
+          if (letter) {
+            const big = textScale(score, "rehearsal", score.parts[0].measures[m.index].rehearsal_adjust);
+            row.push({ key: "", x1: m.x, x2: m.x + rehearsalWidth(letter) * big, y1: y + 5 - 20 * big, y2: y + 5 });
+          }
           for (const c of printedTempos(score).filter((c) => c.measure === m.index)) {
             const x = tempoX(score, m, c.tick);
             row.push({ key: "", x1: x, x2: x + 56, y1: y - 13, y2: y + 3 });
           }
-          for (const t of systemTexts(score, m)) row.push({ key: "", x1: t.x, x2: t.x + t.text.length * 8, y1: y - 12, y2: y + 4 });
+          for (const t of systemTexts(score, m)) {
+            const big = textScale(score, "system", t.adjust);
+            row.push({ key: "", x1: t.x, x2: t.x + t.text.length * 8 * big, y1: y - 12 * big, y2: y + 4 });
+          }
           if (row.length) move(keys.head(m.index), placeRow(sky, row, "up"));
         }
       }
@@ -347,7 +363,8 @@ export function engrave(score: Score, layout: LayoutResult): LayoutResult {
         const text = le.ev.expression;
         if (!text) return;
         const x = le.x - 2 + (le.ev.dynamic ? dynamicWidth(le.ev.dynamic) : 0);
-        down(keys.event("expr", pi, lane.voice, m.index, le.ev.start), x, x + text.length * 6, STAFF_H + 24, STAFF_H + 38, le.ev.dynamic ? dynamics : 0);
+        const big = textScale(score, "expression", le.ev.adjust?.find((a) => a.of === "expression"));
+        down(keys.event("expr", pi, lane.voice, m.index, le.ev.start), x, x + text.length * 6 * big, STAFF_H + 34 - 10 * big, STAFF_H + 34 + 4 * big, le.ev.dynamic ? dynamics : 0);
       });
       for (const s of lineStretches((sp) => sp.kind === "ottava8vb" || sp.kind === "ottava15mb")) down(keys.line(pi, s.i, si), s.x1, s.x2, STAFF_H + 33, STAFF_H + 47);
       const lyrics: Wanted[] = [];
@@ -403,8 +420,14 @@ export function engrave(score: Score, layout: LayoutResult): LayoutResult {
     let underTitle = 0;
     if (si === 0 && score.title) {
       const title = new Skyline();
-      const half = (score.title.length * TITLE.charWidth) / 2;
-      title.add(layout.width / 2 - half, layout.width / 2 + half, TITLE.top, TITLE.bottom);
+      const big = textScale(score, "title");
+      const half = (score.title.length * TITLE.charWidth * big) / 2;
+      // a bigger title grows upwards from its baseline, and a little below it
+      title.add(layout.width / 2 - half, layout.width / 2 + half, TITLE.top, TITLE.bottom + 6 * (big - 1));
+      if (score.subtitle) {
+        const wide = (score.subtitle.length * 8 * textScale(score, "subtitle")) / 2;
+        title.add(layout.width / 2 - wide, layout.width / 2 + wide, -55, -34);
+      }
       if (skies[0][0]) underTitle = title.clearance(skies[0][0], 2);
     }
     let top: number;
@@ -416,10 +439,10 @@ export function engrave(score: Score, layout: LayoutResult): LayoutResult {
       const need = prevLast + skies[si - 1][score.parts.length - 1].clearance(skies[si][0], SYSTEM_CLEAR);
       const pitch = sys.top - layout.systems[si - 1].top;
       const grown = prevLast - (usual[si - 1][score.parts.length - 1] ?? 0);
-      top = prev.top + Math.max(pitch + grown, need);
+      top = prev.top + Math.max(pitch + grown, need + (sys.frame?.height ?? 0));
     }
     const nextTop = layout.systems[si + 1]?.top;
-    const pitch = nextTop !== undefined ? nextTop - sys.top : layout.height - sys.top;
+    const pitch = nextTop !== undefined ? nextTop - sys.top - (layout.systems[si + 1].frame?.height ?? 0) : layout.height - sys.top;
     const [, lowest] = skies[si][score.parts.length - 1]?.extent(0, STAFF_H) ?? [0, STAFF_H];
     // what it takes on a page: the usual room, or more when something reaches into the bottom margin
     const height = Math.max(pitch - 70 + lastStaff - (usual[si][offsets.length - 1] ?? 0), lastStaff + lowest - FOOT_SLACK);

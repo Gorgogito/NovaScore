@@ -20,7 +20,8 @@ uiTest("abrir cualquier formato y archivos recientes", async (app, check) => {
   const openRecent = async (label) => {
     await openMenu();
     await ev(`[...document.querySelectorAll(".submenu .menu-item")].find(b => b.querySelector(".menu-label").textContent === ${JSON.stringify(label)}).click()`);
-    await sleep(700);
+    // the wait alone is not enough on a busy machine: also until the application has answered
+    await app.settle(700);
   };
 
   await openMenu();

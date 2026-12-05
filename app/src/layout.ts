@@ -103,6 +103,8 @@ export interface LSystem {
   underTitle?: number;
   /** A page break was put after its last measure. */
   pageBreak?: boolean;
+  /** Text box between the previous system and this one (its height in layout units). */
+  frame?: { measure: number; height: number; text?: string };
   top: number; // y of first part's top staff line
   measures: LMeasure[];
 }
@@ -397,7 +399,7 @@ export function layoutScore(score: Score, width?: number, opts: LayoutOptions = 
     score.parts.every((p) => {
       const me = p.measures[m];
       if (!me) return true;
-      if (me.start_repeat || me.end_repeat || me.markers?.length || me.jump || me.rehearsal) return false;
+      if (me.start_repeat || me.end_repeat || me.markers?.length || me.jump || me.rehearsal || me.frame) return false;
       return [me.events, ...(me.voices ?? [])].every((evs) => evs.every((e) => e.kind === "rest" && !e.text && !e.system_text && !e.expression && !e.dynamic && !e.lyrics?.length && !e.articulations?.length && !e.fermata && !e.breath));
     }) &&
     !(score.chords ?? []).some((c) => c.measure === m) &&
@@ -411,7 +413,7 @@ export function layoutScore(score: Score, width?: number, opts: LayoutOptions = 
   for (let i = 0; i < prepared.length; i++) {
     let j = i;
     if (opts.multiRests && plainRest(prepared[i].index)) {
-      while (j + 1 < prepared.length && !breakAfter(prepared[j].index) && plainRest(prepared[j + 1].index) && !hasTime(prepared[j + 1].index) && !isKeyChange(prepared[j + 1].index)) j++;
+      while (j + 1 < prepared.length && !breakAfter(prepared[j].index) && !score.parts[0]?.measures[prepared[j + 1].index]?.frame && plainRest(prepared[j + 1].index) && !hasTime(prepared[j + 1].index) && !isKeyChange(prepared[j + 1].index)) j++;
     }
     blocks.push(j > i ? { ...prepared[i], onsets: [0], slotW: [REST_BLOCK_W], accCols: [0], graceW: [0], lanes: [], clefs: [], contentW: REST_BLOCK_W, restSpan: j - i + 1 } : prepared[i]);
     i = j;
@@ -429,7 +431,8 @@ export function layoutScore(score: Score, width?: number, opts: LayoutOptions = 
   const extraR = (p: Prepared) => (p.clefs.some((c) => c.onset < 0) ? SMALL_CLEF_W : 0);
   for (const p of blocks) {
     const w = p.contentW + 22 + extraL(p.index) + extraR(p) + headerFor(cur.length === 0, p.index);
-    if (cur.length > 0 && used + w > usable) {
+    // a frame goes between two systems
+    if (cur.length > 0 && (used + w > usable || score.parts[0]?.measures[p.index]?.frame)) {
       lines.push(cur);
       cur = [];
       used = 0;
@@ -460,8 +463,12 @@ export function layoutScore(score: Score, width?: number, opts: LayoutOptions = 
   // rehearsal marks and system texts need a line of their own above the system
   const headed = score.parts.some((p) => p.measures.some((m) => m.rehearsal || [m.events, ...(m.voices ?? [])].some((evs) => evs.some((e) => e.system_text))));
   const sysGap = SYSTEM_GAP + (score.chords?.length ? CHORD_GAP : 0) + (headed ? 18 : 0) + lyricGap;
+  let framed = 0;
   lines.forEach((line, li) => {
-    const top = page.firstTop + li * (systemH + sysGap);
+    const boxed = score.parts[0]?.measures[line[0].index]?.frame;
+    const frame = boxed && { measure: line[0].index, height: boxed.height, text: boxed.text };
+    framed += frame?.height ?? 0;
+    const top = page.firstTop + li * (systemH + sysGap) + framed;
     const headers = line.map((p, i) => headerFor(i === 0, p.index));
     const fixed = headers.reduce((a, b) => a + b, 0) + 22 * line.length + line.reduce((a, p) => a + extraL(p.index) + extraR(p), 0);
     const flex = line.reduce((a, p) => a + p.contentW, 0);
@@ -512,10 +519,10 @@ export function layoutScore(score: Score, width?: number, opts: LayoutOptions = 
       return lm;
     });
     const last = line[line.length - 1];
-    systems.push({ top, measures, pageBreak: breakAfter(last.index + (last.restSpan ?? 1) - 1) === "page" });
+    systems.push({ top, measures, frame, pageBreak: breakAfter(last.index + (last.restSpan ?? 1) - 1) === "page" });
   });
 
-  const height = page.firstTop + lines.length * (systemH + sysGap);
+  const height = page.firstTop + lines.length * (systemH + sysGap) + framed;
   return {
     width: pageWidth,
     height,

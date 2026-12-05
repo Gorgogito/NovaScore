@@ -796,15 +796,63 @@ fn remove_pitch(state: State<AppState>, part: usize, voice: usize, measure: usiz
 
 /// Title and composer, as one undo step.
 #[tauri::command]
-fn set_header(state: State<AppState>, title: String, composer: String) -> Res {
+fn set_header(state: State<AppState>, title: String, composer: String, subtitle: Option<String>, lyricist: Option<String>, copyright: Option<String>) -> Res {
     let mut doc = lock(&state);
     doc.edit(|s| {
         s.title = title.trim().to_string();
         s.composer = composer.trim().to_string();
+        // the ones left out stay as they are
+        for (field, value) in [(&mut s.subtitle, subtitle), (&mut s.lyricist, lyricist), (&mut s.copyright, copyright)] {
+            if let Some(v) = value {
+                *field = v.trim().to_string();
+            }
+        }
         Ok(())
     })
     .map_err(|e| e.to_string())?;
     Ok(doc.score.clone())
+}
+
+/// How the kinds of text look, and the header and footer (`null`: NovaScore's own).
+#[tauri::command]
+fn set_style(state: State<AppState>, text_styles: std::collections::BTreeMap<nova_core::style::TextKind, nova_core::style::TextStyle>, header_footer: Option<nova_core::style::HeaderFooter>) -> Res {
+    let mut doc = lock(&state);
+    doc.edit(|s| {
+        s.set_text_styles(text_styles);
+        s.set_header_footer(header_footer);
+        Ok(())
+    })
+    .map_err(|e| e.to_string())?;
+    Ok(doc.score.clone())
+}
+
+/// Put, change or (`null`) remove the text frame before a measure.
+#[tauri::command]
+fn set_frame(state: State<AppState>, measure: usize, frame: Option<nova_core::style::Frame>) -> Res {
+    let mut doc = lock(&state);
+    doc.edit(|s| s.set_frame(measure, frame)).map_err(|e| e.to_string())?;
+    Ok(doc.score.clone())
+}
+
+/// Largest style file read: MuseScore's are some tens of kilobytes.
+const MAX_STYLE: u64 = 2_000_000;
+
+/// Take the style of a MuseScore `.mss` file.
+#[tauri::command]
+fn load_style(state: State<AppState>, path: String) -> Res {
+    if std::fs::metadata(&path).map_err(|e| e.to_string())?.len() > MAX_STYLE {
+        return Err("El archivo es demasiado grande para ser un estilo.".into());
+    }
+    let style = std::fs::read_to_string(&path).map_err(|e| e.to_string())?;
+    let mut doc = lock(&state);
+    doc.edit(|s| s.load_style(&style)).map_err(|_| "El archivo no es un estilo de MuseScore.".to_string())?;
+    Ok(doc.score.clone())
+}
+
+#[tauri::command]
+fn save_style(state: State<AppState>, path: String) -> Result<(), String> {
+    let style = lock(&state).score.style_file();
+    std::fs::write(path, style).map_err(|e| e.to_string())
 }
 
 /// Enter the notes of a chord at once and return the next cursor.
@@ -1251,7 +1299,7 @@ pub fn run() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
-            get_score, toggle_repeat, toggle_marker, set_jump, set_dynamic, set_text, set_lyric, set_lyric_extend, set_string, toggle_articulation, toggle_spanner, remove_spanners, add_part, remove_part, update_part, new_score, enter_note, add_pitch, toggle_tie, get_sounds, export_pdf, export_mscz, startup_export, startup_export_part, quit, export_midi, export_musicxml, import_musicxml, import_midi, import_mscz, import_audio, omr_startup, omr_status, set_omr_path, import_omr, cancel_omr, piano_model_status, download_piano_model, cancel_piano_download, delete_piano_model, enter_rest, make_tuplet, clear_tuplet, delete_event, transpose_event, add_measures, insert_measures, delete_measures, copy_events, cut_events, paste_events, repeat_events, set_duration, enter_chord, midi_refresh, midi_select, midi_simulate, set_header, edit_pitch, remove_pitch, delete_events, transpose_events, toggle_articulation_events, toggle_hold, toggle_effect, set_page, toggle_break, set_text_of, set_rehearsal, set_adjust, set_numbering, set_stem, set_beam, add_grace, edit_grace, remove_grace, toggle_grace_slur, set_dynamic_events, toggle_spanners, remove_spanners_spans,
+            get_score, toggle_repeat, toggle_marker, set_jump, set_dynamic, set_text, set_lyric, set_lyric_extend, set_string, toggle_articulation, toggle_spanner, remove_spanners, add_part, remove_part, update_part, new_score, enter_note, add_pitch, toggle_tie, get_sounds, export_pdf, export_mscz, startup_export, startup_export_part, quit, export_midi, export_musicxml, import_musicxml, import_midi, import_mscz, import_audio, omr_startup, omr_status, set_omr_path, import_omr, cancel_omr, piano_model_status, download_piano_model, cancel_piano_download, delete_piano_model, enter_rest, make_tuplet, clear_tuplet, delete_event, transpose_event, add_measures, insert_measures, delete_measures, copy_events, cut_events, paste_events, repeat_events, set_duration, enter_chord, midi_refresh, midi_select, midi_simulate, set_header, set_style, set_frame, load_style, save_style, edit_pitch, remove_pitch, delete_events, transpose_events, toggle_articulation_events, toggle_hold, toggle_effect, set_page, toggle_break, set_text_of, set_rehearsal, set_adjust, set_numbering, set_stem, set_beam, add_grace, edit_grace, remove_grace, toggle_grace_slur, set_dynamic_events, toggle_spanners, remove_spanners_spans,
             set_tech, set_time, set_measure_len, set_barline, set_fifths, set_key, transpose_range, set_tempo_at, remove_tempo, set_joined, set_clef_at, remove_clef, detect_chords, set_chord, add_accompaniment, continue_phrase, harmonize, review_score, clear_chords, undo, redo, save_score, startup_file, open_score, recent_files, add_recent, clear_recent, autosave, recovery_info, recover_score, discard_recovery
         ])
         .run(tauri::generate_context!())
