@@ -2,7 +2,7 @@
  *  `tests/transport.test.ts` can run it with plain Node. */
 import type { Playback } from "./api";
 import { clock } from "./tempo.ts";
-import { measureLen, timeAt, type Score, type TimeSig } from "./types.ts";
+import { measureLen, timeAt, type Part, type Score, type TimeSig } from "./types.ts";
 
 export interface Ev {
   /** Seconds from the start of the passage. */
@@ -49,6 +49,9 @@ export interface PassageOptions {
 }
 
 const PPQ = 480;
+
+/** The controllers of a part in the mixer, all of them every time: a channel keeps what the last score left on it. */
+export const mixer = (p: Part): [controller: number, value: number][] => [[7, p.volume], [10, p.pan ?? 64], [91, p.reverb ?? 0], [93, p.chorus ?? 0]];
 
 /** Ticks of one beat: the denominator's note, or three eighths in compound time. */
 export const beatTicks = (t: TimeSig) => (t.den === 8 && t.num >= 6 && t.num % 3 === 0 ? (PPQ * 3) / 2 : (PPQ * 4) / t.den);

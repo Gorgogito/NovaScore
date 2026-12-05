@@ -131,11 +131,11 @@ Es la distancia más grande: la maquetación actual (`layout.ts`) son unas 400 l
 | `.mscz/.mscx` leer v2–v4, escribir v4 | ✅ | Lo no entendido se conserva en archivos v4 |
 | MusicXML, MIDI | ✅ | |
 | PDF | ✅ | |
-| PNG, SVG, audio (WAV/MP3/OGG/FLAC), vídeo MP4 | ❌ | |
+| PNG, SVG, audio (WAV/MP3/OGG/FLAC), vídeo MP4 | 🟡 | PNG (300 ppp) y SVG por página; audio solo WAV. Sin MP3, OGG, FLAC ni vídeo; sin elegir resolución ni transparencia |
 | Importar Guitar Pro, ABC, Capella y otros | ❌ | |
 | Abrir cualquier formato desde «Abrir», archivos recientes, varias pestañas | 🟡 | Todos los formatos y recientes; sin pestañas |
 | Plantillas y asistente de nueva partitura | 🟡 | 15 plantillas en «Nueva partitura»; sin plantillas propias ni asistente por pasos |
-| Imprimir directamente | ❌ | |
+| Imprimir directamente | ✅ | Ctrl+P: la partitura o la parte en pantalla, con la vista previa del sistema |
 | «Guardar» sobre el archivo abierto y «Guardar como» | ✅ | Solo `.nova`; los demás formatos se exportan |
 
 ### Aplicación

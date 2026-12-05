@@ -10,6 +10,14 @@ const BRAVURA: &[u8] = include_bytes!("../../public/fonts/Bravura.otf");
 /// A4 in PDF points.
 const A4: (f32, f32) = (595.28, 841.89);
 
+/// The fonts the pages are drawn with.
+pub fn options() -> usvg::Options<'static> {
+    let mut options = usvg::Options::default();
+    options.fontdb_mut().load_system_fonts();
+    options.fontdb_mut().load_font_data(BRAVURA.to_vec());
+    options
+}
+
 /// `paper` is the page size in hundredths of a millimetre; A4 without it.
 pub fn svgs_to_pdf(svgs: &[String], paper: Option<(u32, u32)>) -> Result<Vec<u8>, String> {
     let points = |v: u32| v as f32 / 2540.0 * 72.0;
@@ -17,9 +25,7 @@ pub fn svgs_to_pdf(svgs: &[String], paper: Option<(u32, u32)>) -> Result<Vec<u8>
     if svgs.is_empty() {
         return Err("no pages to export".into());
     }
-    let mut options = usvg::Options::default();
-    options.fontdb_mut().load_system_fonts();
-    options.fontdb_mut().load_font_data(BRAVURA.to_vec());
+    let options = options();
 
     let mut alloc = Ref::new(1);
     let catalog_id = alloc.bump();

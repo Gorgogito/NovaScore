@@ -2,10 +2,10 @@ import { MIDIControllers } from "spessasynth_core";
 import { WorkletSynthesizer } from "spessasynth_lib";
 import processorUrl from "spessasynth_lib/dist/spessasynth_processor.min.js?url";
 import type { Playback } from "./api";
-import { plan, type PassageOptions } from "./transport";
+import { mixer, plan, type PassageOptions } from "./transport";
 import type { Score } from "./types";
 
-const SOUNDFONT_URL = "/soundfonts/MuseScore_General.sf3";
+export const SOUNDFONT_URL = "/soundfonts/MuseScore_General.sf3";
 const LOOKAHEAD = 0.35; // seconds of audio scheduled ahead
 
 export interface PlayOptions extends PassageOptions {
@@ -83,9 +83,7 @@ export class Player {
     await ctx.resume();
 
     score.parts.forEach((p, i) => {
-      // all of them every time: a channel keeps what the last score left on it
-      const mix = [[MIDIControllers.mainVolume, p.volume], [MIDIControllers.pan, p.pan ?? 64], [MIDIControllers.reverbDepth, p.reverb ?? 0], [MIDIControllers.chorusDepth, p.chorus ?? 0]] as const;
-      for (const [controller, value] of mix) synth.controllerChange(playback.channels[i], controller, value);
+      for (const [controller, value] of mixer(p)) synth.controllerChange(playback.channels[i], controller as 7, value);
     });
     const { events, clicks, timeline, countIn, length, tail } = plan(score, playback, options);
     for (const e of events) this.channels.add(e.ch);

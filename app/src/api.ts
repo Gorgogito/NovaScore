@@ -207,6 +207,9 @@ export const api = {
   recoverScore: () => invoke<Score>("recover_score"),
   discardRecovery: () => invoke<void>("discard_recovery"),
   exportPdf: (path: string, svgs: string[]) => invoke<void>("export_pdf", { path, svgs }),
+  /** One PNG or SVG per page. Gives back the files in the way, writing nothing, unless `overwrite`. */
+  exportImages: (path: string, svgs: string[], dpi: number, overwrite: boolean) => invoke<string[]>("export_images", { path, svgs, dpi, overwrite }),
+  writeWav: (path: string, bytes: ArrayBuffer) => invoke<void>("write_wav", new Uint8Array(bytes), { headers: { path: encodeURIComponent(path) } }),
   startupExportPart: () => invoke<number | null>("startup_export_part"),
   startupExport: () => invoke<string | null>("startup_export"),
   quit: () => invoke<void>("quit"),

@@ -3,12 +3,16 @@ import type { starterOf } from "../instruments";
 import { createEffect, createSignal, onCleanup } from "solid-js";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
-import { open, save } from "@tauri-apps/plugin-dialog";
+import { ask, open, save } from "@tauri-apps/plugin-dialog";
 import { api, AudioOptions } from "../api";
 import { scoreToSvgPages } from "../pdfExport";
+import { printPages } from "../print";
 import { instruments, partName, partView, type Score } from "../types";
 import { AUDIO_EXTENSIONS, fileKind, openFilters, PRINT_EXTENSIONS } from "../fileTypes";
 import type { Editor } from "./editor";
+
+/** Resolution of the exported PNG, enough to print. */
+const PNG_DPI = 300;
 
 export function createFiles(ed: Editor) {
   const { score, cursor, setStatus, run, apply, dirty, setDirty, goToStart } = ed;
@@ -192,6 +196,38 @@ export function createFiles(ed: Editor) {
       setStatus(`No se pudo exportar el PDF: ${e}`);
     }
   };
+  /** One picture per page; several pages are numbered, and files in the way are only replaced if the user says so. */
+  const writeImages = async (path: string, svgs: string[]) => {
+    const taken = await api.exportImages(path, svgs, PNG_DPI, false);
+    if (taken.length) {
+      const replace = await ask(`Ya existen ${taken.length} de los archivos de las páginas, como «${taken[0]}». ¿Reemplazarlos?`, { title: "NovaScore", kind: "warning" });
+      if (!replace) return setStatus("No se exportó nada.");
+      await api.exportImages(path, svgs, PNG_DPI, true);
+    }
+    setStatus(svgs.length > 1 ? `Exportadas ${svgs.length} páginas, numeradas, junto a ${path}` : `Exportado: ${path}`);
+  };
+  const exportImages = async (kind: "png" | "svg") => {
+    const name = kind.toUpperCase();
+    const path = await save({ filters: [{ name, extensions: [kind] }], defaultPath: fileName(kind) });
+    if (!path) return;
+    try {
+      setStatus(`Generando ${name}…`);
+      await writeImages(path, scoreToSvgPages(score()!));
+    } catch (e) {
+      setStatus(`No se pudo exportar el ${name}: ${e}`);
+    }
+  };
+  /** What is on screen goes to the printer: the full score, or the part being viewed. */
+  const print = () => {
+    const s = score()!;
+    const only = ed.viewStaves();
+    try {
+      const view = only ? partView(s, only) : s;
+      printPages(only ? partPages(s, only[0]) : scoreToSvgPages(s), view.page);
+    } catch (e) {
+      setStatus(`No se pudo imprimir: ${e}`);
+    }
+  };
   const partOf = (s: Score, part: number) => partName(s, instruments(s).find((r) => r.includes(part))!);
   const partPages = (s: Score, part: number) => {
     const only = instruments(s).find((r) => r.includes(part))!;
@@ -355,7 +391,10 @@ export function createFiles(ed: Editor) {
         await document.fonts.load("40px Bravura");
         const part = await api.startupExportPart();
         const s = score()!;
-        await api.exportPdf(out, part != null && part < s.parts.length ? partPages(s, part) : scoreToSvgPages(s));
+        const pages = part != null && part < s.parts.length ? partPages(s, part) : scoreToSvgPages(s);
+        // the same, to pictures, when the name says so
+        if (/\.(png|svg)$/i.test(out)) await api.exportImages(out, pages, PNG_DPI, true);
+        else await api.exportPdf(out, pages);
       } finally {
         await api.quit();
       }
@@ -372,7 +411,7 @@ export function createFiles(ed: Editor) {
   return {
     showNew, setShowNew, audioFile, setAudioFile, omrSetup, setOmrSetup, omrBusy, unsaved, recovery, modalOpen,
     guard, resolveUnsaved, recover, dropRecovery, create, save: doSave, saveAs, file: () => origin().file, open: doOpen, openPath, recent, clearRecent,
-    exportMuseScore, exportAs, exportPdf, exportParts, importFile, startOmr, chooseAudiveris, pickAudio, importAudio,
+    exportMuseScore, exportAs, exportPdf, exportImages, print, exportParts, importFile, startOmr, chooseAudiveris, pickAudio, importAudio,
     watchClose, startup,
   };
 }

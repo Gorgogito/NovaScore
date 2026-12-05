@@ -548,6 +548,14 @@ La fase 3 (grabado y página) va en cuatro bloques: **a** página y saltos (hech
 - Verificado: 282 pruebas del núcleo, 21 de Tauri, 32 del frontend, 34 de interfaz (`tests/ui/sound.test.js`), ida y vuelta 40/41. MuseScore 4.7 hace sonar un `.mscz` de NovaScore con los mismos inicios de nota (las duraciones difieren en pocos ticks) y conserva los controladores al regrabar.
 - Límites: MuseScore **no** lee el swing desde MusicXML; el swing por pentagrama (`StaffText`) de un archivo ajeno se conserva pero no suena; el SoundFont propio solo se ha probado con una copia del incluido. **Nada escuchado de oído.**
 
+### Paridad con MuseScore, fase 5 (c): exportar PNG, SVG y audio, e imprimir (2026-12-05)
+- **PNG y SVG** (`src-tauri/src/images.rs`, comando `export_images`): las mismas páginas que el PDF. Un archivo por página (`nombre-1.png`…; antes de reemplazar uno que no eligió el diálogo, se pregunta). SVG con los glifos como trazados y tamaño del papel; PNG a 300 ppp sobre blanco.
+- **Audio** (`src/audioExport.ts`): WAV de 16 bits, estéreo, 44,1 kHz, con `SpessaSynthProcessor` fuera de línea; la pieza entera al tempo escrito, con repeticiones, mezclador y el SoundFont propio. Sin metrónomo. Se normaliza al máximo sin recortar. El comando `write_wav` recibe los bytes en el cuerpo y solo escribe `.wav`.
+- **Imprimir** (`src/print.ts`, Ctrl+P): las páginas se añaden al documento solo para la impresora y `window.print()` abre la vista previa de Edge. Imprime la partitura o la parte en pantalla; PDF, PNG y SVG exportan la partitura completa.
+- Verificado: 24 pruebas de Tauri, 35 del frontend (el audio se analiza: afinación, duración, panorama, reverb), 35 de interfaz (`tests/ui/export.test.js`), vista previa de impresión capturada, SVG abierto en Edge.
+- Pruebas de interfaz: los diálogos de archivo se contestan interceptando `fetch` (Tauri no deja sustituir `invoke`). Comprobar el patrón antes de ejecutar: si no coincide, se abre un diálogo real y la prueba se cuelga.
+- Límites: **nada impreso en papel ni audio escuchado**; sin MP3/OGG/FLAC; la exportación de audio no se puede cancelar; imprimir y exportar una parte a imagen no tienen prueba automática de la vista de parte.
+
 ### Requisitos de hardware orientativos
 Basic Pitch: CPU, ~1–2 GB RAM. Demucs/MT3/piano de alta precisión: GPU NVIDIA con ≥6–8 GB VRAM recomendable. Audiveris: Java 17+, ~2 GB RAM.
 

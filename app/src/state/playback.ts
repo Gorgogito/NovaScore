@@ -1,6 +1,7 @@
 import { createSignal, onCleanup } from "solid-js";
+import { save } from "@tauri-apps/plugin-dialog";
 import { api } from "../api";
-import { Player } from "../playback";
+import { Player, SOUNDFONT_URL } from "../playback";
 import type { Editor } from "./editor";
 
 export const SPEEDS = [25, 50, 60, 70, 80, 90, 100, 110, 125, 150, 200];
@@ -105,9 +106,43 @@ export function createPlayback(ed: Editor) {
     await restart();
   };
 
+  let rendering = false;
+  /** The whole piece to a WAVE file, as it plays: repeats, mixer and the SoundFont in use. */
+  const writeAudio = async (path: string) => {
+    if (rendering) return;
+    rendering = true;
+    try {
+      ed.setStatus("Generando el audio…");
+      const score = ed.score()!;
+      const sounds = await api.getSounds();
+      const res = await fetch(SOUNDFONT_URL);
+      if (!res.ok) throw new Error(`No se pudo cargar el SoundFont (${res.status})`);
+      const banks = [await res.arrayBuffer()];
+      let note = "";
+      const own = soundfont();
+      if (own) await api.readSoundfont(own).then((b) => banks.unshift(b)).catch((e) => (note = ` Con el SoundFont incluido: ${e}`));
+      // loaded when first needed: it brings the whole synthesizer into the page
+      const { renderAudio, wavFile } = await import("../audioExport");
+      const audio = await renderAudio(banks, score, sounds, async (done) => {
+        ed.setStatus(`Generando el audio… ${Math.round(done * 100)} %`);
+        await new Promise((r) => setTimeout(r));
+      });
+      await api.writeWav(path, wavFile(audio, score.title));
+      ed.setStatus(`Exportado: ${path}${note}`);
+    } catch (e) {
+      ed.setStatus(`No se pudo exportar el audio: ${e}`);
+    } finally {
+      rendering = false;
+    }
+  };
+  const exportAudio = async () => {
+    const path = await save({ filters: [{ name: "Audio WAV", extensions: ["wav"] }], defaultPath: `${ed.score()!.title.replace(/[\/:*?"<>|]/g, "_").trim() || "Sin título"}.wav` });
+    if (path) await writeAudio(path);
+  };
+
   const key = (midi: number, velocity: number, program: number, percussion: boolean) => player.key(midi, velocity, program, percussion);
 
-  return { playing, isPlaying, init, toggle, key, metronome, toggleMetronome, countIn, toggleCountIn, loop, toggleLoop, speed, setSpeed, soundfont, setSoundfont };
+  return { playing, isPlaying, init, toggle, key, metronome, toggleMetronome, countIn, toggleCountIn, loop, toggleLoop, speed, setSpeed, soundfont, setSoundfont, exportAudio };
 }
 
 export type Playback = ReturnType<typeof createPlayback>;

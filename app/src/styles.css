@@ -225,3 +225,13 @@ button.primary { background: var(--accent); border-color: var(--accent); color: 
 .inst-family { display: flex; align-items: center; gap: 8px; }
 .inst-family select { flex: 1; width: auto; }
 .inst-family label { display: flex; align-items: center; gap: 4px; white-space: nowrap; }
+
+/* printing: only the pages made for the printer (src/print.ts) */
+#print-root { display: none; }
+@media print {
+  html, body { height: auto; margin: 0; overflow: visible; background: #fff; }
+  body > :not(#print-root) { display: none !important; }
+  #print-root { display: block; }
+  #print-root > svg { display: block; overflow: hidden; break-inside: avoid; }
+  #print-root > svg:not(:last-of-type) { break-after: page; }
+}

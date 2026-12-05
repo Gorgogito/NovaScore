@@ -2,6 +2,7 @@ mod audio;
 mod deskew;
 mod midi_in;
 mod omr;
+mod images;
 mod pdf;
 mod recent;
 mod recovery;
@@ -398,6 +399,37 @@ fn export_pdf(state: State<AppState>, path: String, svgs: Vec<String>) -> Result
     let paper = lock(&state).score.page.map(|p| (p.width, p.height));
     let bytes = pdf::svgs_to_pdf(&svgs, paper)?;
     std::fs::write(path, bytes).map_err(|e| e.to_string())
+}
+
+/// One PNG or SVG file per page, by the extension of `path`. With several pages the files are numbered, and the ones
+/// that already exist are only replaced with `overwrite` (the dialog asked about the chosen name only): without it
+/// nothing is written and their names come back.
+#[tauri::command]
+fn export_images(state: State<AppState>, path: String, svgs: Vec<String>, dpi: u32, overwrite: bool) -> Result<Vec<String>, String> {
+    let paper = lock(&state).score.page.map(|p| (p.width, p.height));
+    let chosen = std::path::Path::new(&path);
+    if !overwrite && svgs.len() > 1 {
+        let taken: Vec<String> = (0..svgs.len()).map(|n| images::page_file(chosen, n, svgs.len())).filter(|f| f.exists()).map(|f| f.to_string_lossy().into_owned()).collect();
+        if !taken.is_empty() {
+            return Ok(taken);
+        }
+    }
+    for (file, bytes) in images::pictures(chosen, &svgs, paper, dpi)? {
+        write_whole(&file, &bytes).map_err(|e| format!("No se pudo escribir {}: {e}", file.display()))?;
+    }
+    Ok(Vec::new())
+}
+
+/// Audio made by the interface: the bytes are the body of the request and the file comes in the `path` header.
+#[tauri::command]
+fn write_wav(request: tauri::ipc::Request<'_>) -> Result<(), String> {
+    let tauri::ipc::InvokeBody::Raw(bytes) = request.body() else { return Err("faltan los datos".into()) };
+    let header = request.headers().get("path").and_then(|v| v.to_str().ok()).ok_or("falta la ruta")?;
+    let path = percent_encoding::percent_decode_str(header).decode_utf8().map_err(|e| e.to_string())?;
+    if !path.to_lowercase().ends_with(".wav") || !bytes.starts_with(b"RIFF") {
+        return Err("Solo se escribe audio .wav".into());
+    }
+    write_whole(std::path::Path::new(path.as_ref()), bytes).map_err(|e| format!("No se pudo escribir el audio: {e}"))
 }
 
 /// Path from `NOVASCORE_EXPORT_PDF`: when set, the app exports the open score to PDF and quits.
@@ -1390,7 +1422,7 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             get_score, toggle_repeat, toggle_marker, set_jump, set_dynamic, set_text, set_lyric, set_lyric_extend, set_string, toggle_articulation, toggle_spanner, remove_spanners, add_part, remove_part, update_part, new_score, enter_note, add_pitch, toggle_tie, get_sounds, export_pdf, export_mscz, startup_export, startup_export_part, quit, export_midi, export_musicxml, import_musicxml, import_midi, import_mscz, import_audio, omr_startup, omr_status, set_omr_path, import_omr, cancel_omr, piano_model_status, download_piano_model, cancel_piano_download, delete_piano_model, enter_rest, make_tuplet, clear_tuplet, delete_event, transpose_event, add_measures, insert_measures, delete_measures, copy_events, cut_events, paste_events, repeat_events, set_duration, enter_chord, midi_refresh, midi_select, midi_simulate, set_header, set_style, set_group, set_view, set_instrument_change, move_to_staff, move_instrument, set_frame, load_style, save_style, edit_pitch, remove_pitch, delete_events, transpose_events, toggle_articulation_events, toggle_hold, toggle_effect, set_page, toggle_break, set_part_layout, set_text_of, set_rehearsal, set_adjust, set_numbering, set_stem, set_beam, add_grace, edit_grace, remove_grace, toggle_grace_slur, set_dynamic_events, toggle_spanners, remove_spanners_spans,
-            set_tech, set_time, set_measure_len, set_barline, set_fifths, set_key, transpose_range, set_tempo_at, remove_tempo, set_swing, read_soundfont, set_joined, set_clef_at, remove_clef, detect_chords, set_chord, add_accompaniment, continue_phrase, harmonize, review_score, clear_chords, undo, redo, save_score, startup_file, open_score, recent_files, add_recent, clear_recent, autosave, recovery_info, recover_score, discard_recovery
+            set_tech, set_time, set_measure_len, set_barline, set_fifths, set_key, transpose_range, set_tempo_at, remove_tempo, set_swing, read_soundfont, export_images, write_wav, set_joined, set_clef_at, remove_clef, detect_chords, set_chord, add_accompaniment, continue_phrase, harmonize, review_score, clear_chords, undo, redo, save_score, startup_file, open_score, recent_files, add_recent, clear_recent, autosave, recovery_info, recover_score, discard_recovery
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
