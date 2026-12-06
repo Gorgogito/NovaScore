@@ -499,6 +499,31 @@ fn octave_clef(s: &str) -> Option<Transpose> {
 }
 
 /// Text over a note of a tablature staff that means a bend: its size in half tones (the way guitar notation writes it).
+/// The fret of a `<Capo>` that holds every string.
+fn capo_of(n: Node) -> Option<u8> {
+    if !n.has_tag_name("Capo") || n.children().any(|c| c.has_tag_name("string")) || child(n, "active").and_then(|c| c.text()).is_some_and(|t| t.trim() == "0") {
+        return None;
+    }
+    let fret = child(n, "fretPosition").and_then(|c| c.text()?.trim().parse::<u8>().ok()).unwrap_or(1);
+    (fret >= 1 && fret <= crate::guitar::MAX_CAPO).then_some(fret)
+}
+
+/// NovaScore used to list the strings of a transposing guitar as they sound. Such a file shows it in the frets of at
+/// least one of its staves (MuseScore, saving it again, only recalculates those of the tablature).
+fn lists_sounding_strings(score: Node, staves: &[String], strings: &[u8]) -> bool {
+    score.children().filter(|c| c.has_tag_name("Staff") && c.attribute("id").is_some_and(|id| staves.iter().any(|s| s == id))).any(|staff| {
+        let (mut seen, mut sounding) = (0, 0);
+        for note in staff.descendants().filter(|n| n.has_tag_name("Note")) {
+            let (Some(pitch), Some(fret), Some(string)) = (int_of(note, "pitch"), int_of(note, "fret"), int_of(note, "string")) else { continue };
+            // strings are counted from the highest, which is listed last
+            let Some(&open) = usize::try_from(string).ok().and_then(|s| strings.len().checked_sub(s + 1)).and_then(|i| strings.get(i)) else { continue };
+            seen += 1;
+            sounding += usize::from(pitch as i64 - open as i64 == fret as i64);
+        }
+        seen > 0 && sounding * 2 > seen
+    })
+}
+
 fn bend_of_text(t: &str) -> Option<u8> {
     match t.trim().to_lowercase().as_str() {
         "1/2" | "½" => Some(1),
@@ -737,6 +762,12 @@ pub fn import_mscx_styled(text: &str, style: Option<String>) -> Result<ImportRep
             (d != 0 || c != 0).then(|| Transpose { diatonic: d.clamp(-127, 127) as i8, chromatic: c.clamp(-127, 127) as i8 })
         });
         let part_staves: Vec<Node> = part.children().filter(|c| c.has_tag_name("Staff")).collect();
+        // MuseScore lists the strings as they are written: a fret is the pitch minus the transposition minus the string
+        let listed: Vec<u8> = inst.and_then(|i| i.descendants().find(|n| n.has_tag_name("StringData"))).map(|d| d.children().filter(|c| c.has_tag_name("string")).filter_map(|c| c.text()?.trim().parse::<u8>().ok()).collect()).unwrap_or_default();
+        let chromatic = transpose.map_or(0, |t| t.chromatic as i32);
+        let ids: Vec<String> = part_staves.iter().enumerate().map(|(k, st)| st.attribute("id").map_or_else(|| (staves.len() + k + 1).to_string(), str::to_string)).collect();
+        let shift = if chromatic != 0 && !lists_sounding_strings(score_el, &ids, &listed) { chromatic } else { 0 };
+        let tuning: Option<Vec<u8>> = (!listed.is_empty()).then(|| listed.iter().map(|&m| (m as i32 + shift).clamp(0, 127) as u8).collect());
         for st in part_staves.iter() {
             let percussion = child(*st, "StaffType").and_then(|t| t.attribute("group")) == Some("percussion");
             let clef_txt = text_of(*st, "defaultClef").or_else(|| text_of(*st, "defaultConcertClef")).or_else(|| text_of(*st, "defaultTransposingClef"));
@@ -753,7 +784,7 @@ pub fn import_mscx_styled(text: &str, style: Option<String>) -> Result<ImportRep
                 clef_set: clef_txt.is_some(),
                 group: group as u32,
                 transpose: transpose.or_else(|| clef_txt.as_deref().and_then(octave_clef)),
-                tuning: inst.and_then(|i| i.descendants().find(|n| n.has_tag_name("StringData"))).map(|d| d.children().filter(|c| c.has_tag_name("string")).filter_map(|c| c.text()?.trim().parse::<u8>().ok()).collect::<Vec<u8>>()).filter(|v| !v.is_empty()),
+                tuning: tuning.clone(),
                 tab: child(*st, "StaffType").and_then(|t| t.attribute("group")) == Some("tablature"),
                 brackets: st
                     .children()
@@ -802,6 +833,7 @@ pub fn import_mscx_styled(text: &str, style: Option<String>) -> Result<ImportRep
     // keyed by staff, kind, voice and start
     let mut line_adjusts: HashMap<(usize, SpannerKind, usize, usize, u32), Adjust> = Default::default();
     let mut harmony_chords: Vec<crate::chords::ChordMark> = Vec::new();
+    let mut capos = vec![0u8; staves.len()];
     let mut raw_staves: Vec<Vec<Vec<Vec<Raw>>>> = (0..staves.len()).map(|_| Vec::new()).collect(); // staff -> voice -> measure -> events
     let mut measure_extras: Vec<Vec<Vec<String>>> = (0..staves.len()).map(|_| Vec::new()).collect(); // staff -> measure -> fragments
     let mut measure_nav: Vec<Vec<(Vec<Marker>, Option<Jump>)>> = (0..staves.len()).map(|_| Vec::new()).collect();
@@ -952,6 +984,13 @@ pub fn import_mscx_styled(text: &str, style: Option<String>) -> Result<ImportRep
                     if native_harmony {
                         if let Some((root, quality, bass, spelling)) = harmony_of(el) {
                             harmony_chords.push(crate::chords::ChordMark { measure: mi, tick: pos.max(0) as u32, root, quality, bass, manual: true, spelling: Some(spelling) });
+                        }
+                    }
+                    // the capo the piece begins with belongs to the instrument; others stay as they came
+                    if mi == 0 && pos == 0 {
+                        if let Some(fret) = capo_of(el) {
+                            capos[si] = fret;
+                            continue;
                         }
                     }
                     let native_text = staff_text_of(el);
@@ -1500,6 +1539,7 @@ pub fn import_mscx_styled(text: &str, style: Option<String>) -> Result<ImportRep
         part.instrument_changes = std::mem::take(&mut staff_changes[si]).into_values().collect();
         part.tab_only = tab_only && tuning.is_some();
         part.tuning = tuning;
+        part.capo = capos[si];
         part.joined = pushed_group == Some(info.group);
         staff_of_part.push(si);
         pushed_group = Some(info.group);

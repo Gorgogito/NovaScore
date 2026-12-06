@@ -563,6 +563,14 @@ La fase 3 (grabado y página) va en cuatro bloques: **a** página y saltos (hech
 - Pruebas: 28 de Tauri (tiempos con un destino fingido), `tests/ui/midiout.test.js` (dispositivo «Registro de prueba», solo con `NOVASCORE_MIDI_OUT_LOG`): intervalos de 499–500 ms a 120. Puerto real probado solo hasta abrir y enviar sin error (Microsoft GS Wavetable Synth). **No probado con un equipo externo ni escuchado.**
 - Límites: ventana minimizada = temporizadores de la vista web limitados, igual que con el sonido interno; sin reloj MIDI, sin elegir canal ni dispositivo por instrumento; no se envía selección de banco.
 
+### Paridad con MuseScore, fase 6, guitarra (1): afinaciones y cejilla (2026-12-05)
+- El usuario toca guitarra: la fase 6 empieza por este bloque. Orden: **1** afinaciones y cejilla (hecho), **2** técnicas (bends con soltar y previos, vibrato, armónicos, palm mute, let ring, notas muertas), **3** diagramas de acordes.
+- Herramientas/Añadir → «Tablatura» → «Afinación y cejilla…» (también en la paleta): 20 afinaciones o cuerda por cuerda, conservando las notas (recalcula trastes) o los trastes (cambian las notas); cejilla 0–12.
+- Cejilla como en MuseScore (comprobado en 4.6): notas y trastes se escriben sin ella y todo suena más agudo. `.mscz`: `<Capo>` en cada pentagrama del instrumento (oculto en el de tablatura). MusicXML: `<capo>` en `<staff-details>` y las notas como se escriben; MuseScore no la exporta ni, al parecer, la usa al importar.
+- **Fallo anterior corregido:** MuseScore entiende las cuerdas de `<StringData>` como escritas (`traste = nota - transposición - cuerda`). NovaScore las escribía reales, y toda guitarra o bajo se abría allí con la tablatura recalculada una octava arriba. El lector reconoce los archivos antiguos por sus trastes. Un archivo antiguo que además se haya vuelto a guardar en MuseScore tiene los trastes de la tablatura ya cambiados allí.
+- Pruebas: `guitar.rs` (6), `tests/ui/guitar.test.js` (13), `samples/cejilla.musicxml`; MuseScore hace sonar la cejilla y conserva los trastes al volver a guardar.
+- Límites y observaciones: cejilla parcial o a mitad de pieza se conserva pero NovaScore no la interpreta; los cifrados no cambian al conservar los trastes; MuseScore, al importar nuestro MusicXML, no crea el pentagrama de tablatura; en `.mscz` el pentagrama y su tablatura no van enlazados, así que MuseScore **suena las notas dos veces** y editar uno no cambia el otro (anterior a esta fase, pendiente).
+
 ### Requisitos de hardware orientativos
 Basic Pitch: CPU, ~1–2 GB RAM. Demucs/MT3/piano de alta precisión: GPU NVIDIA con ≥6–8 GB VRAM recomendable. Audiveris: Java 17+, ~2 GB RAM.
 

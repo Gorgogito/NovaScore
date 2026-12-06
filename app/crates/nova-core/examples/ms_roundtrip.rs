@@ -39,7 +39,11 @@ fn main() {
     let t = std::time::Instant::now();
     let status = std::process::Command::new(&ms).args(["-o", &xml_path, out]).status().expect("cannot run MuseScore");
     println!("MuseScore exit: {status} in {:?}", t.elapsed());
-    let b = import_musicxml(&std::fs::read_to_string(&xml_path).expect("MuseScore produced no MusicXML")).expect("MuseScore's MusicXML").score;
+    let mut b = import_musicxml(&std::fs::read_to_string(&xml_path).expect("MuseScore produced no MusicXML")).expect("MuseScore's MusicXML").score;
+    // MuseScore leaves the capo out of its MusicXML (it is checked in its .mscz by `cargo test` and by ear)
+    for (theirs, ours) in b.parts.iter_mut().zip(&a.parts) {
+        theirs.capo = ours.capo;
+    }
     println!("ours:      {} parts, {} measures, time {}/{} changes {}", a.parts.len(), a.parts[0].measures.len(), a.time.num, a.time.den, a.time_changes.len());
     println!("MuseScore: {} parts, {} measures, time {}/{} changes {}", b.parts.len(), b.parts[0].measures.len(), b.time.num, b.time.den, b.time_changes.len());
     let (mut sa, mut sb): (Vec<_>, Vec<_>) = (sounds(&a).iter().map(key).collect(), sounds(&b).iter().map(key).collect());

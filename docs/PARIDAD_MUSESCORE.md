@@ -79,7 +79,7 @@ Leyenda: ✅ está · 🟡 parcial · ❌ falta
 ### Especializada
 | Función | Estado | Detalle |
 |---|---|---|
-| Tablatura | 🟡 | Sin capo, afinaciones propias desde la interfaz, vibrato, armónicos |
+| Tablatura | 🟡 | Afinaciones habituales y propias, y cejilla (se oye; `.mscz` y MusicXML). Sin vibrato, armónicos, palm mute ni let ring; cejilla solo desde el principio y en todas las cuerdas |
 | Bendings y dives | 🟡 | Bend simple; no es el `GuitarBend` de MuseScore |
 | Diagramas de acordes (trastes) | ❌ | |
 | Percusión | 🟡 | Entrada básica; sin panel ni juegos personalizables |

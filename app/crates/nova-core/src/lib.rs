@@ -16,6 +16,7 @@ pub mod measures;
 pub mod pitches;
 pub mod holds;
 pub mod grace;
+pub mod guitar;
 pub mod effects;
 pub mod engraving;
 pub mod page;
@@ -645,6 +646,9 @@ pub struct Part {
     /// under the staff, and the frets go to MusicXML and MuseScore files.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tuning: Option<Vec<u8>>,
+    /// Fret the capo is on (0 = none). Notes and frets are written without it and sound that much higher (`guitar.rs`).
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub capo: u8,
     /// With a tuning: show only the tablature, without the standard staff.
     #[serde(default, skip_serializing_if = "is_false")]
     pub tab_only: bool,
@@ -803,7 +807,7 @@ impl Part {
     }
 
     pub fn new(name: impl Into<String>, clef: Clef, program: u8, measures: Vec<Measure>) -> Part {
-        Part { name: name.into(), excerpt: None, clef, program, volume: default_volume(), pan: PAN_CENTRE, reverb: 0, chorus: 0, muted: false, solo: false, percussion: false, ms: None, transpose: None, instrument_changes: Vec::new(), tuning: None, tab_only: false, tab_staff: false, key: None, spanners: Vec::new(), clef_changes: Vec::new(), joined: false, group: None, in_group: false, measures }
+        Part { name: name.into(), excerpt: None, clef, program, volume: default_volume(), pan: PAN_CENTRE, reverb: 0, chorus: 0, muted: false, solo: false, percussion: false, ms: None, transpose: None, instrument_changes: Vec::new(), tuning: None, capo: 0, tab_only: false, tab_staff: false, key: None, spanners: Vec::new(), clef_changes: Vec::new(), joined: false, group: None, in_group: false, measures }
     }
 }
 
@@ -828,6 +832,7 @@ pub struct PartUpdate {
     pub tuning: Option<Option<Vec<u8>>>,
     /// Show only the tablature (needs a tuning).
     pub tab_only: Option<bool>,
+    pub capo: Option<u8>,
     /// `Some(Some(fifths))` gives the part its own constant key signature, `Some(None)` makes it follow the score again.
     #[serde(default, deserialize_with = "double_option")]
     pub key: Option<Option<i8>>,
@@ -2143,6 +2148,7 @@ impl Score {
             if let Some(v) = u.percussion {
                 p.percussion = v;
                 if v {
+                    p.capo = 0;
                     p.clef_changes.clear();
                 }
             }
@@ -2159,6 +2165,9 @@ impl Score {
         }
         if let Some(t) = u.tuning {
             p.tuning = t.filter(|v| !v.is_empty() && v.len() <= 8);
+        }
+        if let Some(v) = u.capo {
+            p.capo = v.min(guitar::MAX_CAPO);
         }
         if let Some(v) = u.tab_only {
             p.tab_only = v;

@@ -11,6 +11,41 @@ export const TUNINGS: { name: string; strings: number[]; /** Written an octave a
   { name: "Ukelele", strings: [67, 60, 64, 69], octave: false },
 ];
 
+export const MAX_CAPO = 12;
+
+/** Tunings of the guitar dialog, open strings lowest first. */
+export const TUNING_PRESETS: { group: string; name: string; strings: number[] }[] = (
+  [
+    ["Guitarra", "Estándar", [40, 45, 50, 55, 59, 64]],
+    ["Guitarra", "Medio tono abajo", [39, 44, 49, 54, 58, 63]],
+    ["Guitarra", "Un tono abajo", [38, 43, 48, 53, 57, 62]],
+    ["Guitarra", "Drop D", [38, 45, 50, 55, 59, 64]],
+    ["Guitarra", "Drop C", [36, 43, 48, 53, 57, 62]],
+    ["Guitarra", "Doble drop D", [38, 45, 50, 55, 59, 62]],
+    ["Guitarra", "DADGAD", [38, 45, 50, 55, 57, 62]],
+    ["Guitarra", "Sol abierto", [38, 43, 50, 55, 59, 62]],
+    ["Guitarra", "Re abierto", [38, 45, 50, 54, 57, 62]],
+    ["Guitarra", "Mi abierto", [40, 47, 52, 56, 59, 64]],
+    ["Guitarra", "La abierto", [40, 45, 52, 57, 61, 64]],
+    ["Guitarra", "7 cuerdas", [35, 40, 45, 50, 55, 59, 64]],
+    ["Guitarra", "8 cuerdas", [30, 35, 40, 45, 50, 55, 59, 64]],
+    ["Bajo", "4 cuerdas", [28, 33, 38, 43]],
+    ["Bajo", "4 cuerdas, drop D", [26, 33, 38, 43]],
+    ["Bajo", "5 cuerdas", [23, 28, 33, 38, 43]],
+    ["Bajo", "6 cuerdas", [23, 28, 33, 38, 43, 48]],
+    ["Otros", "Ukelele", [67, 60, 64, 69]],
+    ["Otros", "Banjo (5 cuerdas)", [67, 50, 55, 59, 62]],
+    ["Otros", "Mandolina", [55, 62, 69, 76]],
+  ] as [string, string, number[]][]
+).map(([group, name, strings]) => ({ group, name, strings }));
+
+export const presetOf = (tuning: number[]): number => TUNING_PRESETS.findIndex((p) => p.strings.join() === tuning.join());
+
+const NOTE_NAMES = ["Do", "Do♯", "Re", "Mi♭", "Mi", "Fa", "Fa♯", "Sol", "La♭", "La", "Si♭", "Si"];
+
+/** Name of an open string, with its octave (middle C is Do4) when asked. */
+export const stringName = (midi: number, octave: boolean): string => NOTE_NAMES[midi % 12] + (octave ? Math.floor(midi / 12) - 1 : "");
+
 export const OCTAVE_BELOW = { diatonic: -7, chromatic: -12 };
 
 export interface Fret {

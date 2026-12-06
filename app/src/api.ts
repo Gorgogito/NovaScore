@@ -50,6 +50,7 @@ export interface PartUpdate {
   transpose?: Transpose | null;
   /** Tablature: open strings; `null` hides the tab staff. */
   tuning?: number[] | null;
+  capo?: number;
   /** Draw only the tablature. */
   tab_only?: boolean;
   /** Own key signature (sharps positive); `null` makes the part follow the score's key again. */
@@ -173,6 +174,8 @@ export const api = {
   removeClef: (part: number, measure: number, tick: number) => invoke<Score>("remove_clef", { part, measure, tick }),
   setJoined: (part: number, joined: boolean) => invoke<Score>("set_joined", { part, joined }),
   /** `staves`: the clef of every staff of the instrument. */
+  /** Tuning (`null`: no tablature) and capo. With `keepFrets` the notes move with the strings. */
+  setGuitar: (part: number, tuning: number[] | null, capo: number, keepFrets: boolean) => invoke<Score>("set_guitar", { part, tuning, capo, keepFrets }),
   addPart: (name: string, staves: ClefKind[], program: number, percussion: boolean, transpose?: Transpose, tuning?: number[]) =>
     invoke<Score>("add_part", { name, staves, program, percussion, transpose: transpose ?? null, tuning: tuning ?? null }),
   removePart: (part: number) => invoke<Score>("remove_part", { part }),

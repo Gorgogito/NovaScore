@@ -306,7 +306,7 @@ pub fn sounds(score: &Score) -> Vec<Sound> {
     // Trills: the note alternates with its upper neighbour in 32nd notes.
     let any_trill = score.parts.iter().any(|p| p.spanners.iter().any(|s| s.kind == SpannerKind::Trill));
     if !any_trill && ornaments.is_empty() {
-        return out;
+        return under_capo(score, out);
     }
     let mut result = Vec::with_capacity(out.len());
     for (i, (s, (abs, voice))) in out.into_iter().zip(written_at).enumerate() {
@@ -340,7 +340,15 @@ pub fn sounds(score: &Score) -> Vec<Sound> {
             up = !up;
         }
     }
-    result
+    under_capo(score, result)
+}
+
+/// What is written under a capo sounds higher; swing and ornaments work with the written notes.
+fn under_capo(score: &Score, mut sounds: Vec<Sound>) -> Vec<Sound> {
+    for s in &mut sounds {
+        s.midi = (s.midi + score.parts[s.part].capo as i32).min(127);
+    }
+    sounds
 }
 
 /// Sustain pedal change (MIDI controller 64).
@@ -1065,7 +1073,8 @@ pub fn export_musicxml(score: &Score) -> String {
                 let fifths = part.transpose.map_or(own_key, |t| t.written_fifths(own_key));
                 let transpose_xml = part.transpose.map_or(String::new(), |t| format!("<transpose><diatonic>{}</diatonic><chromatic>{}</chromatic></transpose>", t.diatonic, t.chromatic));
                 // open strings, lowest first (line 1 of <staff-tuning>)
-                let tuning_xml = part.tuning.as_ref().map_or(String::new(), |tn| {
+                let capo_xml = if part.capo > 0 { format!("<capo>{}</capo>", part.capo) } else { String::new() };
+                let tuning_xml = part.tuning.as_ref().map_or_else(|| if part.capo > 0 { format!("<staff-details>{capo_xml}</staff-details>") } else { String::new() }, |tn| {
                     let lines: String = tn
                         .iter()
                         .enumerate()
@@ -1074,7 +1083,7 @@ pub fn export_musicxml(score: &Score) -> String {
                             format!("<staff-tuning line=\"{}\"><tuning-step>{}</tuning-step>{}<tuning-octave>{}</tuning-octave></staff-tuning>", i + 1, st, if al != 0 { format!("<tuning-alter>{al}</tuning-alter>") } else { String::new() }, m as i32 / 12 - 1)
                         })
                         .collect();
-                    format!("<staff-details>{lines}</staff-details>")
+                    format!("<staff-details>{lines}{capo_xml}</staff-details>")
                 });
                 // an instrument of several staves declares how many there are and the clef of each
                 let clefs = if staves.len() > 1 {
@@ -1847,6 +1856,7 @@ pub fn import_musicxml(text: &str) -> Result<ImportReport, String> {
     let mut staves: Vec<(String, u8, Clef, bool, Vec<Vec<Vec<Raw>>>)> = Vec::new();
     let mut staff_tr: std::collections::HashMap<usize, Transpose> = Default::default();
     let mut staff_changes: std::collections::HashMap<usize, Vec<crate::instruments::InstrumentChange>> = Default::default();
+    let mut staff_capo: std::collections::HashMap<usize, u8> = Default::default();
     let mut staff_tab: std::collections::HashMap<usize, Vec<u8>> = Default::default();
     let mut staff_clefs: std::collections::HashMap<usize, Vec<((usize, u32), Clef)>> = Default::default();
     // staves that continue the instrument of the one before
@@ -1934,6 +1944,7 @@ pub fn import_musicxml(text: &str) -> Result<ImportReport, String> {
         let mut part_changes: std::collections::BTreeMap<usize, i8> = Default::default();
         // Tablature: open strings of the part, TAB staves (their notes only tell us strings) and the string of each note.
         let mut part_tuning: Option<Vec<u8>> = None;
+        let mut part_capo = 0u8;
         let mut tab_staves: std::collections::HashSet<u32> = Default::default();
         let mut tab_strings: std::collections::HashMap<(usize, i64, i32), u8> = Default::default();
         let mut tab_techs: std::collections::HashMap<(usize, i64), Tech> = Default::default();
@@ -2038,6 +2049,9 @@ pub fn import_musicxml(text: &str) -> Result<ImportReport, String> {
                             part_tab_only = true;
                         }
                         for sd in el.children().filter(|c| c.has_tag_name("staff-details")) {
+                            if let Some(fret) = num_of(sd, "capo") {
+                                part_capo = (fret.max(0) as u32).min(crate::guitar::MAX_CAPO as u32) as u8;
+                            }
                             let mut lines: Vec<(i64, i32)> = Vec::new();
                             for st in sd.children().filter(|c| c.has_tag_name("staff-tuning")) {
                                 let line = st.attribute("line").and_then(|v| v.parse::<i64>().ok()).unwrap_or(lines.len() as i64 + 1);
@@ -2594,6 +2608,9 @@ pub fn import_musicxml(text: &str) -> Result<ImportReport, String> {
             if part_tab_only {
                 staff_tab_only.insert(si);
             }
+            if part_capo > 0 {
+                staff_capo.insert(si, part_capo);
+            }
             if let Some(tuning) = &part_tuning {
                 staff_tab.insert(si, tuning.clone());
                 if !tab_techs.is_empty() {
@@ -2737,6 +2754,7 @@ pub fn import_musicxml(text: &str) -> Result<ImportReport, String> {
         part.instrument_changes = staff_changes.remove(&si).unwrap_or_default();
         part.key = staff_key.get(&si).cloned();
         part.tuning = staff_tab.get(&si).cloned();
+        part.capo = staff_capo.get(&si).copied().unwrap_or(0);
         part.tab_only = part.tuning.is_some() && staff_tab_only.contains(&si);
         part.spanners = staff_sp[si]
             .iter()

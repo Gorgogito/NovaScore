@@ -3,7 +3,7 @@ import { DRUM_X } from "./drum";
 import { ACC_GLYPH, ARTIC_GLYPH, CLEFS, dynamicText, ORNAMENT_GLYPH, BREATH_GLYPH, FERMATA_GLYPH } from "./glyphs";
 import { GRACE_SCALE, JOINED_GAP, baseOf, cancelledSigns, LayoutResult, LEvent, LLane, LMeasure, LSystem, LYRIC_CHAR_W, LYRIC_LINE, SP, TAB_LYRIC_DY, TAB_SP, tabHeight, staffIdx, STAFF_H } from "./layout";
 import { tabPositions } from "./tab";
-import { showsNumber, tremoloPair, families, instruments, transposeAt, ClefKind, changeAt, clefAt, chordName, ChordMark, Cursor, EventData, JUMP_TEXT, keyAt, lyricCovers, measureLen, measureNumber, notatedTicks, partKeyAt, Pitch, PPQ, pitchMidi, Score, Spanner, SpPos, voiceEvents } from "./types";
+import { partLabel, showsNumber, tremoloPair, families, instruments, transposeAt, ClefKind, changeAt, clefAt, chordName, ChordMark, Cursor, EventData, JUMP_TEXT, keyAt, lyricCovers, measureLen, measureNumber, notatedTicks, partKeyAt, Pitch, PPQ, pitchMidi, Score, Spanner, SpPos, voiceEvents } from "./types";
 import { findEvent, Mark, Selection } from "./selection";
 import { followScroll, systemsInBand } from "./viewport";
 import { adjustOf, look, sameMark } from "./adjust";
@@ -1470,7 +1470,7 @@ export function ScoreView(props: Props) {
                           </text>
                         </Show>
                         <Show when={!part.joined && (sys === props.layout.systems[0] || (instruments(props.score).length > 1 && !props.layout.only)) && !part.instrument_changes?.some((c) => c.measure === first.index)}>
-                          <text x={first.x + 4} y={top - 20} font-size="10" fill="var(--ink-dim)" font-family="system-ui" font-style="italic">{changeAt(part, first.index)?.name ?? part.name}</text>
+                          <text x={first.x + 4} y={top - 20} font-size="10" fill="var(--ink-dim)" font-family="system-ui" font-style="italic">{sys === props.layout.systems[0] ? partLabel(part, first.index) : changeAt(part, first.index)?.name ?? part.name}</text>
                         </Show>
                         <For each={part.joined ? [] : (part.instrument_changes ?? []).filter((c) => sys.measures.some((m) => m.index === c.measure))}>
                           {(c) => {

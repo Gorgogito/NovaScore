@@ -4,7 +4,7 @@ import { MIDI_MAX, type MidiInput } from "./state/midiTypes";
 import { api } from "./api";
 import { Command, createRegistry } from "./commands";
 import { BASE, DUR_LABEL, KEY_NAMES, LETTER_STEP, TIME_SIGS } from "./constants";
-import { clefAt, ArticKind, BeamMode, Numbering, BarlineKind, BreathKind, EffectKind, EventData, FermataKind, GraceKind, HoldKind, DYNAMICS, Jump, JUMP_TEXT, keyAt, SpannerKind, swingAt, tempoMarkAt, timeAt } from "./types";
+import { instruments, clefAt, ArticKind, BeamMode, Numbering, BarlineKind, BreathKind, EffectKind, EventData, FermataKind, GraceKind, HoldKind, DYNAMICS, Jump, JUMP_TEXT, keyAt, SpannerKind, swingAt, tempoMarkAt, timeAt } from "./types";
 import type { Assistant } from "./state/assistant";
 import type { Editor } from "./state/editor";
 import type { Files } from "./state/files";
@@ -31,6 +31,7 @@ export interface AppContext {
   setPageDialog: (open: boolean) => void;
   setStyleDialog: (open: boolean) => void;
   setChangeDialog: (open: boolean) => void;
+  setGuitarDialog: (open: boolean) => void;
   ed: Editor;
   files: Files;
   assistant: Assistant;
@@ -131,7 +132,7 @@ const SWINGS = [
   [120, 66, "Semicorcheas, atresillado (66 %)"],
 ] as const;
 
-export function createAppCommands({ ed, files, assistant, fret, text, playback, zoom, setZoom, panel, setPanel, setHelp, setMeasureDialog, setScoreDialog, setPageDialog, setStyleDialog, setChangeDialog, midi }: AppContext) {
+export function createAppCommands({ ed, files, assistant, fret, text, playback, zoom, setZoom, panel, setPanel, setHelp, setMeasureDialog, setScoreDialog, setPageDialog, setStyleDialog, setChangeDialog, setGuitarDialog, midi }: AppContext) {
   const hasScore = () => !!ed.score();
   const guarded = (action: () => unknown) => () => files.guard(action);
   const curBend = () => {
@@ -286,6 +287,15 @@ export function createAppCommands({ ed, files, assistant, fret, text, playback, 
 
   const tabCommands: Command[] = [
     { id: "tab.fret", label: "Entrada por traste", button: () => `Traste${fret.fretMode() ? ` · cuerda ${fret.fretString()}` : ""}`, title: "Entrada por traste (F2): ↑↓ elige la cuerda, 0–9 escribe el traste, [ ] duración, R silencio", keys: ["F2"], checked: fret.fretMode, run: fret.toggle },
+    {
+      id: "tab.setup", label: "Afinación y cejilla…", button: "Cejilla…", title: "Afinación de las cuerdas y cejilla del instrumento del cursor",
+      enabled: () => {
+        const s = ed.score();
+        const p = s?.parts[ed.cursor().part];
+        return !!p && !p.percussion && instruments(s!).some((r) => r.length === 1 && r[0] === ed.cursor().part);
+      },
+      run: () => setGuitarDialog(true),
+    },
     { id: "tab.hammer", label: "Ligado (H/P)", button: "H/P", title: "Ligado: martillo (H) si la siguiente nota es más aguda, tirón (P) si es más grave", enabled: () => !!fret.tuning(), checked: () => !!fret.tuning() && fret.currentTech() === "hammer", run: () => fret.setTech("hammer") },
     { id: "tab.slide", label: "Deslizamiento", button: "Desliz.", title: "Deslizamiento hasta la siguiente nota", enabled: () => !!fret.tuning(), checked: () => !!fret.tuning() && fret.currentTech() === "slide", run: () => fret.setTech("slide") },
     ...[1, 2, 3, 4].map((n): Command => ({ id: `tab.bend.${n}`, label: `Bending de ${BENDS[n]}`, button: `${["", "½", "1", "1½", "2"][n]}↗`, title: `Bending de ${BENDS[n]}`, enabled: () => !!fret.tuning(), checked: () => !!fret.tuning() && curBend() === n, run: () => fret.setTech({ bend: n }) })),

@@ -7,7 +7,7 @@ import { ORNAMENT_GLYPH } from "./glyphs";
 import { baseOf, lyricWidth, LYRIC_LINE, SP, STAFF_H, staffIdx, tabHeight, TAB_LYRIC_DY, type LayoutResult, type LEvent, type LLane, type LMeasure, type LSystem } from "./layout";
 import { pageDrop } from "./paginate";
 import { placeRow, Skyline, type Wanted } from "./skyline";
-import { chordName, changeAt, clefAt, instruments, JUMP_TEXT, keyAt, transposeAt, measureLen, measureNumber, notatedTicks, showsNumber, voiceEvents, type Score, type Spanner, type SpPos } from "./types";
+import { chordName, changeAt, clefAt, instruments, JUMP_TEXT, keyAt, transposeAt, measureLen, measureNumber, notatedTicks, showsNumber, voiceEvents, partLabel, type Score, type Spanner, type SpPos } from "./types";
 
 /** Names of the things that can be moved. */
 export const keys = {
@@ -191,7 +191,7 @@ export function engrave(score: Score, layout: LayoutResult): LayoutResult {
       // the treble clef reaches past the staff
       if (!part.percussion && clefAt(part, first.index, 0).startsWith("treble")) sky.add(first.x + 4, first.x + 30, -13, STAFF_H + 14);
       // the instrument name, where `ScoreView` writes it
-      if (!part.joined && (si === 0 || instruments(score).length > 1)) sky.add(first.x + 4, first.x + 6 + (changeAt(part, first.index)?.name ?? part.name).length * 5, -29, -18);
+      if (!part.joined && (si === 0 || instruments(score).length > 1)) sky.add(first.x + 4, first.x + 6 + (si === 0 ? partLabel(part, first.index) : changeAt(part, first.index)?.name ?? part.name).length * 5, -29, -18);
     });
     if (si === 0 && score.composer) {
       const right = layout.width - (layout.right ?? 30) - 10;

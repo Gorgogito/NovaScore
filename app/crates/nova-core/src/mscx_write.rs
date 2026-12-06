@@ -110,9 +110,11 @@ fn generated_instrument(p: &Part, name: &str) -> String {
         return DRUMSET.replace("<longName>Drum Kit</longName>", &format!("<longName>{}</longName>", esc(name)))
             .replace("<trackName>Drum Kit</trackName>", &format!("<trackName>{}</trackName>", esc(name)));
     }
+    // MuseScore wants the strings as they are written (see the reader)
+    let chromatic = p.transpose.map_or(0, |t| t.chromatic as i32);
     let strings = p.tuning.as_ref().map_or(String::new(), |t| {
-        let list: String = t.iter().map(|m| format!("
-          <string>{m}</string>")).collect();
+        let list: String = t.iter().map(|&m| format!("
+          <string>{}</string>", (m as i32 - chromatic).clamp(0, 127))).collect();
         format!("
         <StringData>
           <frets>25</frets>{list}
@@ -957,6 +959,22 @@ pub fn export_mscx(score: &Score) -> String {
             }
             for v in 0..m.voice_count() {
                 let Some(evs) = m.voice(v) else { continue };
+                // The capo: a mark on the first note or rest of the staff. The tablature twin carries it unseen.
+                let with_capo: Vec<Event>;
+                let evs: &[Event] = if part.capo > 0 && mi == 0 && v == 0 && !evs.is_empty() {
+                    let mut owned = evs.to_vec();
+                    let hide = if part.tab_staff && !part.tab_only { "<visible>0</visible>" } else { "" };
+                    let xml = format!("<Capo>
+            <fretPosition>{}</fretPosition>
+            {hide}<style>staff</style>
+            <text>Cejilla {}</text>
+            </Capo>", part.capo, part.capo);
+                    owned[0].extras.insert(0, Extra { place: ExtraPlace::Before, xml });
+                    with_capo = owned;
+                    &with_capo
+                } else {
+                    evs
+                };
                 // Cifrado: un <Harmony> antes del evento que suena en el tick del acorde (el primer pentagrama, primera voz).
                 let with_chords: Vec<Event>;
                 let evs: &[Event] = if pi == 0 && v == 0 && score.chords.iter().any(|c| c.measure == mi) {

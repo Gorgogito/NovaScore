@@ -4,7 +4,7 @@ import { api } from "../api";
 import { KEY_NAMES } from "../constants";
 import { FAMILIES, INSTRUMENTS, stavesOf } from "../instruments";
 import type { Editor } from "../state/editor";
-import { OCTAVE_BELOW, TUNINGS } from "../tab";
+import { OCTAVE_BELOW, presetOf, TUNING_PRESETS, TUNINGS } from "../tab";
 import { families, instruments, Part, type GroupKind } from "../types";
 
 /** The catalog by families, for a `<select>` whose values are positions in `INSTRUMENTS`. */
@@ -40,7 +40,7 @@ export function SidePanel(props: { ed: Editor }) {
     const ins = INSTRUMENTS[k];
     if (!ins) return;
     const sameStaves = stavesOf(ins).length === staves;
-    await run(api.updatePart(head, { program: ins.program, percussion: ins.percussion ?? false, transpose: ins.transpose ?? null, ...(sameStaves ? { clef: ins.clef } : {}), ...(staves === 1 ? { tuning: ins.tuning ?? null } : {}) }));
+    await run(api.updatePart(head, { program: ins.program, percussion: ins.percussion ?? false, transpose: ins.transpose ?? null, ...(ins.tuning ? {} : { capo: 0 }), ...(sameStaves ? { clef: ins.clef } : {}), ...(staves === 1 ? { tuning: ins.tuning ?? null } : {}) }));
     if (sameStaves) for (let s = 1; s < staves; s++) await run(api.updatePart(head + s, { clef: stavesOf(ins)[s] }));
   };
   const split = async (head: number, staves: number) => {
@@ -91,7 +91,7 @@ export function SidePanel(props: { ed: Editor }) {
                     onClick={(e) => e.stopPropagation()}
                     onChange={(e) => { const v = Number(e.currentTarget.value); const only = v >= 10; const k = only ? v - 10 : v; run(api.updatePart(i, k >= 0 ? { tuning: TUNINGS[k].strings, tab_only: only, ...(TUNINGS[k].octave && !p().transpose ? { transpose: OCTAVE_BELOW } : {}) } : { tuning: null, tab_only: false })); }}
                   >
-                    <option value="-1">{p().tuning && TUNINGS.findIndex((t) => t.strings.join() === p().tuning!.join()) < 0 ? "Tablatura (afinación propia)" : "Sin tablatura"}</option>
+                    <option value="-1">{p().tuning && TUNINGS.findIndex((t) => t.strings.join() === p().tuning!.join()) < 0 ? `Tablatura: ${TUNING_PRESETS[presetOf(p().tuning!)]?.name ?? "afinación propia"}` : "Sin tablatura"}</option>
                     <For each={TUNINGS}>{(t, k) => <option value={k()}>Tablatura: {t.name}</option>}</For>
                     <For each={TUNINGS}>{(t, k) => <option value={10 + k()}>Solo tablatura: {t.name}</option>}</For>
                   </select>

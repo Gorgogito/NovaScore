@@ -40,7 +40,7 @@ export function buildMenus(registry: Registry): Menu[] {
         "instrument.change",
         { label: "Plicas y vigas", items: ["stem.flip", "stem.up", "stem.down", "stem.auto", S, ...group("beam.")] },
         { label: "Notación cruzada", items: ["staff.up", "staff.down"] },
-        { label: "Tablatura", items: ["tab.fret", "tab.hammer", "tab.slide", ...group("tab.bend.")] },
+        { label: "Tablatura", items: ["tab.setup", "tab.fret", "tab.hammer", "tab.slide", ...group("tab.bend.")] },
       ],
     },
     {

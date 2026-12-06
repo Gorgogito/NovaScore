@@ -19,6 +19,7 @@ import { HelpDialog } from "./ui/HelpDialog";
 import { MeasureDialog } from "./ui/MeasureDialog";
 import { ScoreDialog } from "./ui/ScoreDialog";
 import { PageDialog } from "./ui/PageDialog";
+import { GuitarDialog } from "./ui/GuitarDialog";
 import { StyleDialog } from "./ui/StyleDialog";
 import { InstrumentChangeDialog } from "./ui/InstrumentChangeDialog";
 import { open, save } from "@tauri-apps/plugin-dialog";
@@ -43,26 +44,28 @@ export default function App() {
   const [measureDialog, setMeasureDialog] = createSignal(false);
   const [scoreDialog, setScoreDialog] = createSignal(false);
   const [pageDialog, setPageDialog] = createSignal(false);
+  const [guitarDialog, setGuitarDialog] = createSignal(false);
   const [styleDialog, setStyleDialog] = createSignal(false);
   const [changeDialog, setChangeDialog] = createSignal(false);
   const scoreData = (s: Score) => ({ title: s.title, composer: s.composer, subtitle: s.subtitle ?? "", lyricist: s.lyricist ?? "", copyright: s.copyright ?? "" });
   /** Something else has the focus: what is played must not end up in the score. */
-  const busy = () => !!(measureDialog() || scoreDialog() || pageDialog() || styleDialog() || changeDialog() || help() || !ed.score() || files.modalOpen() || assistant.issues() || ["INPUT", "SELECT"].includes(document.activeElement?.tagName ?? ""));
+  const busy = () => !!(measureDialog() || scoreDialog() || pageDialog() || styleDialog() || changeDialog() || guitarDialog() || help() || !ed.score() || files.modalOpen() || assistant.issues() || ["INPUT", "SELECT"].includes(document.activeElement?.tagName ?? ""));
   const midi = createMidi(ed, playback, busy);
-  const ctx: AppContext = { midi, ed, files, assistant, fret, text, playback, zoom, setZoom, panel, setPanel, help, setHelp, measureDialog, setMeasureDialog, scoreDialog, setScoreDialog, setChangeDialog, setPageDialog, setStyleDialog };
+  const ctx: AppContext = { midi, ed, files, assistant, fret, text, playback, zoom, setZoom, panel, setPanel, help, setHelp, measureDialog, setMeasureDialog, scoreDialog, setScoreDialog, setChangeDialog, setPageDialog, setStyleDialog, setGuitarDialog };
   const registry = createAppCommands(ctx);
   const menus = buildMenus(registry);
   const { Cell } = createCommandControls(registry);
 
   // ---- keyboard ----------------------------------------------------------
   const onKey = async (e: KeyboardEvent) => {
-    if (measureDialog() || scoreDialog() || pageDialog() || styleDialog() || changeDialog()) {
+    if (measureDialog() || scoreDialog() || pageDialog() || styleDialog() || changeDialog() || guitarDialog()) {
       if (e.key === "Escape") {
         setStyleDialog(false);
         setPageDialog(false);
         setMeasureDialog(false);
         setScoreDialog(false);
         setChangeDialog(false);
+        setGuitarDialog(false);
       }
       return;
     }
@@ -209,6 +212,22 @@ export default function App() {
             setStyleDialog(false);
             const path = await save({ filters: [{ name: "Estilo de MuseScore", extensions: ["mss"] }], defaultPath: "estilo.mss" });
             if (path) await api.saveStyle(path).catch((e) => ed.setStatus(String(e)));
+          }}
+        />
+      </Show>
+      <Show when={guitarDialog() && ed.score()?.parts[ed.cursor().part]}>
+        <GuitarDialog
+          part={ed.score()!.parts[ed.cursor().part].name}
+          tuning={ed.score()!.parts[ed.cursor().part].tuning}
+          capo={ed.score()!.parts[ed.cursor().part].capo ?? 0}
+          onCancel={() => setGuitarDialog(false)}
+          onApply={(tuning, capo, keepFrets) => {
+            const i = ed.cursor().part;
+            const p = ed.score()!.parts[i];
+            setGuitarDialog(false);
+            // nothing changed: no undo step and no unsaved mark
+            if ((p.tuning ?? []).join() === (tuning ?? []).join() && (p.capo ?? 0) === capo) return;
+            void ed.run(api.setGuitar(i, tuning, capo, keepFrets));
           }}
         />
       </Show>

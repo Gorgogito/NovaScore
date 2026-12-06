@@ -221,6 +221,8 @@ export interface Part {
   transpose?: Transpose;
   /** Tablature: open strings (sounding MIDI pitch) of the instrument; a tab staff is drawn under the staff. */
   tuning?: number[];
+  /** Fret of the capo: what is written sounds that much higher. */
+  capo?: number;
   /** With a tuning: only the tablature is drawn (no standard staff). */
   tab_only?: boolean;
   /** Own key signature (concert key): the part does not follow the key of the score. */
@@ -400,6 +402,9 @@ export const partView = (s: Score, staves: number[]): Score => {
 };
 
 /** The staves (part indices) of every instrument, in order. */
+/** What is written over a part: its instrument's name and, if there is one, the capo. */
+export const partLabel = (part: Part, measure: number): string => (changeAt(part, measure)?.name ?? part.name) + (part.capo ? ` · Cejilla en el traste ${part.capo}` : "");
+
 export const instruments = (s: Pick<Score, "parts">): number[][] => {
   const out: number[][] = [];
   s.parts.forEach((p, i) => (p.joined && out.length ? out[out.length - 1].push(i) : out.push([i])));
