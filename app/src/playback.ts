@@ -2,7 +2,7 @@ import { MIDIControllers } from "spessasynth_core";
 import { WorkletSynthesizer } from "spessasynth_lib";
 import processorUrl from "spessasynth_lib/dist/spessasynth_processor.min.js?url";
 import type { Playback } from "./api";
-import { mixer, plan, type PassageOptions } from "./transport";
+import { mixer, plan, type PassageOptions, messages } from "./transport";
 import type { Score } from "./types";
 
 export const SOUNDFONT_URL = "/soundfonts/MuseScore_General.sf3";
@@ -141,7 +141,9 @@ export class Player {
         while (next < events.length && base + events[next].at <= horizon) {
           const e = events[next++];
           const time = t0 + base + e.at;
-          if (out) batch.push([when(time), e.program !== undefined ? [0xc0 | e.ch, e.program] : e.pedal !== undefined ? [0xb0 | e.ch, 64, e.pedal] : [(e.on ? 0x90 : 0x80) | e.ch, e.midi, e.vel]]);
+          if (out) batch.push(...messages(e).map((m): [number, number[]] => [when(time), m]));
+          else if (e.wheel !== undefined) synth.pitchWheel(e.ch, e.wheel, { time });
+          else if (e.range !== undefined) for (const [, controller, value] of messages(e)) synth.controllerChange(e.ch, controller as 7, value, { time });
           else if (e.program !== undefined) synth.programChange(e.ch, e.program, { time });
           else if (e.pedal !== undefined) synth.controllerChange(e.ch, MIDIControllers.sustainPedal, e.pedal, { time });
           else if (e.on) synth.noteOn(e.ch, e.midi, e.vel, { time });
@@ -220,7 +222,10 @@ export class Player {
     // releases what the device holds and forgets what was still to come
     void this.session?.out.stop(this.session.id);
     this.session = null;
-    for (const ch of this.channels) this.synth?.controllerChange(ch, MIDIControllers.sustainPedal, 0);
+    for (const ch of this.channels) {
+      this.synth?.controllerChange(ch, MIDIControllers.sustainPedal, 0);
+      this.synth?.pitchWheel(ch, 8192);
+    }
     this.synth?.stopAll(true);
     // beats already scheduled must not be heard after stopping
     for (const tone of this.clicks) tone.disconnect();

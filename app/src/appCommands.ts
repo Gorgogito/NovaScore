@@ -4,7 +4,7 @@ import { MIDI_MAX, type MidiInput } from "./state/midiTypes";
 import { api } from "./api";
 import { Command, createRegistry } from "./commands";
 import { BASE, DUR_LABEL, KEY_NAMES, LETTER_STEP, TIME_SIGS } from "./constants";
-import { instruments, clefAt, ArticKind, BeamMode, Numbering, BarlineKind, BreathKind, EffectKind, EventData, FermataKind, GraceKind, HoldKind, DYNAMICS, Jump, JUMP_TEXT, keyAt, SpannerKind, swingAt, tempoMarkAt, timeAt } from "./types";
+import { instruments, clefAt, ArticKind, BeamMode, Numbering, BarlineKind, BreathKind, EffectKind, EventData, GuitarKind, FermataKind, GraceKind, HoldKind, DYNAMICS, Jump, JUMP_TEXT, keyAt, SpannerKind, swingAt, tempoMarkAt, timeAt } from "./types";
 import type { Assistant } from "./state/assistant";
 import type { Editor } from "./state/editor";
 import type { Files } from "./state/files";
@@ -103,6 +103,21 @@ const hasEffect = (e: EventData | undefined, kind: EffectKind): boolean => {
   if (kind.startsWith("gliss")) return e.gliss === (kind === "gliss" ? "straight" : "wavy");
   const n = Number(kind.slice(-1));
   return !!e.tremolo && (kind.startsWith("pair") ? "pair" in e.tremolo && e.tremolo.pair === n : "single" in e.tremolo && e.tremolo.single === n);
+};
+const GUITAR_MARKS: [GuitarKind, button: string, label: string, title: string][] = [
+  ["release", "↗↘", "Bend y soltar", "La cuerda sube y vuelve (pone un bending de tono completo si no lo había)"],
+  ["prebend", "↑", "Pre-bend", "La cuerda se estira antes de pulsarla"],
+  ["prerelease", "↑↘", "Pre-bend y soltar", "Estirada antes de pulsarla y soltada después"],
+  ["vibrato", "∿", "Vibrato", "Vibrato de guitarra en las notas seleccionadas"],
+  ["palmmute", "P.M.", "Palm mute", "Apagado con la palma en las notas seleccionadas"],
+  ["letring", "let ring", "Let ring (dejar sonar)", "Las notas seleccionadas siguen sonando hasta el final del pasaje"],
+  ["dead", "✕", "Nota muerta", "Golpe sobre la cuerda apagada, sin altura"],
+  ["harmonic", "⟨12⟩", "Armónico natural", "Trastes 5, 7, 12, 19 y 24: la nota pasa a ser la que suena"],
+];
+const hasGuitar = (e: EventData | undefined, kind: GuitarKind): boolean => {
+  const g = e?.guitar;
+  if (kind === "release" || kind === "prebend" || kind === "prerelease") return typeof e?.tech === "object" && g?.bend === (kind === "prerelease" ? "prebendrelease" : kind);
+  return !!(kind === "palmmute" ? g?.palm_mute : kind === "letring" ? g?.let_ring : g?.[kind]);
 };
 const LINES: [SpannerKind, button: string, label: string, title: string][] = [
   ["ottava8va", "8va", "Octava alta (8va)", "8va: suena una octava más alta que lo escrito"], ["ottava8vb", "8vb", "Octava baja (8vb)", "8vb: suena una octava más baja que lo escrito"],
@@ -298,6 +313,10 @@ export function createAppCommands({ ed, files, assistant, fret, text, playback, 
     },
     { id: "tab.hammer", label: "Ligado (H/P)", button: "H/P", title: "Ligado: martillo (H) si la siguiente nota es más aguda, tirón (P) si es más grave", enabled: () => !!fret.tuning(), checked: () => !!fret.tuning() && fret.currentTech() === "hammer", run: () => fret.setTech("hammer") },
     { id: "tab.slide", label: "Deslizamiento", button: "Desliz.", title: "Deslizamiento hasta la siguiente nota", enabled: () => !!fret.tuning(), checked: () => !!fret.tuning() && fret.currentTech() === "slide", run: () => fret.setTech("slide") },
+    ...GUITAR_MARKS.map(([kind, button, label, title]): Command => ({
+      id: `tab.${kind}`, label, button, title, enabled: () => !!fret.tuning(),
+      checked: () => !!fret.tuning() && hasGuitar(ed.cursorEvent(), kind), run: () => ed.toggleGuitar(kind),
+    })),
     ...[1, 2, 3, 4].map((n): Command => ({ id: `tab.bend.${n}`, label: `Bending de ${BENDS[n]}`, button: `${["", "½", "1", "1½", "2"][n]}↗`, title: `Bending de ${BENDS[n]}`, enabled: () => !!fret.tuning(), checked: () => !!fret.tuning() && curBend() === n, run: () => fret.setTech({ bend: n }) })),
   ];
 

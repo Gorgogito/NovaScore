@@ -2,7 +2,7 @@
  *  `tests/audioExport.test.ts` can listen to it with plain Node. */
 import { audioToWav, SoundBankLoader, SpessaSynthProcessor } from "spessasynth_core";
 import type { Playback } from "./api";
-import { mixer, plan } from "./transport.ts";
+import { mixer, plan, messages } from "./transport.ts";
 import type { Score } from "./types.ts";
 
 export const SAMPLE_RATE = 44100;
@@ -42,7 +42,9 @@ export async function renderAudio(banks: ArrayBuffer[], score: Score, playback: 
     for (; next < events.length && sample(events[next].at) <= pos; next++) {
       const e = events[next];
       channel(e.ch);
-      if (e.program !== undefined) synth.programChange(e.ch, e.program);
+      if (e.wheel !== undefined) synth.pitchWheel(e.ch, e.wheel);
+      else if (e.range !== undefined) for (const [, controller, value] of messages(e)) synth.controllerChange(e.ch, controller as 7, value);
+      else if (e.program !== undefined) synth.programChange(e.ch, e.program);
       else if (e.pedal !== undefined) synth.controllerChange(e.ch, 64, e.pedal);
       else if (e.on) synth.noteOn(e.ch, e.midi, e.vel);
       else synth.noteOff(e.ch, e.midi);

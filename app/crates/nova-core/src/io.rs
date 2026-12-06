@@ -83,6 +83,35 @@ fn play_offsets(score: &Score, order: &[usize]) -> Vec<u32> {
     off
 }
 
+/// How long a dead note is heard.
+const DEAD_TICKS: u32 = 60;
+
+/// Stretches of playing time, `(start, end)`, where the notes of a part are left to ring: events marked so, one after
+/// another in a voice.
+fn let_ring_spans(score: &Score, part: &Part, order: &[usize], offsets: &[u32]) -> Vec<(u32, u32)> {
+    let mut out = Vec::new();
+    for voice in 0..MAX_VOICES {
+        let mut open: Option<(u32, u32)> = None;
+        for (k, &mi) in order.iter().enumerate() {
+            let events = part.measures.get(mi).and_then(|m| m.voice(voice)).map_or(&[][..], |v| &v[..]);
+            for e in events {
+                if e.guitar.let_ring {
+                    let end = offsets[k] + e.start + e.ticks;
+                    open = Some((open.map_or(offsets[k] + e.start, |o| o.0), end));
+                } else {
+                    out.extend(open.take());
+                }
+            }
+            // a measure without the voice ends the passage
+            if events.is_empty() && open.is_some_and(|o| o.1 < offsets[k] + score.measure_len(mi)) {
+                out.extend(open.take());
+            }
+        }
+        out.extend(open);
+    }
+    out
+}
+
 /// Pitch a trill alternates with: the next note of the major scale of the key above `midi`.
 fn trill_upper(midi: i32, fifths: i8) -> i32 {
     let tonic = (fifths as i32 * 7).rem_euclid(12);
@@ -206,7 +235,18 @@ pub fn sounds(score: &Score) -> Vec<Sound> {
                                     let vel = (velocity.at(abs) + boost).clamp(1, 127) as u8;
                                     out.push(Sound { part: pi, channel: chans[pi], start: play + lead, ticks: e.ticks - lead, midi, velocity: vel });
                                     written_at.push((abs, voice));
-                                    let gate = e.articulations.iter().map(|a| a.gate()).fold(1.0, f64::min);
+                                    let mut gate = e.articulations.iter().map(|a| a.gate()).fold(1.0, f64::min);
+                                    // a stopped string is a click; a muted one dies early
+                                    if e.guitar.dead {
+                                        gate = gate.min(DEAD_TICKS as f64 / (e.ticks - lead).max(1) as f64);
+                                    } else if e.guitar.palm_mute {
+                                        gate = gate.min(0.5);
+                                    }
+                                    if e.guitar.dead || e.guitar.palm_mute {
+                                        if let Some(sound) = out.last_mut() {
+                                            sound.velocity = ((sound.velocity as u32 * 4 / 5) as u8).max(1);
+                                        }
+                                    }
                                     if gate < 1.0 {
                                         gates.push((out.len() - 1, e.ticks - lead, gate));
                                     }
@@ -275,6 +315,17 @@ pub fn sounds(score: &Score) -> Vec<Sound> {
             }
         }
       }
+    }
+    // Let ring: the string keeps sounding until the passage marked so ends, or it is struck again.
+    for (pi, part) in score.parts.iter().enumerate() {
+        for (from, to) in let_ring_spans(score, part, &order, &offsets) {
+            let struck: Vec<(i32, u32)> = out.iter().filter(|s| s.part == pi).map(|s| (s.midi, s.start)).collect();
+            for s in out.iter_mut().filter(|s| s.part == pi && s.start >= from && s.start < to) {
+                let again = struck.iter().filter(|&&(m, at)| m == s.midi && at > s.start).map(|&(_, at)| at).min().unwrap_or(to);
+                let until = to.min(again).min(s.start + PPQ * 16);
+                s.ticks = s.ticks.max(until - s.start);
+            }
+        }
     }
     // Staccato and friends shorten notes, except those joined by a tie.
     let mut gate_of: std::collections::HashMap<(usize, u32, i32), u32> = Default::default();
@@ -603,6 +654,7 @@ pub fn export_midi(score: &Score) -> Vec<u8> {
     out.extend(track(t0));
 
     let all = sounds(score);
+    let bends = crate::guitar::pitch_bends(score);
     let chans = score.midi_channels();
     for (pi, part) in score.parts.iter().enumerate() {
         let ch = chans[pi];
@@ -612,6 +664,11 @@ pub fn export_midi(score: &Score) -> Vec<u8> {
         }
         for pe in programs(score).iter().filter(|e| e.part == pi && e.at > 0) {
             evs.push((pe.at, 3, pe.program as i32));
+        }
+        let wheel: Vec<_> = bends.iter().filter(|e| e.part == pi).collect();
+        for e in &wheel {
+            // after the notes that end here and before the ones that start
+            evs.push((e.at, 0, 1000 + crate::guitar::wheel(e.cents) as i32));
         }
         let mut vels: std::collections::HashMap<(u32, i32), u8> = Default::default();
         for s in all.iter().filter(|s| s.part == pi) {
@@ -640,11 +697,23 @@ pub fn export_midi(score: &Score) -> Vec<u8> {
                 d.extend([0xb0 | ch, controller, value & 0x7f]);
             }
         }
+        if !wheel.is_empty() {
+            // how far the wheel reaches (registered parameter 0)
+            for (controller, value) in [(101, 0), (100, 0), (6, crate::guitar::BEND_RANGE as u8), (38, 0)] {
+                vlq(&mut d, 0);
+                d.extend([0xb0 | ch, controller, value]);
+            }
+        }
         let mut last = 0;
         for (t, on, midi) in evs {
             let vel = vels.get(&(t, midi)).copied().unwrap_or(80) & 0x7f;
             vlq(&mut d, t - last);
             last = t;
+            if on == 0 && midi >= 1000 {
+                let value = (midi - 1000) as u16;
+                d.extend([0xe0 | ch, (value & 0x7f) as u8, (value >> 7) as u8]);
+                continue;
+            }
             if on == 2 {
                 d.extend([0xb0 | ch, 64, midi as u8]); // sustain pedal; `midi` carries the value
                 continue;
@@ -1305,7 +1374,13 @@ pub fn export_musicxml(score: &Score) -> String {
                             if tie_start {
                                 s.push_str("<tie type=\"start\"/>");
                             }
-                            let _ = write!(s, "<voice>{}</voice><type>{}</type>{}{}{stem}{}", v + 1, type_name(base), "<dot/>".repeat(dot), tmod, if k == 0 { beam } else { "" });
+                            // a stopped string has a cross for a head, a harmonic a diamond
+                            let head = match (part.tuning.is_some() && !part.percussion, e.guitar.dead, e.guitar.harmonic) {
+                                (true, true, _) => "<notehead>x</notehead>",
+                                (true, false, true) => "<notehead>diamond</notehead>",
+                                _ => "",
+                            };
+                            let _ = write!(s, "<voice>{}</voice><type>{}</type>{}{}{stem}{head}{}", v + 1, type_name(base), "<dot/>".repeat(dot), tmod, if k == 0 { beam } else { "" });
                             let artics: String = if k == 0 && e.articulations.iter().any(|a| !a.is_ornament()) {
                                 let inner: String = e
                                     .articulations
@@ -1606,10 +1681,60 @@ fn xml_tech(e: &Event, prev: Option<&Event>, next: Option<&Event>) -> String {
                 out.push_str("<slide type=\"start\" number=\"1\" line-type=\"solid\"/>");
             }
         }
-        Some(Tech::Bend(n)) => out.push_str(&format!("<bend><bend-alter>{n}</bend-alter></bend>")),
+        Some(Tech::Bend(n)) => {
+            use crate::guitar::BendShape;
+            let up = |extra: &str| format!("<bend><bend-alter>{n}</bend-alter>{extra}</bend>");
+            let down = format!("<bend><bend-alter>-{n}</bend-alter><release/></bend>");
+            match e.guitar.bend {
+                BendShape::Bend => out.push_str(&up("")),
+                BendShape::Release => out.push_str(&(up("") + &down)),
+                BendShape::PreBend => out.push_str(&up("<pre-bend/>")),
+                BendShape::PreBendRelease => out.push_str(&(up("<pre-bend/>") + &down)),
+            }
+        }
         None => {}
     }
+    if e.guitar.harmonic {
+        out.push_str("<harmonic><natural/></harmonic>");
+    }
+    for (on, name) in [(e.guitar.vibrato, "vibrato"), (e.guitar.palm_mute, "palm mute"), (e.guitar.let_ring, "let ring")] {
+        if on {
+            out.push_str(&format!("<other-technical>{name}</other-technical>"));
+        }
+    }
     out
+}
+
+/// What a guitarist does to a `<note>` besides its `Tech`.
+fn xml_guitar_of(el: &roxmltree::Node) -> crate::guitar::GuitarFx {
+    use crate::guitar::BendShape;
+    let mut fx = crate::guitar::GuitarFx::default();
+    fx.dead = el.children().any(|c| c.has_tag_name("notehead") && c.text().map(str::trim) == Some("x"));
+    let Some(t) = el.descendants().find(|c| c.has_tag_name("technical")) else { return fx };
+    let (mut pre, mut release) = (false, false);
+    for c in t.children().filter(|c| c.is_element()) {
+        match c.tag_name().name() {
+            "bend" => {
+                pre |= c.children().any(|x| x.has_tag_name("pre-bend"));
+                release |= c.children().any(|x| x.has_tag_name("release"));
+            }
+            "harmonic" => fx.harmonic = !c.children().any(|x| x.has_tag_name("artificial")),
+            "other-technical" => match c.text().map(str::trim) {
+                Some("vibrato") => fx.vibrato = true,
+                Some("palm mute") => fx.palm_mute = true,
+                Some("let ring") => fx.let_ring = true,
+                _ => {}
+            },
+            _ => {}
+        }
+    }
+    fx.bend = match (pre, release) {
+        (false, false) => BendShape::Bend,
+        (false, true) => BendShape::Release,
+        (true, false) => BendShape::PreBend,
+        (true, true) => BendShape::PreBendRelease,
+    };
+    fx
 }
 
 /// Guitar technique that starts at a `<note>` (hammer-on, pull-off, slide or bend).
@@ -1668,6 +1793,7 @@ pub(crate) struct Raw {
     pub text: Option<String>,
     pub strings: Vec<u8>,
     pub tech: Option<Tech>,
+    pub guitar: crate::guitar::GuitarFx,
 }
 
 /// Turn raw per-voice events of one staff into measures: durations are snapped to standard
@@ -1692,7 +1818,7 @@ pub(crate) fn build_measures(voices: &[Vec<Vec<Raw>>], max_measures: usize, lens
                     let tuplet = r.tup.filter(|&(a, n, _)| tuplet_notated(r.ticks, a, n).map_or(false, valid_duration) && r.start + r.ticks <= mlen);
                     if let Some((a, n, gs)) = tuplet {
                         let content = if r.rest { Content::Rest } else { Content::note(r.pitches.clone(), r.tie) };
-                        events.push(Event { start: r.start, ticks: r.ticks, content, tuplet: Some(Tuplet { actual: a, normal: n, start: gs }), fermata: r.fermata, breath: r.breath, grace: r.grace.clone(), arpeggio: r.arpeggio, tremolo: r.tremolo, gliss: r.gliss, part_adjust: Vec::new(), cross: r.cross, stem: r.stem, beam: r.beam, system_text: r.system_text.clone(), expression: r.expression.clone(), extras: r.extras.clone(), dynamic: r.dynamic, articulations: r.articulations.clone(), lyrics: r.lyrics.clone(), text: r.text.clone(), strings: r.strings.clone(), tech: r.tech, adjust: r.adjust.clone() });
+                        events.push(Event { start: r.start, ticks: r.ticks, content, tuplet: Some(Tuplet { actual: a, normal: n, start: gs }), fermata: r.fermata, breath: r.breath, grace: r.grace.clone(), arpeggio: r.arpeggio, tremolo: r.tremolo, gliss: r.gliss, part_adjust: Vec::new(), cross: r.cross, stem: r.stem, beam: r.beam, system_text: r.system_text.clone(), expression: r.expression.clone(), extras: r.extras.clone(), dynamic: r.dynamic, articulations: r.articulations.clone(), lyrics: r.lyrics.clone(), text: r.text.clone(), strings: r.strings.clone(), tech: r.tech, guitar: r.guitar, adjust: r.adjust.clone() });
                         pos = r.start + r.ticks;
                         continue;
                     }
@@ -1712,6 +1838,7 @@ pub(crate) fn build_measures(voices: &[Vec<Vec<Raw>>], max_measures: usize, lens
                     ev.text = r.text.clone();
                     ev.strings = r.strings.clone();
                     ev.tech = r.tech;
+                    ev.guitar = r.guitar;
                     ev.fermata = r.fermata;
                     ev.breath = r.breath;
                     ev.grace = r.grace.clone();
@@ -1948,6 +2075,7 @@ pub fn import_musicxml(text: &str) -> Result<ImportReport, String> {
         let mut tab_staves: std::collections::HashSet<u32> = Default::default();
         let mut tab_strings: std::collections::HashMap<(usize, i64, i32), u8> = Default::default();
         let mut tab_techs: std::collections::HashMap<(usize, i64), Tech> = Default::default();
+        let mut tab_fx: std::collections::HashMap<(usize, i64), crate::guitar::GuitarFx> = Default::default();
         let first_staff_idx = staves.len();
         first_staves.insert(pid.clone(), first_staff_idx);
         // `<staves>` of the part
@@ -2346,6 +2474,10 @@ pub fn import_musicxml(text: &str) -> Result<ImportReport, String> {
                             if let Some(t) = xml_tech_of(&el) {
                                 tab_techs.entry((mi, start)).or_insert(t);
                             }
+                            let fx = xml_guitar_of(&el);
+                            if !fx.is_default() {
+                                tab_fx.entry((mi, start)).or_insert(fx);
+                            }
                             last_note = if chord { last_note } else { None };
                             continue;
                         }
@@ -2542,7 +2674,7 @@ pub fn import_musicxml(text: &str) -> Result<ImportReport, String> {
                                 adjust.push(Adjusted { of, how });
                             }
                         }
-                        ms[mi].push(Raw { cross, adjust, start: start.max(0) as u32, ticks: dur.max(0) as u32, pitches: pitch.into_iter().collect(), rest: rest || pitch.is_none(), tie, tup, extras: Vec::new(), dynamic: pending_dyn.remove(&staff), articulations, lyrics, text: pending_text.remove(&staff), strings: Vec::new(), tech: xml_tech_of(&el), fermata: el.descendants().find(|c| c.has_tag_name("fermata")).and_then(|f| Fermata::from_xml(f.text().unwrap_or("").trim())), breath: el.descendants().find_map(|c| if c.has_tag_name("breath-mark") { Some(Breath::Comma) } else if c.has_tag_name("caesura") { Some(Breath::Caesura) } else { None }), grace: pending_grace.remove(&(staff, vi)).filter(|_| !rest && pitch.is_some()).unwrap_or_default(), arpeggio: xml_arpeggio(&el), tremolo: el.descendants().find(|c| c.has_tag_name("tremolo")).and_then(|t| {
+                        ms[mi].push(Raw { cross, adjust, start: start.max(0) as u32, ticks: dur.max(0) as u32, pitches: pitch.into_iter().collect(), rest: rest || pitch.is_none(), tie, tup, extras: Vec::new(), dynamic: pending_dyn.remove(&staff), articulations, lyrics, text: pending_text.remove(&staff), strings: Vec::new(), tech: xml_tech_of(&el), guitar: xml_guitar_of(&el), fermata: el.descendants().find(|c| c.has_tag_name("fermata")).and_then(|f| Fermata::from_xml(f.text().unwrap_or("").trim())), breath: el.descendants().find_map(|c| if c.has_tag_name("breath-mark") { Some(Breath::Comma) } else if c.has_tag_name("caesura") { Some(Breath::Caesura) } else { None }), grace: pending_grace.remove(&(staff, vi)).filter(|_| !rest && pitch.is_some()).unwrap_or_default(), arpeggio: xml_arpeggio(&el), tremolo: el.descendants().find(|c| c.has_tag_name("tremolo")).and_then(|t| {
                             let n = t.text()?.trim().parse::<u8>().ok().filter(|n| (1..=3).contains(n))?;
                             match t.attribute("type") {
                                 Some("start") => Some(Tremolo::Pair(n)),
@@ -2611,8 +2743,21 @@ pub fn import_musicxml(text: &str) -> Result<ImportReport, String> {
             if part_capo > 0 {
                 staff_capo.insert(si, part_capo);
             }
+            // hi-hat crosses and violin harmonics are not guitar techniques
+            if part_tuning.is_none() || staves[si].3 {
+                for raw in staves[si].4.iter_mut().flat_map(|v| v.iter_mut().flatten()) {
+                    raw.guitar = Default::default();
+                }
+            }
             if let Some(tuning) = &part_tuning {
                 staff_tab.insert(si, tuning.clone());
+                if !tab_fx.is_empty() {
+                    for (mi, ms) in staves[si].4.iter_mut().flat_map(|v| v.iter_mut().enumerate()) {
+                        for raw in ms.iter_mut().filter(|r| !r.rest && r.guitar.is_default()) {
+                            raw.guitar = tab_fx.get(&(mi, raw.start as i64)).copied().unwrap_or_default();
+                        }
+                    }
+                }
                 if !tab_techs.is_empty() {
                     for (mi, ms) in staves[si].4.iter_mut().flat_map(|v| v.iter_mut().enumerate()) {
                         for raw in ms.iter_mut().filter(|r| !r.rest && r.tech.is_none()) {

@@ -82,6 +82,8 @@ impl State {
         for channel in (0..16).filter(|c| used & (1 << c) != 0) {
             self.deliver(&[0xb0 | channel, 64, 0]);
             self.deliver(&[0xb0 | channel, 123, 0]);
+            // a bend left half way would detune what is played next
+            self.deliver(&[0xe0 | channel, 0, 64]);
         }
         self.used = 0;
     }
@@ -303,7 +305,7 @@ mod tests {
         output.send(session, vec![(0.0, vec![0x92, 64, 90]), (5000.0, vec![0x92, 65, 90])]).unwrap();
         std::thread::sleep(Duration::from_millis(60));
         output.stop(session);
-        assert_eq!(messages(&received), [vec![0x92, 64, 90], vec![0x82, 64, 0], vec![0xb2, 64, 0], vec![0xb2, 123, 0]]);
+        assert_eq!(messages(&received), [vec![0x92, 64, 90], vec![0x82, 64, 0], vec![0xb2, 64, 0], vec![0xb2, 123, 0], vec![0xe2, 0, 64]]);
         // what the stopped playback still sends is ignored, and its stop does not touch the next one
         output.send(session, vec![(0.0, vec![0x90, 70, 90])]).unwrap();
         let next = output.start().unwrap();
@@ -311,7 +313,7 @@ mod tests {
         output.send(next, vec![(0.0, vec![0x90, 72, 90])]).unwrap();
         std::thread::sleep(Duration::from_millis(60));
         assert_eq!(messages(&received).last(), Some(&vec![0x90, 72, 90]));
-        assert_eq!(messages(&received).len(), 5);
+        assert_eq!(messages(&received).len(), 6);
     }
 
     #[test]

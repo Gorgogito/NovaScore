@@ -14,6 +14,24 @@ export interface Ev {
   /** Instead of a note: another sound for the channel, or a sustain pedal value (0-127). */
   program?: number;
   pedal?: number;
+  /** Pitch wheel position (14 bits, 8192 at rest). */
+  wheel?: number;
+  /** Semitones the pitch wheel reaches either way. */
+  range?: number;
+}
+
+/** Semitones of the wheel on the channels that bend (`nova_core::guitar::BEND_RANGE`). */
+export const BEND_RANGE = 12;
+export const wheelValue = (cents: number) => Math.max(0, Math.min(16383, 8192 + Math.trunc((cents * 8192) / (BEND_RANGE * 100))));
+
+/** The MIDI messages of an event, as a device takes them. */
+export function messages(e: Ev): number[][] {
+  if (e.program !== undefined) return [[0xc0 | e.ch, e.program]];
+  if (e.pedal !== undefined) return [[0xb0 | e.ch, 64, e.pedal]];
+  if (e.wheel !== undefined) return [[0xe0 | e.ch, e.wheel & 127, e.wheel >> 7]];
+  // registered parameter 0: how far the wheel reaches
+  if (e.range !== undefined) return [[101, 0], [100, 0], [6, e.range], [38, 0]].map(([c, v]) => [0xb0 | e.ch, c, v]);
+  return [[(e.on ? 0x90 : 0x80) | e.ch, e.midi, e.vel]];
 }
 
 export interface Click {
@@ -67,7 +85,7 @@ export function beats(score: Score, m: number): { tick: number; accent: boolean 
   return out;
 }
 
-export function plan(score: Score, { sounds, channels, pedals, programs = [], order, tempos }: Playback, { from, to, speed, countIn }: PassageOptions): Plan {
+export function plan(score: Score, { sounds, channels, pedals, bends = [], programs = [], order, tempos }: Playback, { from, to, speed, countIn }: PassageOptions): Plan {
   // Playing time: measures in the unfolded order (repeats and voltas), each as long as it is.
   const offsets: number[] = [];
   let acc = 0;
@@ -90,12 +108,20 @@ export function plan(score: Score, { sounds, channels, pedals, programs = [], or
   const length = sec(end);
 
   const events: Ev[] = [];
-  const control = (at: number, ch: number, what: { program?: number; pedal?: number }) => events.push({ at, on: false, ch, midi: 0, vel: 0, ...what });
+  const control = (at: number, ch: number, what: { program?: number; pedal?: number; wheel?: number; range?: number }) => events.push({ at, on: false, ch, midi: 0, vel: 0, ...what });
   // another instrument: the one in force at the start first, the later ones when they come
   score.parts.forEach((p, i) => {
     if (!p.percussion) control(0, channels[i], { program: p.program });
   });
   for (const p of programs) if (p.at < end) control(p.at <= base ? 0 : sec(p.at), p.channel, { program: p.program });
+
+  // Bends: the range of the wheel first, and the wheel at rest before anything sounds and when all is over.
+  const bent = new Set(bends.map((b) => b.channel));
+  for (const ch of bent) {
+    control(0, ch, { range: BEND_RANGE });
+    control(0, ch, { wheel: wheelValue(0) });
+  }
+  for (const b of bends) if (b.at >= base && b.at < end) control(sec(b.at), b.channel, { wheel: wheelValue(b.cents) });
 
   let tail = 0;
   for (const s of sounds) {

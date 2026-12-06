@@ -239,6 +239,36 @@ fn spell(midi: i32, tpc: Option<i32>) -> Pitch {
     Pitch::from_midi(midi, true)
 }
 
+/// A `<Bend>` of a note whose curve is one of those NovaScore draws: how far (semitones) and its shape.
+fn bend_of(n: Node) -> Option<(u8, crate::guitar::BendShape)> {
+    use crate::guitar::BendShape;
+    let points: Vec<(u32, u32)> = n
+        .children()
+        .filter(|c| c.has_tag_name("point"))
+        .map(|p| Some((p.attribute("time")?.parse().ok()?, p.attribute("pitch")?.parse().ok()?)))
+        .collect::<Option<_>>()?;
+    let top = points.iter().map(|p| p.1).max()?;
+    let semitones = u8::try_from(top / 50).ok().filter(|s| (1..=4).contains(s) && top % 50 == 0)?;
+    [BendShape::Bend, BendShape::Release, BendShape::PreBend, BendShape::PreBendRelease]
+        .into_iter()
+        .find(|s| s.curve().len() == points.len() && s.curve().iter().zip(&points).all(|(a, b)| a.0 == b.0 && a.1 * top == b.1))
+        .map(|s| (semitones, s))
+}
+
+/// The lines of a guitarist over some notes: palm mute, let ring and the guitar's vibrato.
+fn guitar_line(n: Node) -> Option<usize> {
+    if !n.has_tag_name("Spanner") {
+        return None;
+    }
+    match n.attribute("type") {
+        Some("PalmMute") => Some(0),
+        Some("LetRing") => Some(1),
+        // other kinds of vibrato are kept as they are
+        Some("Vibrato") if child(n, "Vibrato").is_none_or(|v| text_of(v, "subtype").is_none_or(|s| s == "guitarVibrato")) => Some(2),
+        _ => None,
+    }
+}
+
 /// (measures, ticks) of a MuseScore 4 `<location>`, relative to the element it belongs to.
 fn location_of(n: Node) -> (i32, i64) {
     let loc = child(n, "location");
@@ -853,6 +883,9 @@ pub fn import_mscx_styled(text: &str, style: Option<String>) -> Result<ImportRep
         let mut sp_open: HashMap<String, (SpannerKind, usize, (usize, i64), u8)> = HashMap::new();
         let mut sp_abs: Vec<(SpannerKind, usize, (usize, i64), (usize, i64), u8)> = Vec::new();
         let mut sp_rel: Vec<(SpannerKind, usize, (usize, i64), i32, i64, u8)> = Vec::new();
+        // (kind of guitar line, voice, start, end), positions as (measure, tick)
+        let mut guitar_spans: Vec<(usize, usize, (usize, i64), (i64, i64))> = Vec::new();
+        let fretted = staves[si].tuning.is_some() && !staves[si].percussion;
         let voices = &mut raw_staves[si];
 
         for (mi, me) in st.children().filter(|c| c.has_tag_name("Measure")).enumerate() {
@@ -1086,7 +1119,7 @@ pub fn import_mscx_styled(text: &str, style: Option<String>) -> Result<ImportRep
                         pending_stem = text_of(el, "StemDirection").and_then(|t| StemDir::from_name(&t));
                         native_hold = true;
                     }
-                    if preserve && plain_text.is_none() && !native_hold && !native_dyn && native_text.is_none() && !native_harmony && native_barline.is_none() && !VOICE_SKIP.contains(&el.tag_name().name()) && !el.has_tag_name("voice") {
+                    if preserve && plain_text.is_none() && !native_hold && !native_dyn && native_text.is_none() && !native_harmony && native_barline.is_none() && !VOICE_SKIP.contains(&el.tag_name().name()) && !(fretted && guitar_line(el).is_some()) && !el.has_tag_name("voice") {
                         pending.push(Extra { place: ExtraPlace::Before, xml: src(el) });
                     }
                     match el.tag_name().name() {
@@ -1102,6 +1135,12 @@ pub fn import_mscx_styled(text: &str, style: Option<String>) -> Result<ImportRep
                         }
                         "endTuplet" => {
                             stack.pop();
+                        }
+                        "Spanner" if fretted && guitar_line(el).is_some() => {
+                            if let (Some(kind), Some(next)) = (guitar_line(el), child(el, "next")) {
+                                let (measures, ticks) = location_of(next);
+                                guitar_spans.push((kind, vi, (mi, pos), (mi as i64 + measures as i64, pos + ticks)));
+                            }
                         }
                         "Spanner" if matches!(el.attribute("type"), Some("HairPin") | Some("Ottava") | Some("Pedal") | Some("Trill") | Some("Volta") | Some("GradualTempoChange")) => {
                             if child(el, "next").is_some() {
@@ -1206,6 +1245,17 @@ pub fn import_mscx_styled(text: &str, style: Option<String>) -> Result<ImportRep
                                     (written * n_prod / a_prod).round() as i64
                                 }
                             };
+                            let mut guitar_fx = crate::guitar::GuitarFx::default();
+                            let mut bend_read: Option<u8> = None;
+                            if is_chord && fretted {
+                                for note in el.children().filter(|c| c.has_tag_name("Note")) {
+                                    if let Some((n, shape)) = child(note, "Bend").and_then(bend_of) {
+                                        (bend_read, guitar_fx.bend) = (Some(n), shape);
+                                    }
+                                    guitar_fx.dead |= int_of(note, "dead") == Some(1);
+                                    guitar_fx.harmonic |= text_of(note, "head").as_deref() == Some("diamond");
+                                }
+                            }
                             let mut pitches = Vec::new();
                             let mut note_strings: Vec<u8> = Vec::new();
                             let mut tie = false;
@@ -1230,14 +1280,24 @@ pub fn import_mscx_styled(text: &str, style: Option<String>) -> Result<ImportRep
                                 }
                                 for note in el.children().filter(|c| c.is_element() && c.has_tag_name("Note")) {
                                     let Some(midi) = int_of(note, "pitch") else { continue };
-                                    for c in note.children().filter(|c| c.is_element() && !NOTE_SKIP.contains(&c.tag_name().name())) {
+                                    // what was read into the guitar techniques is not kept besides
+                                    let read = |c: &Node| {
+                                        fretted
+                                            && match c.tag_name().name() {
+                                                "Bend" => bend_of(*c).is_some(),
+                                                "dead" => true,
+                                                "head" => matches!(c.text(), Some("diamond")) || (int_of(note, "dead") == Some(1) && c.text() == Some("cross")),
+                                                _ => false,
+                                            }
+                                    };
+                                    for c in note.children().filter(|c| c.is_element() && !NOTE_SKIP.contains(&c.tag_name().name()) && !read(c)) {
                                         extras.push(Extra { place: ExtraPlace::Note(midi as i32), xml: src(c) });
                                     }
                                 }
                             }
                             // guitar techniques of a tablature staff: a hammer-on or pull-off is a spanner of the chord, a slide a
                             // glissando of its note, a bend the text over it
-                            let mut tech_read: Option<Tech> = pending_bend.take().map(Tech::Bend);
+                            let mut tech_read: Option<Tech> = bend_read.or(pending_bend.take()).map(Tech::Bend);
                             if is_chord && staves[si].tab {
                                 if el.children().any(|c| c.has_tag_name("Spanner") && c.attribute("type") == Some("HammerOnPullOff") && child(c, "next").is_some()) {
                                     tech_read = Some(Tech::Hammer);
@@ -1306,7 +1366,7 @@ pub fn import_mscx_styled(text: &str, style: Option<String>) -> Result<ImportRep
                                 if !own.is_default() {
                                     adjust.push(Adjusted { of: Target::Note, how: own });
                                 }
-                                raws.push(Raw { cross: int_of(el, "move").or_else(|| int_of(el, "staffMove")).unwrap_or(0).clamp(-3, 3) as i8, adjust, start: pos.max(0) as u32, ticks: real.max(0) as u32, pitches, rest, tie, tup, extras, dynamic: pending_dyn.take(), articulations, strings: if staves[si].tab { note_strings } else { Vec::new() }, text: pending_text.take(), tech: tech_read, system_text: pending_system.take(), expression: pending_expression.take(), stem: text_of(el, "StemDirection").and_then(|t| StemDir::from_name(&t)).or(pending_stem.take()), beam: text_of(el, "BeamMode").and_then(|t| BeamMode::from_mscx(&t)), file_beam: None, fermata: pending_fermata.take().map(|f| f.0), breath: None, grace: Some(std::mem::take(&mut pending_grace)).filter(|_| !rest).unwrap_or_default(), arpeggio: el.children().find_map(|c| match native_effect(c) { Some(Native::Arpeggio(a)) => Some(a), _ => None }), tremolo: el.children().find_map(|c| match native_effect(c) { Some(Native::Tremolo(t)) => Some(t), _ => None }), gliss: el.children().filter(|c| c.has_tag_name("Note") && !staves[si].tab).flat_map(|note| note.children()).find(|c| c.has_tag_name("Spanner") && c.attribute("type") == Some("Glissando") && child(*c, "next").is_some()).map(|c| if child(c, "Glissando").and_then(|g| text_of(g, "subtype")).as_deref() == Some("1") { Gliss::Wavy } else { Gliss::Straight }), lyrics: if rest { Vec::new() } else { el.children().filter_map(|c| lyric_of(c)).map(|(mut l, ext)| { if ext > 0 { l.extend_to = Some(SpPos { measure: mi, tick: (pos + real + ext as i64).max(0) as u32 }); } l }).collect() } });
+                                raws.push(Raw { cross: int_of(el, "move").or_else(|| int_of(el, "staffMove")).unwrap_or(0).clamp(-3, 3) as i8, adjust, start: pos.max(0) as u32, ticks: real.max(0) as u32, pitches, rest, tie, tup, extras, dynamic: pending_dyn.take(), articulations, strings: if staves[si].tab { note_strings } else { Vec::new() }, text: pending_text.take(), tech: tech_read, guitar: guitar_fx, system_text: pending_system.take(), expression: pending_expression.take(), stem: text_of(el, "StemDirection").and_then(|t| StemDir::from_name(&t)).or(pending_stem.take()), beam: text_of(el, "BeamMode").and_then(|t| BeamMode::from_mscx(&t)), file_beam: None, fermata: pending_fermata.take().map(|f| f.0), breath: None, grace: Some(std::mem::take(&mut pending_grace)).filter(|_| !rest).unwrap_or_default(), arpeggio: el.children().find_map(|c| match native_effect(c) { Some(Native::Arpeggio(a)) => Some(a), _ => None }), tremolo: el.children().find_map(|c| match native_effect(c) { Some(Native::Tremolo(t)) => Some(t), _ => None }), gliss: el.children().filter(|c| c.has_tag_name("Note") && !staves[si].tab).flat_map(|note| note.children()).find(|c| c.has_tag_name("Spanner") && c.attribute("type") == Some("Glissando") && child(*c, "next").is_some()).map(|c| if child(c, "Glissando").and_then(|g| text_of(g, "subtype")).as_deref() == Some("1") { Gliss::Wavy } else { Gliss::Straight }), lyrics: if rest { Vec::new() } else { el.children().filter_map(|c| lyric_of(c)).map(|(mut l, ext)| { if ext > 0 { l.extend_to = Some(SpPos { measure: mi, tick: (pos + real + ext as i64).max(0) as u32 }); } l }).collect() } });
                             }
                             pos += real;
                         }
@@ -1329,6 +1389,20 @@ pub fn import_mscx_styled(text: &str, style: Option<String>) -> Result<ImportRep
         }
         // Resolve relative ends (MuseScore 4) into absolute positions.
         let len_at = |m: i64| -> i64 { meas_lens.get(m.max(0) as usize).copied().or(meas_lens.last().copied()).unwrap_or(1920) };
+        for (kind, vi, start, end) in guitar_spans {
+            for (mi, raws) in voices.get_mut(vi).into_iter().flat_map(|v| v.iter_mut().enumerate()) {
+                for r in raws.iter_mut().filter(|r| !r.rest) {
+                    let at = (mi, r.start as i64);
+                    if at >= start && (at.0 as i64, at.1) < end {
+                        match kind {
+                            0 => r.guitar.palm_mute = true,
+                            1 => r.guitar.let_ring = true,
+                            _ => r.guitar.vibrato = true,
+                        }
+                    }
+                }
+            }
+        }
         for (kind, vi, start, measures, ticks, endings) in sp_rel {
             let (mut m, mut t) = (start.0 as i64 + measures as i64, start.1 + ticks);
             while t > len_at(m) {
@@ -1403,6 +1477,7 @@ pub fn import_mscx_styled(text: &str, style: Option<String>) -> Result<ImportRep
     let mut tab_target: HashMap<usize, usize> = HashMap::new();
     let mut tab_maps: HashMap<usize, HashMap<(usize, u32, i32), u8>> = HashMap::new();
     let mut tech_maps: HashMap<usize, HashMap<(usize, u32), Tech>> = HashMap::new();
+    let mut fx_maps: HashMap<usize, HashMap<(usize, u32), crate::guitar::GuitarFx>> = HashMap::new();
     for (si, info) in staves.iter().enumerate() {
         if !info.tab {
             continue;
@@ -1416,6 +1491,9 @@ pub fn import_mscx_styled(text: &str, style: Option<String>) -> Result<ImportRep
                     for r in raws {
                         if let Some(t) = r.tech {
                             techs.insert((mi, r.start), t);
+                        }
+                        if !r.guitar.is_default() {
+                            fx_maps.entry(ti).or_default().insert((mi, r.start), r.guitar);
                         }
                         for (p, &sn) in r.pitches.iter().zip(&r.strings) {
                             if sn > 0 {
@@ -1450,6 +1528,13 @@ pub fn import_mscx_styled(text: &str, style: Option<String>) -> Result<ImportRep
                     if !pairs.is_empty() && pairs.iter().all(|(_, s)| s.map_or(false, |s| (s as usize) <= tn.len())) {
                         r.strings = pairs.iter().map(|(_, s)| s.unwrap()).collect();
                     }
+                }
+            }
+        }
+        if let Some(fx) = fx_maps.get(&si) {
+            for (mi, raws) in raw.iter_mut().flat_map(|v| v.iter_mut().enumerate()) {
+                for r in raws.iter_mut().filter(|r| !r.rest && r.guitar.is_default()) {
+                    r.guitar = fx.get(&(mi, r.start)).copied().unwrap_or_default();
                 }
             }
         }

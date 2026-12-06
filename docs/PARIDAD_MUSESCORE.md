@@ -79,8 +79,8 @@ Leyenda: ✅ está · 🟡 parcial · ❌ falta
 ### Especializada
 | Función | Estado | Detalle |
 |---|---|---|
-| Tablatura | 🟡 | Afinaciones habituales y propias, y cejilla (se oye; `.mscz` y MusicXML). Sin vibrato, armónicos, palm mute ni let ring; cejilla solo desde el principio y en todas las cuerdas |
-| Bendings y dives | 🟡 | Bend simple; no es el `GuitarBend` de MuseScore |
+| Tablatura | 🟡 | Afinaciones habituales y propias, y cejilla (se oye; `.mscz` y MusicXML); vibrato, palm mute, let ring, notas muertas y armónicos naturales; tablatura enlazada al pentagrama en `.mscz`. Cejilla solo desde el principio y en todas las cuerdas; sin armónicos artificiales |
+| Bendings y dives | 🟡 | Bend, bend y soltar, pre-bend (y soltar), de ½ a 2 tonos, con sonido (rueda de tono); es el `<Bend>` antiguo de MuseScore, no el `GuitarBend` entre notas; sin dives de palanca |
 | Diagramas de acordes (trastes) | ❌ | |
 | Percusión | 🟡 | Entrada básica; sin panel ni juegos personalizables |
 | Cifrado de acordes | ✅ | Sin estilos de tipografía ni reproducción propia |

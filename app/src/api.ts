@@ -20,7 +20,7 @@ export interface Pasted {
   first: EventRef;
   last: EventRef;
 }
-import type { LayoutBreak, PageSetup, BeamMode, Numbering, StemDir, TextKind, EffectKind, GraceKind, HoldKind, ClefKind, BarlineKind, Jump, Marker, Pitch, Score, Spanner, SpannerKind, SpPos, Tech, Transpose } from "./types";
+import type { LayoutBreak, PageSetup, BeamMode, Numbering, StemDir, TextKind, EffectKind, GraceKind, HoldKind, ClefKind, BarlineKind, Jump, Marker, Pitch, Score, Spanner, SpannerKind, SpPos, Tech, GuitarKind, Transpose } from "./types";
 
 export interface Entered {
   score: Score;
@@ -66,6 +66,8 @@ export interface Playback {
   sounds: Sound[];
   channels: number[];
   pedals: PedalEvent[];
+  /** Pitch wheel movements of guitar bends and vibrato, in hundredths of a semitone. */
+  bends?: { channel: number; at: number; cents: number }[];
   /** Changes of sound of the parts that change instrument. */
   programs?: { channel: number; at: number; program: number }[];
   /** Measures in playing order (repeats unfolded). */
@@ -165,6 +167,7 @@ export const api = {
   setStem: (events: EventRef[], dir: StemDir | null) => invoke<Score>("set_stem", { events, dir }),
   setBeam: (events: EventRef[], mode: BeamMode | null) => invoke<Score>("set_beam", { events, mode }),
   toggleEffect: (events: EventRef[], kind: EffectKind) => invoke<Score>("toggle_effect", { events, kind }),
+  toggleGuitar: (events: EventRef[], kind: GuitarKind) => invoke<Score>("toggle_guitar", { events, kind }),
   toggleHold: (events: EventRef[], kind: HoldKind) => invoke<Score>("toggle_hold", { events, kind }),
   setDynamicEvents: (events: EventRef[], dynamic: string) => invoke<Score>("set_dynamic_events", { events, dynamic }),
   toggleSpanners: (spanners: { part: number; spanner: Spanner }[]) => invoke<Score>("toggle_spanners", { spanners }),

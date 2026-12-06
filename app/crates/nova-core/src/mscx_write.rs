@@ -198,6 +198,8 @@ struct Marks {
     tab: Vec<Option<(u8, u8)>>,
     /// This staff is a tablature staff (guitar techniques are written there only).
     tab_staff: bool,
+    /// The staff belongs to a fretted instrument.
+    fretted: bool,
     /// The swing changes here: `(unit, ratio)`.
     swing: Option<(u32, u8)>,
 }
@@ -242,6 +244,7 @@ fn compute_marks(score: &Score, part: &Part, voice: usize, mi: usize, evs: &[Eve
     for m in &mut marks {
         m.transpose = part.transpose_at(mi);
         m.tab_staff = part.tab_staff;
+        m.fretted = part.tuning.is_some() && !part.percussion;
     }
     if let Some(pi) = score.parts.iter().position(|q| std::ptr::eq(q, part)) {
         for (i, e) in evs.iter().enumerate() {
@@ -414,16 +417,6 @@ fn write_hairpin_marker(out: &mut String, indent: &str, k: SpannerKind, ex: (u8,
     let _ = writeln!(out, "{indent}  </Spanner>");
 }
 
-/// Text written over a bent note: the bend in tones, as guitar notation usually puts it.
-pub(crate) fn bend_text(n: u8) -> &'static str {
-    match n {
-        1 => "1/2",
-        2 => "full",
-        3 => "1 1/2",
-        _ => "2",
-    }
-}
-
 fn write_location(out: &mut String, measures: i32, ticks: i64) {
     out.push_str("<location>");
     if measures != 0 {
@@ -537,11 +530,6 @@ fn write_event(out: &mut String, evs: &[Event], i: usize, voice: usize, mlen: u3
         let _ = writeln!(out, "{indent}<StaffText>
 {how}{indent}  <text>{}</text>
 {indent}  </StaffText>", t.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;"));
-    }
-    // A bend has no counterpart in MuseScore without an arrival note, so on the tablature staff it is written the way
-    // it was before MuseScore 4.2: a text over the note (the reader turns it back into the bend).
-    if let (Some(Tech::Bend(n)), true) = (e.tech, mk.tab_staff) {
-        let _ = writeln!(out, "{indent}<StaffText>\n{indent}  <text>{}</text>\n{indent}  </StaffText>", bend_text(n));
     }
     for x in e.extras.iter().filter(|x| x.place == ExtraPlace::Before) {
         let _ = writeln!(out, "{indent}{}", x.xml.trim());
@@ -741,6 +729,23 @@ fn write_event(out: &mut String, evs: &[Event], i: usize, voice: usize, mlen: u3
                         let _ = writeln!(out, "\n{indent}        </prev>\n{indent}      </Spanner>");
                     }
                 }
+                if mk.fretted {
+                    let kept = |tag: &str| e.extras.iter().any(|x| x.place == ExtraPlace::Note(written) && x.xml.starts_with(tag));
+                    // a bend of MuseScore's own curve kind, on the highest note of the chord: it needs no arrival note
+                    if let (Some(Tech::Bend(n)), true) = (e.tech, pk + 1 == pitches.len() && !kept("<Bend")) {
+                        let _ = writeln!(out, "{indent}    <Bend>");
+                        for &(time, share) in e.guitar.bend.curve() {
+                            let _ = writeln!(out, "{indent}      <point time=\"{time}\" pitch=\"{}\" vibrato=\"0\"/>", share * n as u32 * 50);
+                        }
+                        let _ = writeln!(out, "{indent}      </Bend>");
+                    }
+                    if (e.guitar.dead || e.guitar.harmonic) && !kept("<head>") {
+                        let _ = writeln!(out, "{indent}    <head>{}</head>", if e.guitar.dead { "cross" } else { "diamond" });
+                    }
+                    if e.guitar.dead && !kept("<dead>") {
+                        let _ = writeln!(out, "{indent}    <dead>1</dead>");
+                    }
+                }
                 let tpc2 = mk.transpose.map_or(String::new(), |t| format!("\n{indent}    <tpc2>{}</tpc2>", tpc(&t.to_written(*p))));
                 let fret = mk.tab.get(pk).copied().flatten().map_or(String::new(), |(string, fret)| format!("\n{indent}    <fret>{fret}</fret>\n{indent}    <string>{string}</string>"));
                 let _ = writeln!(out, "{indent}    <pitch>{written}</pitch>\n{indent}    <tpc>{}</tpc>{tpc2}{fret}\n{indent}    </Note>", tpc(p));
@@ -799,9 +804,7 @@ fn with_tab_twins(score: &Score) -> Score {
                     e.articulations.clear();
                     e.fermata = None;
                     e.breath = None;
-                    e.grace.clear();
                     e.arpeggio = None;
-                    e.tremolo = None;
                     e.gliss = None;
                     e.system_text = None;
                     e.expression = None;
@@ -816,9 +819,80 @@ fn with_tab_twins(score: &Score) -> Score {
 }
 
 pub fn export_mscx(score: &Score) -> String {
+    crate::excerpts::linked_tabs(write_mscx(score))
+}
+
+/// Palm mute, let ring and vibrato are lines over the notes that have them, one after another: written as MuseScore
+/// writes its lines, with the start on the first note and the other end where the last one stops.
+fn with_guitar_lines(score: &Score) -> Score {
+    let mut out = score.clone();
+    let n_measures = score.parts.iter().map(|p| p.measures.len()).max().unwrap_or(0);
+    for (pi, part) in score.parts.iter().enumerate() {
+        if part.tuning.is_none() || part.percussion {
+            continue;
+        }
+        let kinds: [(&str, &str, fn(&Event) -> bool); 3] = [
+            ("PalmMute", "<PalmMute/>", |e| e.guitar.palm_mute),
+            ("LetRing", "<LetRing/>", |e| e.guitar.let_ring),
+            ("Vibrato", "<Vibrato><subtype>guitarVibrato</subtype></Vibrato>", |e| e.guitar.vibrato),
+        ];
+        for (name, element, has) in kinds {
+            for voice in 0..crate::MAX_VOICES {
+                let events: Vec<(usize, &Event)> = part.measures.iter().enumerate().flat_map(|(mi, m)| m.voice(voice).into_iter().flatten().map(move |e| (mi, e))).collect();
+                let mut i = 0;
+                while i < events.len() {
+                    if !has(events[i].1) {
+                        i += 1;
+                        continue;
+                    }
+                    let mut j = i;
+                    // the next one goes on the line when it follows without a gap
+                    while j + 1 < events.len() && has(events[j + 1].1) {
+                        let ((m, a), (n, b)) = (events[j], events[j + 1]);
+                        let follows = (m == n && a.start + a.ticks == b.start) || (n == m + 1 && b.start == 0 && a.start + a.ticks >= score.measure_len(m));
+                        if !follows {
+                            break;
+                        }
+                        j += 1;
+                    }
+                    let (from_m, from) = (events[i].0, events[i].1.start);
+                    let (mut to_m, last) = events[j];
+                    let mut to = last.start + last.ticks;
+                    // where the end mark goes: before the event that starts there, or after the last one of the measure
+                    let next = events.get(j + 1).copied();
+                    let (at, place) = match next {
+                        Some((n, e)) if n == to_m && e.start == to => ((n, e.start), ExtraPlace::Before),
+                        Some((n, e)) if n == to_m + 1 && e.start == 0 && to >= score.measure_len(to_m) && n < n_measures => {
+                            (to_m, to) = (n, 0);
+                            ((n, 0), ExtraPlace::Before)
+                        }
+                        _ => ((events[j].0, last.start), ExtraPlace::After),
+                    };
+                    let mut start_xml = format!("<Spanner type=\"{name}\">{element}<next>");
+                    write_location(&mut start_xml, to_m as i32 - from_m as i32, to as i64 - from as i64);
+                    start_xml.push_str("</next></Spanner>");
+                    let mut end_xml = format!("<Spanner type=\"{name}\"><prev>");
+                    write_location(&mut end_xml, from_m as i32 - to_m as i32, from as i64 - to as i64);
+                    end_xml.push_str("</prev></Spanner>");
+                    for (spot, place, xml) in [((from_m, from), ExtraPlace::Before, start_xml), (at, place, end_xml)] {
+                        let list = out.parts[pi].measures[spot.0].voice_mut(voice);
+                        if let Some(e) = list.and_then(|v| v.iter_mut().find(|e| e.start == spot.1)) {
+                            e.extras.push(Extra { place, xml });
+                        }
+                    }
+                    i = j + 1;
+                }
+            }
+        }
+    }
+    out
+}
+
+/// The document before its tablature staves are linked and without parts.
+fn write_mscx(score: &Score) -> String {
     let twins;
     let score = if score.parts.iter().any(|p| p.tuning.is_some() && !p.percussion) {
-        twins = with_tab_twins(score);
+        twins = with_guitar_lines(&with_tab_twins(score));
         &twins
     } else {
         score
@@ -1117,7 +1191,7 @@ pub fn export_mscz(score: &Score, stem: &str) -> Result<Vec<u8>, String> {
             container.push_str("    <rootfile full-path=\"score_style.mss\"/>\n");
         }
         let _ = writeln!(container, "    <rootfile full-path=\"{}.mscx\"/>", esc(&stem));
-        let (main, parts) = crate::excerpts::write(score, export_mscx);
+        let (main, parts) = crate::excerpts::write(score, write_mscx);
         for p in &parts {
             let at = format!("Excerpts/{0}/{0}", p.stem);
             let _ = writeln!(container, "    <rootfile full-path=\"{0}.mss\"/>\n    <rootfile full-path=\"{0}.mscx\"/>", esc(&at));
@@ -1231,7 +1305,7 @@ mod tests {
             s.set_tech(0, 0, 0, 1440, Some(Tech::Bend(2))).unwrap();
             s.set_tech(0, 0, 1, 480, Some(Tech::Slide)).unwrap();
             let xml = export_mscx(&s);
-            assert!(xml.contains("<Spanner type=\"HammerOnPullOff\">") && xml.contains("<Spanner type=\"Glissando\">") && xml.contains("<text>full</text>"), "tab_only {tab_only}");
+            assert!(xml.contains("<Spanner type=\"HammerOnPullOff\">") && xml.contains("<Spanner type=\"Glissando\">") && xml.contains("<Bend>"), "tab_only {tab_only}");
             let back = import_mscx(&xml).unwrap().score;
             let techs = |sc: &Score| sc.parts[0].measures.iter().flat_map(|m| m.events.iter().map(|e| (e.start, e.tech))).collect::<Vec<_>>();
             assert_eq!(techs(&back), techs(&s), "tab_only {tab_only}");

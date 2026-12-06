@@ -11,6 +11,9 @@ export const TUNINGS: { name: string; strings: number[]; /** Written an octave a
   { name: "Ukelele", strings: [67, 60, 64, 69], octave: false },
 ];
 
+/** The fret written for a natural harmonic that sounds as the fretted note of `fret` (`nova_core::guitar::harmonic_node`). */
+export const harmonicNode = (fret: number) => (fret === 19 ? 7 : fret === 24 ? 5 : fret);
+
 export const MAX_CAPO = 12;
 
 /** Tunings of the guitar dialog, open strings lowest first. */

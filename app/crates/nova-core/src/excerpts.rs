@@ -221,6 +221,80 @@ fn identify(xml: String, next: &mut u64) -> Option<Main> {
     Some(Main { xml: apply(&xml, edits), ids, staves, parts })
 }
 
+/// Each tablature staff of a written score with the standard staff of its instrument, the one above it.
+fn tab_pairs(score: Node) -> Vec<(usize, usize)> {
+    let mut out = Vec::new();
+    let mut at = 0;
+    for p in score.children().filter(|c| c.has_tag_name("Part")) {
+        let mut standard = None;
+        for st in p.children().filter(|c| c.has_tag_name("Staff")) {
+            let tab = st.children().any(|c| c.has_tag_name("StaffType") && c.attribute("group") == Some("tablature"));
+            match standard.filter(|_| tab) {
+                Some(above) => out.push((above, at)),
+                None if !tab => standard = Some(at),
+                None => {}
+            }
+            at += 1;
+        }
+    }
+    out
+}
+
+/// Link every tablature staff to the standard staff above it, as MuseScore does with its own: the two show the same
+/// notes, so they are played once and editing one edits the other. Elements that only one of them has stay unlinked.
+fn link_tabs(main: &mut Main) {
+    let Ok(doc) = Document::parse(&main.xml) else { return };
+    let Some(score) = doc.root_element().children().find(|c| c.has_tag_name("Score")) else { return };
+    let all = elements(score);
+    let by_place: HashMap<(usize, &str, &str), Node> = all.iter().map(|(staff, at, path, n)| ((*staff, at.as_str(), path.as_str()), *n)).collect();
+    let staves = part_staves(score);
+    let mut edits: Vec<(Range<usize>, String)> = Vec::new();
+    let link = |from: Node, to: Node, edits: &mut Vec<(Range<usize>, String)>| {
+        let eid_of = |n: Node| n.children().find(|c| c.has_tag_name("eid")).map(|c| c.range().end);
+        if let (Some(at), Some(id)) = (eid_of(from), own_eid(to)) {
+            edits.push((at..at, format!("<linkedTo>{id}</linkedTo>")));
+        }
+    };
+    // two texts at the same place need not be the same one (a bend is written on the tablature only)
+    let words = |n: Node| n.children().find(|c| c.has_tag_name("text")).and_then(|c| c.text()).map(str::to_string);
+    for (standard, tab) in tab_pairs(score) {
+        if let (Some(&a), Some(&b)) = (staves.get(standard), staves.get(tab)) {
+            link(b, a, &mut edits);
+        }
+        for (_, at, path, n) in all.iter().filter(|x| x.0 == tab) {
+            let tag = n.tag_name().name();
+            // slides are written as glissandos of the tablature; the standard staff has its own
+            if OWN.contains(&tag) || tag == "Glissando" {
+                continue;
+            }
+            if let Some(&to) = by_place.get(&(standard, at.as_str(), path.as_str())) {
+                if words(*n) == words(to) {
+                    link(*n, to, &mut edits);
+                }
+            }
+        }
+    }
+    drop(by_place);
+    drop(all);
+    drop(staves);
+    drop(doc);
+    main.xml = apply(&main.xml, edits);
+}
+
+/// A written score with its tablature staves linked; one without tablature is returned as it was.
+pub(crate) fn linked_tabs(xml: String) -> String {
+    if !xml.contains("group=\"tablature\"") {
+        return xml;
+    }
+    match identify(xml.clone(), &mut 0) {
+        Some(mut main) => {
+            link_tabs(&mut main);
+            main.xml
+        }
+        None => xml,
+    }
+}
+
 /// Link the copy of the instrument that starts on staff `base` of the written score.
 fn link(copy: &str, base: usize, name: &str, main: &Main, next: &mut u64) -> Option<String> {
     let doc = Document::parse(copy).ok()?;
@@ -275,10 +349,11 @@ pub(crate) fn write(score: &Score, write: impl Fn(&Score) -> String) -> (String,
     let ranges = instruments(score);
     let chosen: Vec<usize> = (0..ranges.len()).filter(|&k| ranges.len() > 1 && has_part(score, &ranges[k])).collect();
     if chosen.is_empty() {
-        return (main, Vec::new());
+        return (linked_tabs(main), Vec::new());
     }
     let mut next = 0u64;
-    let Some(main) = identify(main.clone(), &mut next) else { return (main, Vec::new()) };
+    let Some(mut main) = identify(main.clone(), &mut next) else { return (main, Vec::new()) };
+    link_tabs(&mut main);
     let mut out = Vec::new();
     for (n, &k) in chosen.iter().enumerate() {
         let staves = &ranges[k];

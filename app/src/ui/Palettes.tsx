@@ -56,7 +56,7 @@ export function Palettes(props: { registry: Registry; ctx: AppContext }) {
     { name: "Repeticiones y saltos", ids: ["mark.repeatStart", "mark.repeatEnd", "mark.volta1", "mark.volta2", "mark.segno", "mark.coda", "mark.toCoda", "mark.fine"] },
     { name: "Saltos (D.C., D.S.)", ids: ids("mark.jump."), layout: "list" },
     { name: "Saltos y página", ids: ["layout.systemBreak", "layout.pageBreak", "file.page"], layout: "list" },
-    { name: "Tablatura", ids: ["tab.setup", "tab.fret", "tab.hammer", "tab.slide", ...ids("tab.bend.")] },
+    { name: "Tablatura", ids: ["tab.setup", "tab.fret", "tab.hammer", "tab.slide", ...ids("tab.bend."), "tab.release", "tab.prebend", "tab.prerelease", "tab.vibrato", "tab.palmmute", "tab.letring", "tab.dead", "tab.harmonic"] },
   ];
   // the tablature palette only when the instrument has one
   const visible = () => palettes.filter((p) => p.name !== "Tablatura" || !!fret.tuning());

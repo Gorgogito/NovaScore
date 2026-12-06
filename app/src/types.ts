@@ -45,7 +45,20 @@ export type BreathKind = "comma" | "caesura";
 export type HoldKind = "normal" | "angled" | "square" | "comma" | "caesura";
 /** Guitar technique on a tablature note: hammer-on or pull-off, slide towards the next note, or a bend of this many semitones. */
 export type Tech = "hammer" | "slide" | { bend: number };
-export type EventData = { start: number; ticks: number; tuplet?: Tuplet; dynamic?: string; articulations?: ArticKind[]; lyrics?: Lyric[]; text?: string; strings?: number[]; tech?: Tech; fermata?: FermataKind; breath?: BreathKind; grace?: Grace[]; arpeggio?: "normal" | "up" | "down"; tremolo?: { single: number } | { pair: number }; gliss?: "straight" | "wavy"; stem?: StemDir; beam?: BeamMode; system_text?: string; expression?: string;
+/** Shape of a bend: up (not stored), up and back, bent before striking, and that one let go. */
+export type BendShape = "release" | "prebend" | "prerelease";
+/** What a guitarist does to the notes besides `tech` (`nova_core::guitar::GuitarFx`). */
+export interface GuitarFx {
+  bend?: "release" | "prebend" | "prebendrelease";
+  vibrato?: boolean;
+  palm_mute?: boolean;
+  let_ring?: boolean;
+  dead?: boolean;
+  harmonic?: boolean;
+}
+/** Name of a technique in the `toggle_guitar` command. */
+export type GuitarKind = BendShape | "vibrato" | "palmmute" | "letring" | "dead" | "harmonic";
+export type EventData = { start: number; ticks: number; guitar?: GuitarFx; tuplet?: Tuplet; dynamic?: string; articulations?: ArticKind[]; lyrics?: Lyric[]; text?: string; strings?: number[]; tech?: Tech; fermata?: FermataKind; breath?: BreathKind; grace?: Grace[]; arpeggio?: "normal" | "up" | "down"; tremolo?: { single: number } | { pair: number }; gliss?: "straight" | "wavy"; stem?: StemDir; beam?: BeamMode; system_text?: string; expression?: string;
   /** Elements of the event drawn differently from usual. */
   adjust?: (Adjust & { of: AdjustTarget })[]; /** The same, in the part of its instrument. */ part_adjust?: (Adjust & { of: AdjustTarget })[]; /** Set by `displayScore` on tablature parts: the sounding MIDI pitches (the drawn ones are shifted). */ snd?: number[]; /** Written on the staff above (-1) or below (1) of its instrument. */ cross?: number } & (
   | { kind: "note"; pitches: Pitch[]; tie: boolean }

@@ -170,6 +170,9 @@ pub struct Event {
     /// Guitar technique that starts at this note (hammer-on / pull-off or slide towards the next note, bend).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tech: Option<Tech>,
+    /// Vibrato, palm mute and other things a guitarist does to the notes.
+    #[serde(default, skip_serializing_if = "guitar::GuitarFx::is_default")]
+    pub guitar: guitar::GuitarFx,
     /// Hold sign over the note or rest.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub fermata: Option<holds::Fermata>,
@@ -469,7 +472,7 @@ pub fn tuplet_notated(ticks: u32, actual: u8, normal: u8) -> Option<u32> {
 
 impl Event {
     pub fn new(start: u32, ticks: u32, content: Content) -> Event {
-        Event { start, ticks, content, tuplet: None, extras: Vec::new(), dynamic: None, articulations: Vec::new(), lyrics: Vec::new(), text: None, strings: Vec::new(), tech: None, fermata: None, breath: None, grace: Vec::new(), arpeggio: None, tremolo: None, gliss: None, part_adjust: Vec::new(), cross: 0, stem: None, beam: None, system_text: None, expression: None, adjust: Vec::new() }
+        Event { start, ticks, content, tuplet: None, extras: Vec::new(), dynamic: None, articulations: Vec::new(), lyrics: Vec::new(), text: None, strings: Vec::new(), tech: None, guitar: Default::default(), fermata: None, breath: None, grace: Vec::new(), arpeggio: None, tremolo: None, gliss: None, part_adjust: Vec::new(), cross: 0, stem: None, beam: None, system_text: None, expression: None, adjust: Vec::new() }
     }
 
     /// Written (notated) duration: the sounding duration scaled back by the tuplet ratio.
@@ -924,6 +927,8 @@ pub struct Score {
 pub enum EditError {
     OutOfRange,
     BadDuration,
+    /// A natural harmonic asked for on a fret that has none.
+    NoHarmonic,
 }
 
 impl std::fmt::Display for EditError {
@@ -931,6 +936,7 @@ impl std::fmt::Display for EditError {
         match self {
             EditError::OutOfRange => write!(f, "position out of range"),
             EditError::BadDuration => write!(f, "invalid duration"),
+            EditError::NoHarmonic => write!(f, "no natural harmonic on this fret (5, 7, 12, 19 or 24)"),
         }
     }
 }
@@ -981,7 +987,7 @@ fn tuplet_rests(from: u32, to: u32, t: Tuplet) -> Result<Vec<Event>, EditError> 
     let mut off = o0;
     for piece in split_standard(o1 - o0) {
         let (a, b) = (t.tick_at(off), t.tick_at(off + piece));
-        out.push(Event { start: a, ticks: b - a, content: Content::Rest, tuplet: Some(t), extras: Vec::new(), dynamic: None, articulations: Vec::new(), lyrics: Vec::new(), text: None, strings: Vec::new(), tech: None, fermata: None, breath: None, grace: Vec::new(), arpeggio: None, tremolo: None, gliss: None, part_adjust: Vec::new(), cross: 0, stem: None, beam: None, system_text: None, expression: None, adjust: Vec::new() });
+        out.push(Event { start: a, ticks: b - a, content: Content::Rest, tuplet: Some(t), extras: Vec::new(), dynamic: None, articulations: Vec::new(), lyrics: Vec::new(), text: None, strings: Vec::new(), tech: None, guitar: Default::default(), fermata: None, breath: None, grace: Vec::new(), arpeggio: None, tremolo: None, gliss: None, part_adjust: Vec::new(), cross: 0, stem: None, beam: None, system_text: None, expression: None, adjust: Vec::new() });
         off += piece;
     }
     Ok(out)
@@ -1212,7 +1218,7 @@ impl Score {
         }
         let mut next: Vec<Event> = events.iter().filter(|e| e.tuplet != Some(t) || e.start + e.ticks <= lo || e.start >= hi).cloned().collect();
         next.extend(tuplet_rests(lo, start, t)?);
-        next.push(Event { start, ticks: real, content, tuplet: Some(t), extras: Vec::new(), dynamic: None, articulations: Vec::new(), lyrics: Vec::new(), text: None, strings: Vec::new(), tech: None, fermata: None, breath: None, grace: Vec::new(), arpeggio: None, tremolo: None, gliss: None, part_adjust: Vec::new(), cross: 0, stem: None, beam: None, system_text: None, expression: None, adjust: Vec::new() });
+        next.push(Event { start, ticks: real, content, tuplet: Some(t), extras: Vec::new(), dynamic: None, articulations: Vec::new(), lyrics: Vec::new(), text: None, strings: Vec::new(), tech: None, guitar: Default::default(), fermata: None, breath: None, grace: Vec::new(), arpeggio: None, tremolo: None, gliss: None, part_adjust: Vec::new(), cross: 0, stem: None, beam: None, system_text: None, expression: None, adjust: Vec::new() });
         next.extend(tuplet_rests(end, hi, t)?);
         next.sort_by_key(|e| e.start);
         *events = next;
@@ -1259,7 +1265,7 @@ impl Score {
         let each = span / normal as u32; // written value of one slot
         let t = Tuplet { actual, normal, start };
         let slots: Vec<Event> = (0..actual as u32)
-            .map(|i| Event { start: t.tick_at(i * each), ticks: t.tick_at((i + 1) * each) - t.tick_at(i * each), content: if i == 0 { e.content.clone() } else { Content::Rest }, tuplet: Some(t), extras: if i == 0 { e.extras.clone() } else { Vec::new() }, dynamic: if i == 0 { e.dynamic } else { None }, articulations: if i == 0 { e.articulations.clone() } else { Vec::new() }, lyrics: if i == 0 { e.lyrics.clone() } else { Vec::new() }, text: if i == 0 { e.text.clone() } else { None }, strings: Vec::new(), tech: None, fermata: if i == 0 { e.fermata } else { None }, breath: if i + 1 == actual as u32 { e.breath } else { None }, grace: if i == 0 { e.grace.clone() } else { Vec::new() }, arpeggio: e.arpeggio.filter(|_| i == 0), tremolo: None, part_adjust: e.part_adjust.clone(), cross: e.cross, gliss: e.gliss.filter(|_| i == 0), stem: e.stem.filter(|_| i == 0), beam: e.beam.filter(|_| i == 0), system_text: e.system_text.clone().filter(|_| i == 0), expression: e.expression.clone().filter(|_| i == 0), adjust: Vec::new() })
+            .map(|i| Event { start: t.tick_at(i * each), ticks: t.tick_at((i + 1) * each) - t.tick_at(i * each), content: if i == 0 { e.content.clone() } else { Content::Rest }, tuplet: Some(t), extras: if i == 0 { e.extras.clone() } else { Vec::new() }, dynamic: if i == 0 { e.dynamic } else { None }, articulations: if i == 0 { e.articulations.clone() } else { Vec::new() }, lyrics: if i == 0 { e.lyrics.clone() } else { Vec::new() }, text: if i == 0 { e.text.clone() } else { None }, strings: Vec::new(), tech: None, guitar: Default::default(), fermata: if i == 0 { e.fermata } else { None }, breath: if i + 1 == actual as u32 { e.breath } else { None }, grace: if i == 0 { e.grace.clone() } else { Vec::new() }, arpeggio: e.arpeggio.filter(|_| i == 0), tremolo: None, part_adjust: e.part_adjust.clone(), cross: e.cross, gliss: e.gliss.filter(|_| i == 0), stem: e.stem.filter(|_| i == 0), beam: e.beam.filter(|_| i == 0), system_text: e.system_text.clone().filter(|_| i == 0), expression: e.expression.clone().filter(|_| i == 0), adjust: Vec::new() })
             .collect();
         events.splice(idx..=idx, slots);
         Ok(())
@@ -1564,6 +1570,7 @@ impl Score {
             text: None,
             strings: Vec::new(),
             tech: None,
+            guitar: Default::default(),
 
             fermata: None,
 
@@ -1808,6 +1815,9 @@ impl Score {
             t => t,
         };
         e.tech = if e.tech == tech { None } else { tech };
+        if !matches!(e.tech, Some(Tech::Bend(_))) {
+            e.guitar.bend = Default::default();
+        }
         Ok(())
     }
 

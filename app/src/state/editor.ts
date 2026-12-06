@@ -12,7 +12,7 @@ import { stackPages } from "../paginate";
 import { itemOf, refreshMark, type Item } from "../adjust";
 import { existingRefs, eventsOf, findEvent, firstOfParts, lanesOf, mainLanes, makeSelection, Mark, rangeRefs, refKey, Selection, sortRefs, toRef, type EventRef } from "../selection";
 import { playableStrings, tabPositions } from "../tab";
-import { instruments, partView, PartLayout, ArticKind, BeamMode, StemDir, EffectKind, GraceKind, HoldKind, clefAt, Cursor, displayScore, Jump, Marker, measureLen, measureNumber, notatedTicks, ottavaShiftAt, partKeyAt, transposeAt, Pitch, pitchMidi, Score, soundingPitch, SpannerKind, voiceEvents, keyAt, writtenPitch } from "../types";
+import { instruments, partView, PartLayout, ArticKind, BeamMode, StemDir, EffectKind, GuitarKind, GraceKind, HoldKind, clefAt, Cursor, displayScore, Jump, Marker, measureLen, measureNumber, notatedTicks, ottavaShiftAt, partKeyAt, transposeAt, Pitch, pitchMidi, Score, soundingPitch, SpannerKind, voiceEvents, keyAt, writtenPitch } from "../types";
 
 export function createEditor() {
   const [score, setScore] = createSignal<Score | null>(null);
@@ -745,6 +745,10 @@ export function createEditor() {
           : "Elige primero una nota.",
     );
   };
+  /** Guitar technique on the selected notes (the same one again takes it away). */
+  const toggleGuitar = async (kind: GuitarKind) => {
+    await run(api.toggleGuitar(many()?.refs ?? [toRef(cursor())], kind));
+  };
   /** First (mask 1) or second (mask 2) ending over the measures of the selection. */
   const addVolta = async (mask: number) => {
     const measures = selection()?.refs.map((r) => r.measure) ?? [cursor().m];
@@ -982,7 +986,7 @@ export function createEditor() {
     setLastMidi, status, setStatus, dirty, setDirty, newInstrument, setNewInstrument, transposeScope, setTransposeScope,
     shown, viewed, partMode, viewStaves, showPart: (part: number | null) => batch(() => { setPartMode(part !== null); if (part !== null && !viewStaves()?.includes(part)) selectPart(part); }), viewPart, setPartLayout, layout, ticks, selection, mark, clearSelection, selectMeasure, selectAll, extendStaff, extendToEnd, selectMark, deleteMark, adjust, adjustMark, setFrame, insertFrame, apply, run, goToStart, cursorEvent, positions, move, moveWithSelection,
     enterSounding, enterLetter, enterMidi, dragPitch, enterRest, toggleInputMode, toggleInputModeByKey, toggleAlter, enharmonic, chosenPitch, chosenIndex, stepInChord, targetNote, addToChord, toggleTie,
-    deleteAtCursor, deleteBackwards, addSpanner, setDynamic, toggleArtic, pageView, setPageView, toggleHold, toggleEffect, moveStaff, setStem, setBeam, addGrace, toggleGraceSlur, chooseGrace, chosenGrace, stepGrace, addVolta, toggleRepeat, toggleMarker, setJump, removeSpanners,
+    deleteAtCursor, deleteBackwards, addSpanner, setDynamic, toggleArtic, pageView, setPageView, toggleHold, toggleEffect, toggleGuitar, moveStaff, setStem, setBeam, addGrace, toggleGraceSlur, chooseGrace, chosenGrace, stepGrace, addVolta, toggleRepeat, toggleMarker, setJump, removeSpanners,
     copy, cut, paste, repeatSelection, insertMeasure, deleteMeasures, setVoice, makeTuplet, clearTuplet, transpose, transposeRange, onPick, cycleString, selectPart, addInstrument,
   };
 }

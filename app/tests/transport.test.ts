@@ -1,7 +1,7 @@
 // npm test
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { beats, plan } from "../src/transport.ts";
+import { beats, messages, plan, wheelValue } from "../src/transport.ts";
 import type { Score } from "../src/types.ts";
 
 const bar = (ticks = 1920) => ({ events: [{ kind: "rest", start: 0, ticks }] });
@@ -58,4 +58,15 @@ test("a pick-up bar has the last beats, and the count-in leads up to them", () =
   const p = plan(s, playback([0, 1]), { from: 0, speed: 100, countIn: true });
   assert.equal(p.countIn, 3.5);
   assert.equal(p.clicks.filter((c) => c.count).length, 7);
+});
+
+test("bends set the range of the wheel, move it and leave it at rest", () => {
+  const score = { parts: [{ program: 25, measures: [{ events: [] }] }], time: { num: 4, den: 4 } } as unknown as Parameters<typeof plan>[0];
+  const p = { ...playback([0], [{ channel: 0, start: 0, ticks: 480, midi: 59, velocity: 80 }]), bends: [{ channel: 0, at: 0, cents: 200 }] };
+  const { events } = plan(score, p, { from: 0, speed: 100, countIn: false });
+  const sent = events.filter((e) => e.at === 0).flatMap(messages);
+  // range 12 semitones, wheel at rest, then up a tone, all before the note
+  assert.deepEqual(sent.slice(-7, -1), [[0xb0, 101, 0], [0xb0, 100, 0], [0xb0, 6, 12], [0xb0, 38, 0], [0xe0, 0, 64], [0xe0, wheelValue(200) & 127, wheelValue(200) >> 7]]);
+  assert.deepEqual(sent.at(-1), [0x90, 59, 80]);
+  assert.equal(wheelValue(200), 8192 + Math.trunc((200 * 8192) / 1200));
 });

@@ -2,7 +2,7 @@ import { createEffect, createMemo, createSignal, For, on, onCleanup, onMount, Sh
 import { DRUM_X } from "./drum";
 import { ACC_GLYPH, ARTIC_GLYPH, CLEFS, dynamicText, ORNAMENT_GLYPH, BREATH_GLYPH, FERMATA_GLYPH } from "./glyphs";
 import { GRACE_SCALE, JOINED_GAP, baseOf, cancelledSigns, LayoutResult, LEvent, LLane, LMeasure, LSystem, LYRIC_CHAR_W, LYRIC_LINE, SP, TAB_LYRIC_DY, TAB_SP, tabHeight, staffIdx, STAFF_H } from "./layout";
-import { tabPositions } from "./tab";
+import { harmonicNode, tabPositions } from "./tab";
 import { partLabel, showsNumber, tremoloPair, families, instruments, transposeAt, ClefKind, changeAt, clefAt, chordName, ChordMark, Cursor, EventData, JUMP_TEXT, keyAt, lyricCovers, measureLen, measureNumber, notatedTicks, partKeyAt, Pitch, PPQ, pitchMidi, Score, Spanner, SpPos, voiceEvents } from "./types";
 import { findEvent, Mark, Selection } from "./selection";
 import { followScroll, systemsInBand } from "./viewport";
@@ -389,7 +389,10 @@ export function ScoreView(props: Props) {
     const up = le.stemUp;
     const headW = base >= 3840 ? 24 : base >= 1920 ? 16.8 : HEAD_W;
     const head = base >= 3840 ? 0xe0a0 : base >= 1920 ? 0xe0a2 : base >= 960 ? 0xe0a3 : 0xe0a4;
-    const headOf = (p: Pitch) => (part.percussion && base < 1920 && DRUM_X.has(pitchMidi(p)) ? 0xe0a9 : head);
+    // a stopped string has a cross for a head, a natural harmonic a diamond
+    const fretted = !!part.tuning && !part.percussion;
+    const guitarHead = !fretted ? null : ev.guitar?.dead ? [0xe0a7, 0xe0a8, 0xe0a9, 0xe0a9] : ev.guitar?.harmonic ? [0xe0d8, 0xe0d9, 0xe0db, 0xe0db] : null;
+    const headOf = (p: Pitch) => (guitarHead ? guitarHead[base >= 1920 * 2 ? 0 : base >= 1920 ? 0 : base >= 960 ? 1 : 2] : part.percussion && base < 1920 && DRUM_X.has(pitchMidi(p)) ? 0xe0a9 : head);
     const infos = ev.pitches.map((p, i) => {
       const pos = staffIdx(part.percussion, p) - bottomIdx;
       return { i, p, pos, y: bottomY - pos * (SP / 2), disp: false };
@@ -1209,10 +1212,46 @@ export function ScoreView(props: Props) {
     } else if (tech && typeof tech === "object") {
       const n = tech.bend;
       const label = ["", "½", "1", "1½", "2"][Math.max(1, Math.min(4, n))];
-      const xb = x1 + 17;
-      out.push(<path d={`M ${x1 + 7} ${yMine - 2} C ${x1 + 14} ${yMine - 2}, ${xb} ${yMine - 5}, ${xb} ${yMine - 12}`} fill="none" stroke="var(--ink)" stroke-width={1.1} />);
+      const shape = ev.guitar?.bend;
+      const pre = shape === "prebend" || shape === "prebendrelease";
+      const xb = pre ? x1 + 9 : x1 + 17;
+      const stroke = (d: string) => <path class="bend" d={d} fill="none" stroke="var(--ink)" stroke-width={1.1} />;
+      // up: a curve after striking, a straight arrow when the string was already bent
+      out.push(stroke(pre ? `M ${xb} ${yMine - 6} L ${xb} ${yMine - 12}` : `M ${x1 + 7} ${yMine - 2} C ${x1 + 14} ${yMine - 2}, ${xb} ${yMine - 5}, ${xb} ${yMine - 12}`));
       out.push(<path d={`M ${xb - 2.5} ${yMine - 10} L ${xb} ${yMine - 15} L ${xb + 2.5} ${yMine - 10} Z`} fill="var(--ink)" />);
+      if (shape === "release" || shape === "prebendrelease") {
+        const xr = xb + 11;
+        out.push(stroke(`M ${xb} ${yMine - 15} C ${xr} ${yMine - 15}, ${xr} ${yMine - 12}, ${xr} ${yMine - 5}`));
+        out.push(<path d={`M ${xr - 2.5} ${yMine - 7} L ${xr} ${yMine - 2} L ${xr + 2.5} ${yMine - 7} Z`} fill="var(--ink)" />);
+      }
       out.push(<text x={xb} y={yMine - 18} text-anchor="middle" font-family="system-ui" font-size="9" fill="var(--ink)">{label}</text>);
+    }
+    // Lines over the tablature: each note draws its stretch, with the words where the passage starts.
+    // (the event before may be in the measure before, on this system or on the one above)
+    const before = k > 0 ? lane.events[k - 1].ev : (sys.measures.find((x) => x.index === m.index - 1)?.lanes.find(sameLane)?.events.slice(-1)[0]?.ev ?? prevLe?.ev ?? null);
+    const top2 = lineY(1);
+    const reach = nle && sameMeasure ? nle.x + 2 : m.x + m.width - 4;
+    for (const [mark, words, name] of [["palm_mute", "P.M.", "palm-mute"], ["let_ring", "let ring", "let-ring"]] as const) {
+      if (!ev.guitar?.[mark]) continue;
+      // let ring goes above the palm mute only where there is one
+      const dy = mark === "let_ring" && ev.guitar.palm_mute ? 19 : 8;
+      const starts = !before?.guitar?.[mark];
+      const goesOn = !!nEv?.guitar?.[mark] && !!nle;
+      const from = starts ? le.x + (mark === "palm_mute" ? 22 : 36) : le.x - 2;
+      const to = goesOn ? reach : Math.max(from, le.x + le.slotW - 6);
+      out.push(
+        <g class={name}>
+          <Show when={starts}><text x={le.x} y={top2 - dy} font-family="serif" font-style="italic" font-size="10" fill="var(--ink)">{words}</text></Show>
+          <line x1={from} x2={to} y1={top2 - dy - 3} y2={top2 - dy - 3} stroke="var(--ink)" stroke-width={0.9} stroke-dasharray="4 3" />
+          <Show when={!goesOn}><line x1={to} x2={to} y1={top2 - dy - 7} y2={top2 - dy + 1} stroke="var(--ink)" stroke-width={0.9} /></Show>
+        </g>,
+      );
+    }
+    if (ev.guitar?.vibrato) {
+      const waves = Math.max(2, Math.floor((le.slotW - 12) / 8));
+      const lined = ev.guitar.palm_mute || ev.guitar.let_ring;
+      const y = Math.min(yMine - (tech && typeof tech === "object" ? 28 : 9), top2 - (ev.guitar.palm_mute && ev.guitar.let_ring ? 33 : lined ? 24 : 5));
+      out.push(<path class="vibrato" d={`M ${le.x + 2} ${y}` + ` q 2 -3.5 4 0 t 4 0`.repeat(waves)} fill="none" stroke="var(--ink)" stroke-width={1.2} />);
     }
     return out;
   };
@@ -1280,7 +1319,7 @@ export function ScoreView(props: Props) {
                               const midi = ev.kind === "note" ? (ev.snd ?? ev.pitches.map(pitchMidi))[k()] : 0;
                               const x = le.x + 5;
                               const y = f ? lineY(f.string) : ty + tabHeight(n) / 2;
-                              const label = f ? String(f.fret) : "×";
+                              const label = ev.guitar?.dead ? "×" : !f ? "×" : ev.guitar?.harmonic ? `⟨${harmonicNode(f.fret)}⟩` : String(f.fret);
                               return (
                                 <g style={props.onTabClick ? { cursor: "pointer" } : undefined} onClick={() => props.onTabClick?.(pi, lane.voice, m.index, ev.start, midi)}>
                                   <rect x={x - 1 - (label.length - 1) * 3} y={y - 5.5} width={5 + label.length * 5.2} height={11} fill="#fbfaf6" />
