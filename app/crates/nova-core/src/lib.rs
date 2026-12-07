@@ -665,6 +665,9 @@ pub struct Part {
     /// With a tuning: show only the tablature, without the standard staff.
     #[serde(default, skip_serializing_if = "is_false")]
     pub tab_only: bool,
+    /// Drawn in white mensural notation (diamond heads, mensural clefs and time signs). Only a way of drawing: the music is the same.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub mensural: bool,
     /// Only while writing a MuseScore file: this part is the tablature twin of the one before it.
     #[serde(skip)]
     pub tab_staff: bool,
@@ -820,7 +823,7 @@ impl Part {
     }
 
     pub fn new(name: impl Into<String>, clef: Clef, program: u8, measures: Vec<Measure>) -> Part {
-        Part { name: name.into(), excerpt: None, clef, program, volume: default_volume(), pan: PAN_CENTRE, reverb: 0, chorus: 0, muted: false, solo: false, percussion: false, ms: None, transpose: None, instrument_changes: Vec::new(), tuning: None, capo: 0, tab_only: false, tab_staff: false, key: None, spanners: Vec::new(), clef_changes: Vec::new(), joined: false, group: None, in_group: false, measures }
+        Part { name: name.into(), excerpt: None, clef, program, volume: default_volume(), pan: PAN_CENTRE, reverb: 0, chorus: 0, muted: false, solo: false, percussion: false, ms: None, transpose: None, instrument_changes: Vec::new(), tuning: None, capo: 0, tab_only: false, mensural: false, tab_staff: false, key: None, spanners: Vec::new(), clef_changes: Vec::new(), joined: false, group: None, in_group: false, measures }
     }
 }
 
@@ -845,6 +848,7 @@ pub struct PartUpdate {
     pub tuning: Option<Option<Vec<u8>>>,
     /// Show only the tablature (needs a tuning).
     pub tab_only: Option<bool>,
+    pub mensural: Option<bool>,
     pub capo: Option<u8>,
     /// `Some(Some(fifths))` gives the part its own constant key signature, `Some(None)` makes it follow the score again.
     #[serde(default, deserialize_with = "double_option")]
@@ -2216,6 +2220,9 @@ impl Score {
         if let Some(v) = u.tab_only {
             p.tab_only = v;
         }
+        if let Some(v) = u.mensural {
+            p.mensural = v;
+        }
         if p.tuning.is_none() {
             p.tab_only = false;
         }
@@ -3189,5 +3196,35 @@ mod undo_limit_tests {
             steps += 1;
         }
         assert_eq!((steps, doc.score.title.as_str()), (125, "4"));
+    }
+}
+
+#[cfg(test)]
+mod mensural_tests {
+    use super::*;
+
+    #[test]
+    fn the_mensural_way_of_drawing_is_kept_and_changes_nothing_else() {
+        let mut s = Score::new("Piano", TimeSig { num: 4, den: 4 }, 0, 1);
+        assert!(!s.parts[0].mensural);
+        s.update_part(0, PartUpdate { mensural: Some(true), ..Default::default() }).unwrap();
+        assert!(s.parts[0].mensural);
+        let back = Score::from_nova(&serde_json::to_string(&s).unwrap()).unwrap();
+        assert!(back.parts[0].mensural);
+        // the sound and the notes are the same
+        s.update_part(0, PartUpdate { mensural: Some(false), ..Default::default() }).unwrap();
+        assert!(!serde_json::to_string(&s).unwrap().contains("mensural"));
+    }
+
+    /// Writes `samples/mensural.nova` (`cargo test write_mensural_sample -- --ignored`).
+    #[test]
+    #[ignore]
+    fn write_mensural_sample() {
+        let xml = std::fs::read_to_string("../../../samples/duraciones.musicxml").unwrap();
+        let mut s = io::import_musicxml(&xml).unwrap().score;
+        for p in &mut s.parts {
+            p.mensural = true;
+        }
+        std::fs::write("../../../samples/mensural.nova", serde_json::to_string(&s).unwrap()).unwrap();
     }
 }

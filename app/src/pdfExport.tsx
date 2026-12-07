@@ -1,7 +1,7 @@
 import { render } from "solid-js/web";
-import type { LayoutOptions } from "./layout";
+import type { LayoutOptions, LayoutResult } from "./layout";
 import { layoutOnPage } from "./pages";
-import { paginate } from "./paginate";
+import { paginate, type PageGeometry } from "./paginate";
 import { ScoreView } from "./ScoreView";
 import { displayScore, type Score } from "./types";
 
@@ -14,7 +14,10 @@ const COLORS: Record<string, string> = {
 };
 
 /** Render each page offscreen with the real score view and return standalone SVG strings. */
-export function scoreToSvgPages(realScore: Score, opts: LayoutOptions = {}): string[] {
+export const scoreToSvgPages = (realScore: Score, opts: LayoutOptions = {}): string[] => scorePages(realScore, opts).svgs;
+
+/** The same pages with their layouts (where everything is), for what needs to know, like the video. */
+export function scorePages(realScore: Score, opts: LayoutOptions = {}): { svgs: string[]; layouts: LayoutResult[]; page: PageGeometry } {
   const score = displayScore(realScore);
   const { layout: laid, page } = layoutOnPage(score, opts);
   const pages = paginate(laid, page);
@@ -22,7 +25,7 @@ export function scoreToSvgPages(realScore: Score, opts: LayoutOptions = {}): str
   host.style.cssText = "position:fixed;left:-99999px;top:0;visibility:hidden";
   document.body.appendChild(host);
   try {
-    return pages.map((layout, i) => {
+    const svgs = pages.map((layout, i) => {
       let svg = "";
       const dispose = render(
         () => (
@@ -48,6 +51,7 @@ export function scoreToSvgPages(realScore: Score, opts: LayoutOptions = {}): str
       for (const [k, v] of Object.entries(COLORS)) svg = svg.split(k).join(v);
       return svg;
     });
+    return { svgs, layouts: pages, page };
   } finally {
     host.remove();
   }

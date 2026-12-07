@@ -29,10 +29,12 @@ export function crossLane(lane: LLane, tops: number[]): LLane {
 }
 
 /** Compute beam lines and stem tips for the groups of one staff in one measure. */
-export function computeBeams(lane: LLane, top: number, percussion: boolean): BeamGeo {
+/** Mensural notation has no beams: every short note keeps its own flag. */
+export function computeBeams(lane: LLane, top: number, percussion: boolean, mensural = false): BeamGeo {
   const evs = lane.events;
   const bottomY = top + STAFF_H;
   const geo: BeamGeo = { tips: new Map(), lines: [] };
+  if (mensural) return geo;
   const yOf = (idx: number, bottomIdx: number) => bottomY - (idx - bottomIdx) * (SP / 2);
   const stemX = (le: LEvent, up: boolean) => (up ? le.x + HEAD_W - 0.6 : le.x + 0.6);
 

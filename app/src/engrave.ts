@@ -80,7 +80,7 @@ interface Placed {
 function addLane(sky: Skyline, score: Score, own: LLane, tops: number[], m: LMeasure, sys: number, events: Map<string, Placed>) {
   const lane = crossLane(own, tops);
   const percussion = !!score.parts[lane.part].percussion;
-  const geo = computeBeams(lane, 0, percussion);
+  const geo = computeBeams(lane, 0, percussion, !!score.parts[lane.part].mensural);
   lane.events.forEach((le: LEvent, k) => {
     const ev = le.ev;
     const key = `${lane.part}:${lane.voice}:${m.index}:${ev.start}`;

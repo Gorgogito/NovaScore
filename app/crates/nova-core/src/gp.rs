@@ -794,7 +794,6 @@ fn to_musicxml(song: &Song) -> String {
                 }
                 x.push_str("</barline>");
             }
-            let measure_ticks = (1920 * h.num as u32) / h.den.max(1) as u32;
             for vi in 0..2 {
                 let Some(beats) = t.measures.get(mi).and_then(|v| v.get(vi)) else { continue };
                 if beats.iter().all(|b| b.kind == 0) {

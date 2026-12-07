@@ -140,6 +140,39 @@ export function createPlayback(ed: Editor) {
     if (path) await writeAudio(path);
   };
 
+  /** The piece as a video: the pages follow the music, as it plays (so it takes as long as the piece). */
+  const exportVideo = async () => {
+    if (rendering) return;
+    const { pickFormat, recordVideo } = await import("../videoExport");
+    const format = pickFormat();
+    if (!format) return ed.setStatus("Este sistema no sabe grabar vídeo.");
+    const name = ed.score()!.title.replace(/[\/:*?"<>|]/g, "_").trim() || "Sin título";
+    const path = await save({ filters: [{ name: format.ext === "mp4" ? "Vídeo MP4" : "Vídeo WebM", extensions: [format.ext] }], defaultPath: `${name}.${format.ext}` });
+    if (!path) return;
+    rendering = true;
+    let cancel = false;
+    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") cancel = true; };
+    window.addEventListener("keydown", onKey);
+    try {
+      const score = ed.score()!;
+      const sounds = await api.getSounds();
+      const res = await fetch(SOUNDFONT_URL);
+      if (!res.ok) throw new Error(`No se pudo cargar el SoundFont (${res.status})`);
+      const banks = [await res.arrayBuffer()];
+      const own = soundfont();
+      if (own) await api.readSoundfont(own).then((b) => banks.unshift(b)).catch(() => {});
+      const bytes = await recordVideo(score, { banks, playback: sounds, format, progress: (t) => ed.setStatus(t), cancelled: () => cancel });
+      if (!bytes) return ed.setStatus("Se canceló la grabación del vídeo.");
+      await api.writeVideo(path, bytes);
+      ed.setStatus(`Exportado: ${path}`);
+    } catch (e) {
+      ed.setStatus(`No se pudo exportar el vídeo: ${e}`);
+    } finally {
+      window.removeEventListener("keydown", onKey);
+      rendering = false;
+    }
+  };
+
   /** Play on a MIDI device, or (`null`) on the built-in synthesizer. */
   const setOutput = (out: MidiOut | null) => {
     if (player.out === out) return;
@@ -152,7 +185,7 @@ export function createPlayback(ed: Editor) {
 
   const key = (midi: number, velocity: number, program: number, percussion: boolean) => player.key(midi, velocity, program, percussion);
 
-  return { playing, isPlaying, init, toggle, key, metronome, toggleMetronome, countIn, toggleCountIn, loop, toggleLoop, speed, setSpeed, soundfont, setSoundfont, exportAudio, setOutput };
+  return { playing, isPlaying, init, toggle, key, metronome, toggleMetronome, countIn, toggleCountIn, loop, toggleLoop, speed, setSpeed, soundfont, setSoundfont, exportAudio, exportVideo, setOutput };
 }
 
 export type Playback = ReturnType<typeof createPlayback>;

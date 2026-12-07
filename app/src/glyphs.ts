@@ -12,6 +12,21 @@ export const CLEFS = {
   // the tenor sharps do not follow the pattern of the other clefs
   tenor: { glyph: 0xe05c, small: 0xe07b, line: 1, sharps: [2, 6, 3, 7, 4, 8, 5], flats: FLAT_POS.map((p) => p + 1) },
 } as const;
+/** White mensural notation (Bravura): a note head for each length, from the modern duration it stands for
+ *  (breve = brevis, whole = semibrevis, half = minima, quarter and shorter = semiminima and below). The stems
+ *  and flags are the ones the modern note already gets. */
+export const mensuralHead = (base: number) => (base >= 3840 ? 0xe935 : base >= 1920 ? 0xe939 : base >= 960 ? 0xe939 : 0xe938);
+/** Mensural clefs: G, F and C (the C one stands for alto and tenor). */
+export const MENSURAL_CLEF = { treble: 0xe900, bass: 0xe903, alto: 0xe906, tenor: 0xe906 } as const;
+/** Time signatures as prolation signs, when there is one for them: C, cut C, O, C with a dot, O with a dot. */
+export function mensuralTime(num: number, den: number): number | null {
+  if (num === 4 && den === 4) return 0xe915;
+  if (num === 2 && den === 2) return 0xe917;
+  if (num === 3 && (den === 2 || den === 4 || den === 8)) return 0xe911;
+  if (num === 6 && (den === 4 || den === 8)) return 0xe914;
+  if (num === 9 && (den === 4 || den === 8)) return 0xe910;
+  return null;
+}
 // SMuFL dynamics are built from single letters: p m f r s z.
 const DYN_GLYPH: Record<string, number> = { p: 0xe520, m: 0xe521, f: 0xe522, r: 0xe523, s: 0xe524, z: 0xe525 };
 export const dynamicText = (name: string) => [...name].map((c) => String.fromCodePoint(DYN_GLYPH[c] ?? 0x20)).join("");

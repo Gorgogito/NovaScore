@@ -199,7 +199,11 @@ Guitarra completa (capo, afinaciones, bends reales, diagramas) · percusión · 
 Paletas y espacios de trabajo · preferencias y atajos · temas e idiomas · accesibilidad · plugins · instaladores para Windows, macOS y Linux.
 
 ### Opcional o al final
-Braille, notación mensural, exportar vídeo.
+Braille, notación mensural (hecha, abajo), exportar vídeo (hecho, abajo).
+
+**Exportar vídeo (🟡):** Archivo ▸ Exportar ▸ Exportar vídeo: la página se desplaza al sistema que suena, un cursor azul marca la nota (primer pentagrama, voz 1) y va el audio de la pieza con el mismo sintetizador y SoundFont de la reproducción. 1280×720 a 30 fotogramas; MP4 (H.264 + AAC) si el sistema lo graba, si no WebM. Se graba en tiempo real, así que dura lo que la pieza y la ventana no debe minimizarse; Esc cancela. Sin elegir resolución, sin cuenta previa, sin resaltar las notas que suenan, sin mostrar la tablatura aparte ni las partes; el cursor sigue el primer pentagrama. Comprobado en WebView2 de este equipo (MP4): se leyó el vídeo grabado y el fotograma es correcto; no se probó con un reproductor externo.
+
+**Notación mensural (🟡):** Ver ▸ Notación mensural dibuja el instrumento del cursor en mensural blanca: cabezas de rombo (brevis cuadrada, semibrevis y minima huecas, el resto llenas), clave mensural de sol, fa y do, signos de prolación en lugar del compás cuando existen (4/4, 2/2, 3/x, 6/x, 9/x) y sin vigas. Solo cambia el dibujo: la música, el sonido y la reproducción son los mismos. Sin ligaduras mensurales, coloración, proporciones, silencios ni alteraciones mensurales, longa y máxima, ni Mensurstriche; **no viaja a MusicXML ni a MuseScore** (se guarda en `.nova`). Los códigos de los glifos se identificaron mirando la fuente Bravura dibujada, no contra su tabla de nombres.
 
 ### Fuera de alcance (propuesta)
 - **MuseSounds:** son gratuitos pero no libres; no encajan con GPL y componentes libres.

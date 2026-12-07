@@ -53,6 +53,8 @@ export interface PartUpdate {
   capo?: number;
   /** Draw only the tablature. */
   tab_only?: boolean;
+  /** Draw in white mensural notation. */
+  mensural?: boolean;
   /** Own key signature (sharps positive); `null` makes the part follow the score's key again. */
   key?: number | null;
 }
@@ -227,6 +229,7 @@ export const api = {
   exportPdf: (path: string, svgs: string[]) => invoke<void>("export_pdf", { path, svgs }),
   /** One PNG or SVG per page. Gives back the files in the way, writing nothing, unless `overwrite`. */
   exportImages: (path: string, svgs: string[], dpi: number, overwrite: boolean) => invoke<string[]>("export_images", { path, svgs, dpi, overwrite }),
+  writeVideo: (path: string, bytes: ArrayBuffer) => invoke<void>("write_video", new Uint8Array(bytes), { headers: { path: encodeURIComponent(path) } }),
   writeWav: (path: string, bytes: ArrayBuffer) => invoke<void>("write_wav", new Uint8Array(bytes), { headers: { path: encodeURIComponent(path) } }),
   startupExportPart: () => invoke<number | null>("startup_export_part"),
   startupExport: () => invoke<string | null>("startup_export"),

@@ -181,6 +181,7 @@ export function createAppCommands(ctx: AppContext, opts: RegistryOptions = {}) {
     { id: "file.export.pdf", label: "Exportar PDF", title: "Exportar PDF", run: files.exportPdf },
     { id: "file.export.png", label: "Exportar PNG", title: "Una imagen por página, a 300 ppp", run: () => files.exportImages("png") },
     { id: "file.export.svg", label: "Exportar SVG", title: "Un dibujo vectorial por página", run: () => files.exportImages("svg") },
+    { id: "file.export.video", label: "Exportar vídeo", title: "La partitura con un cursor que sigue la música, y el audio (MP4 o WebM). Se graba mientras suena: dura lo que la pieza", run: playback.exportVideo },
     { id: "file.export.wav", label: "Exportar audio (WAV)", title: "La pieza entera como suena, sin metrónomo", run: playback.exportAudio },
     { id: "file.print", label: "Imprimir…", title: "La partitura o la parte que está en pantalla (Ctrl+P)", keys: ["Ctrl+P"], run: files.print },
     { id: "file.parts.one", label: "La parte seleccionada", run: () => files.exportParts("one") },
@@ -388,6 +389,12 @@ export function createAppCommands(ctx: AppContext, opts: RegistryOptions = {}) {
         return ed.run(api.setView(flags.concert_pitch, flags.hide_empty, flags.hide_in_first));
       },
     })),
+    {
+      id: "view.mensural", label: "Notación mensural", title: "Dibuja el instrumento del cursor en notación mensural blanca (cabezas de rombo, claves y signos de compás mensurales); la música es la misma",
+      checked: () => hasScore() && !!ed.score()!.parts[ed.cursor().part]?.mensural,
+      enabled: () => hasScore() && !ed.score()!.parts[ed.cursor().part]?.percussion,
+      run: () => ed.run(api.updatePart(ed.cursor().part, { mensural: !ed.score()!.parts[ed.cursor().part]?.mensural })),
+    },
     { id: "view.pages", label: "Vista de página", title: "Las páginas como se imprimen (si no, los sistemas seguidos)", checked: () => ed.pageView(), run: () => ed.setPageView(!ed.pageView()) },
     ...([["system", "Salto de sistema", "↵", "Enter", "El sistema termina en el compás seleccionado (otra vez lo quita)"], ["page", "Salto de página", "⤓", "Ctrl+Enter", "La página termina en el compás seleccionado (otra vez lo quita)"]] as const).map(
       ([kind, label, button, key, title]): Command => ({ id: `layout.${kind}Break`, label, button, title, keys: [key], checked: () => hasScore() && ed.viewed()!.parts[0]?.measures[ed.cursor().m]?.layout_break === kind, run: () => ed.run(api.toggleBreak(ed.cursor().m, kind, ed.viewPart())) }),

@@ -238,6 +238,8 @@ export interface Part {
   capo?: number;
   /** With a tuning: only the tablature is drawn (no standard staff). */
   tab_only?: boolean;
+  /** Drawn in white mensural notation. */
+  mensural?: boolean;
   /** Own key signature (concert key): the part does not follow the key of the score. */
   key?: PartKey;
   spanners?: Spanner[];

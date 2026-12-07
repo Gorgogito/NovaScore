@@ -615,6 +615,14 @@ Basic Pitch: CPU, ~1–2 GB RAM. Demucs/MT3/piano de alta precisión: GPU NVIDIA
 - Dibujo bajo el pentagrama (`FIG_LINE` = 11 por nivel, sitio reservado en `layout.ts` y `engrave.ts`); la línea `_` llega al final del hueco de la nota. MuseScore 4.6 lo dibuja igual. Prueba: `tests/ui/figured.test.js`, `figured_bass_travels_through_both_formats`.
 
 
+## Paridad con MuseScore, exportar vídeo (2026-12-07)
+- `videoExport.ts` (navegador): `scorePages` (en `pdfExport.tsx`, devuelve también los layouts) da las páginas y dónde está cada evento (`spots`, por `compás:inicio`, como el `timeline` de `plan`); `view` recorta la franja de la página que se muestra; las páginas se dibujan en un `canvas` 1280×720 y se graban con `MediaRecorder` junto al audio de `renderAudio` reproducido en un `AudioContext`. Las páginas SVG llevan la fuente Bravura incrustada (una imagen SVG no ve las fuentes de la página). Comando Tauri `write_video` (solo `.mp4`/`.webm` con su cabecera). Orden `file.export.video`; prueba `tests/ui/video.test.js` (graba una pieza de dos notas).
+- Lo difícil de probar sin ojos: el fotograma se comprobó cargando el vídeo grabado en un `<video>` y volcándolo a PNG.
+
+## Paridad con MuseScore, notación mensural (2026-12-07)
+- `Part.mensural` (solo dibujo; `PartUpdate.mensural`; orden `view.mensural` en Ver). `glyphs.ts`: `mensuralHead`, `MENSURAL_CLEF`, `mensuralTime`; `ScoreView.tsx` los usa; `computeBeams(…, mensural)` no crea vigas. Muestra `samples/mensural.nova` (`cargo test write_mensural_sample -- --ignored`). Prueba `tests/ui/mensural.test.js`.
+- Glifos: identificados a ojo dibujando U+E900–E9FF con System.Drawing (no hay tabla de nombres en el repo); si alguno resulta ser otro en MuseScore/SMuFL, cambiar solo `glyphs.ts`.
+
 ## Paridad con MuseScore, fase 7 (b y c): paletas y accesibilidad (2026-12-07)
 - `paletteLayout.ts` (puro, con `tests/paletteLayout.test.ts`): paletas ocultas, orden, favoritos y espacios de trabajo; `ui/Palettes.tsx` lo guarda en `localStorage` `novascore.palettes.layout`. «Mis favoritos» es la primera paleta (clic derecho en un símbolo).
 - `describe.ts` (puro, con `tests/describe.test.ts`): la frase del cursor; `App.tsx` la pone en un `div.sr-only aria-live="polite"`. Pruebas de interfaz `palettes.test.js` y `accessibility.test.js`.

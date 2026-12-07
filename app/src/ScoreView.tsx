@@ -1,6 +1,6 @@
 import { createEffect, createMemo, createSignal, For, on, onCleanup, onMount, Show, Match, Switch, untrack } from "solid-js";
 import { DRUM_X, drumHeadGlyph } from "./drum";
-import { ACC_GLYPH, ARTIC_GLYPH, CLEFS, dynamicText, ORNAMENT_GLYPH, BREATH_GLYPH, FERMATA_GLYPH } from "./glyphs";
+import { ACC_GLYPH, ARTIC_GLYPH, CLEFS, mensuralHead, MENSURAL_CLEF, mensuralTime, dynamicText, ORNAMENT_GLYPH, BREATH_GLYPH, FERMATA_GLYPH } from "./glyphs";
 import { GRACE_SCALE, JOINED_GAP, baseOf, cancelledSigns, LayoutResult, LEvent, LLane, LMeasure, LSystem, LYRIC_CHAR_W, LYRIC_LINE, FIG_LINE, SP, TAB_LYRIC_DY, TAB_SP, tabHeight, staffIdx, STAFF_H } from "./layout";
 import { harmonicNode, tabPositions } from "./tab";
 import { partLabel, showsNumber, tremoloPair, families, instruments, transposeAt, ClefKind, changeAt, clefAt, chordName, ChordMark, Cursor, FretDiagram, EventData, JUMP_TEXT, keyAt, lyricCovers, measureLen, measureNumber, notatedTicks, partKeyAt, Pitch, PPQ, pitchMidi, Score, Spanner, SpPos, voiceEvents } from "./types";
@@ -388,8 +388,8 @@ export function ScoreView(props: Props) {
 
     // ---- note / chord -------------------------------------------------
     const up = le.stemUp;
-    const headW = base >= 3840 ? 24 : base >= 1920 ? 16.8 : HEAD_W;
-    const head = base >= 3840 ? 0xe0a0 : base >= 1920 ? 0xe0a2 : base >= 960 ? 0xe0a3 : 0xe0a4;
+    const headW = part.mensural ? HEAD_W : base >= 3840 ? 24 : base >= 1920 ? 16.8 : HEAD_W;
+    const head = part.mensural ? mensuralHead(base) : base >= 3840 ? 0xe0a0 : base >= 1920 ? 0xe0a2 : base >= 960 ? 0xe0a3 : 0xe0a4;
     // a stopped string has a cross for a head, a natural harmonic a diamond
     const fretted = !!part.tuning && !part.percussion;
     const guitarHead = !fretted ? null : ev.guitar?.dead ? [0xe0a7, 0xe0a8, 0xe0a9, 0xe0a9] : ev.guitar?.harmonic ? [0xe0d8, 0xe0d9, 0xe0db, 0xe0db] : null;
@@ -1547,7 +1547,7 @@ export function ScoreView(props: Props) {
                             {(l) => <line x1={first.x} x2={last.x + last.width} y1={top + l * SP} y2={top + l * SP} stroke="var(--ink)" stroke-width={1} />}
                           </For>
                           <text x={first.x + 6} y={top + (part.percussion ? 2 : CLEFS[clefAt(part, first.index, 0)].line) * SP} class="clef" font-family="Bravura" font-size={FONT} fill="var(--ink)">
-                            {g(part.percussion ? 0xe069 : CLEFS[clefAt(part, first.index, 0)].glyph)}
+                            {g(part.percussion ? 0xe069 : part.mensural ? MENSURAL_CLEF[clefAt(part, first.index, 0)] : CLEFS[clefAt(part, first.index, 0)].glyph)}
                           </text>
                         </Show>
                         <Show when={!part.joined && (sys === props.layout.systems[0] || (instruments(props.score).length > 1 && !props.layout.only)) && !part.instrument_changes?.some((c) => c.measure === first.index)}>
@@ -1570,7 +1570,7 @@ export function ScoreView(props: Props) {
                                 <For each={part.tab_only ? [] : lanes}>
                                   {(own) => {
                                     const lane = crossLane(own, tops);
-                                    const geo = computeBeams(lane, top, part.percussion);
+                                    const geo = computeBeams(lane, top, part.percussion, !!part.mensural);
                                     return (
                                       <g>
                                         <For each={lane.events}>{(le, k) => renderEvent(lane, le, k(), top, m, sys, geo)}</For>
@@ -1597,10 +1597,13 @@ export function ScoreView(props: Props) {
                                 </Show>
                                 <For each={m.clefs.filter((c) => c.part === pi())}>
                                   {(c) => (
-                                    <text x={c.x + 2} y={top + CLEFS[c.clef].line * SP} class="clef clef-change" font-family="Bravura" font-size={FONT} fill="var(--ink)">{g(CLEFS[c.clef].small)}</text>
+                                    <text x={c.x + 2} y={top + CLEFS[c.clef].line * SP} class="clef clef-change" font-family="Bravura" font-size={FONT} fill="var(--ink)">{g(part.mensural ? MENSURAL_CLEF[c.clef] : CLEFS[c.clef].small)}</text>
                                   )}
                                 </For>
-                                <Show when={m.showTime}>
+                                <Show when={m.showTime && part.mensural && mensuralTime(m.time.num, m.time.den) !== null}>
+                                  <text x={m.x + m.headerW - 26} y={top + 2 * SP} font-family="Bravura" font-size={FONT} fill="var(--ink)">{g(mensuralTime(m.time.num, m.time.den)!)}</text>
+                                </Show>
+                                <Show when={m.showTime && !(part.mensural && mensuralTime(m.time.num, m.time.den) !== null)}>
                                   <text x={m.x + m.headerW - 26} y={top + SP} font-family="Bravura" font-size={FONT} fill="var(--ink)">{timeDigits(m.time.num)}</text>
                                   <text x={m.x + m.headerW - 26} y={top + 3 * SP} font-family="Bravura" font-size={FONT} fill="var(--ink)">{timeDigits(m.time.den)}</text>
                                 </Show>
