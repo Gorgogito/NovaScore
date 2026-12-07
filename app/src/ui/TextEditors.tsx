@@ -76,6 +76,48 @@ export function TextEditors(props: { text: TextEntry; numberOf: (measure: number
         )}
       </Show>
 
+      <Show when={text.figureEdit()}>
+        {(ed) => (
+          <div class="figure-editor" style={{ position: "fixed", left: `${Math.max(8, Math.min(ed().x - 20, window.innerWidth - 420))}px`, top: `${Math.max(8, ed().y + 14)}px`, "z-index": 50, background: "var(--panel, #fff)", border: "1px solid var(--ink-dim, #888)", "border-radius": "6px", padding: "8px", "box-shadow": "0 2px 10px rgba(0,0,0,.3)", display: "flex", gap: "6px", "align-items": "center" }}>
+            <span>Bajo cifrado:</span>
+            <input
+              ref={(el) => setTimeout(() => { el.focus(); el.select(); })}
+              value={ed().text}
+              size={14}
+              title="Una cifra por nivel, de arriba abajo, separadas por espacios: 6, #4, b (solo alteración), 7#, 5_ (con línea). Prefijos: b bb n # x; sufijos: + \\ /"
+              placeholder="6 #4"
+              onKeyDown={(e) => {
+                if (e.key === "Enter") { e.preventDefault(); void text.commitFigure(e.currentTarget.value); }
+                else if (e.key === "Escape") { e.preventDefault(); text.setFigureEdit(null); }
+              }}
+            />
+            <button onClick={() => void text.commitFigure("")} title="Quitar las cifras de esta nota">Quitar</button>
+            <button onClick={() => text.setFigureEdit(null)}>Cancelar</button>
+          </div>
+        )}
+      </Show>
+
+      <Show when={text.fingerEdit()}>
+        {(ed) => (
+          <div class="finger-editor" style={{ position: "fixed", left: `${Math.max(8, Math.min(ed().x - 20, window.innerWidth - 420))}px`, top: `${Math.max(8, ed().y + 14)}px`, "z-index": 50, background: "var(--panel, #fff)", border: "1px solid var(--ink-dim, #888)", "border-radius": "6px", padding: "8px", "box-shadow": "0 2px 10px rgba(0,0,0,.3)", display: "flex", gap: "6px", "align-items": "center" }}>
+            <span>Digitación:</span>
+            <input
+              ref={(el) => setTimeout(() => { el.focus(); el.select(); })}
+              value={ed().text}
+              size={10}
+              title={ed().count > 1 ? "Un dedo por nota, de la más grave a la más aguda, separados por espacios (1 3 5); «-» deja una nota sin dedo" : "El dedo de la nota: 1 a 5 (piano), p i m a (guitarra)"}
+              placeholder={ed().count > 1 ? "1 3 5" : "3"}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") { e.preventDefault(); void text.commitFinger(e.currentTarget.value); }
+                else if (e.key === "Escape") { e.preventDefault(); text.setFingerEdit(null); }
+              }}
+            />
+            <button onClick={() => void text.commitFinger("")} title="Quitar la digitación de esta nota">Quitar</button>
+            <button onClick={() => text.setFingerEdit(null)}>Cancelar</button>
+          </div>
+        )}
+      </Show>
+
       <Show when={text.chordEdit()}>
         {(ed) => (
           <div class="chord-editor" style={{ position: "fixed", left: `${Math.max(8, Math.min(ed().x - 20, window.innerWidth - 300))}px`, top: `${Math.max(8, ed().y + 14)}px`, "z-index": 50, background: "var(--panel, #fff)", border: "1px solid var(--ink-dim, #888)", "border-radius": "6px", padding: "8px", "box-shadow": "0 2px 10px rgba(0,0,0,.3)", display: "flex", gap: "6px", "align-items": "center" }}>

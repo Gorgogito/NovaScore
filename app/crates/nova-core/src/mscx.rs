@@ -703,6 +703,22 @@ fn barline_of(n: Node) -> Option<Barline> {
 
 const VOICE_SKIP: [&str; 10] = ["Chord", "Rest", "Tuplet", "endTuplet", "location", "TimeSig", "KeySig", "Clef", "Tempo", "Spanner"];
 const CHORD_SKIP: [&str; 12] = ["move", "staffMove", "durationType", "dots", "Note", "Tuplet", "Spanner", "duration", "BeamMode", "StemDirection", "visible", "color"];
+/// The text of a `<Fingering>` that has nothing else in it (no offset or style of its own), which NovaScore draws itself.
+fn simple_fingering(c: Node) -> Option<String> {
+    if !c.has_tag_name("Fingering") {
+        return None;
+    }
+    let mut text = None;
+    for x in c.children().filter(|x| x.is_element()) {
+        match x.tag_name().name() {
+            "text" if x.children().all(|y| y.is_text()) => text = x.text().map(|s| s.trim().to_string()),
+            "eid" | "linkedMain" => {}
+            _ => return None,
+        }
+    }
+    text.filter(|s| !s.is_empty() && s.chars().count() <= 4)
+}
+
 const NOTE_SKIP: [&str; 8] = ["pitch", "tpc", "tpc2", "Tie", "Spanner", "play", "visible", "color"];
 
 pub fn import_mscx_styled(text: &str, style: Option<String>) -> Result<ImportReport, String> {
@@ -1003,6 +1019,7 @@ pub fn import_mscx_styled(text: &str, style: Option<String>) -> Result<ImportRep
                 let mut raws: Vec<Raw> = Vec::new();
                 let mut pending: Vec<Extra> = Vec::new(); // voice-level markup waiting for the next chord
                 let mut pending_fermata: Option<(Fermata, Option<String>)> = None;
+                let mut pending_figures: Option<String> = None;
                 let mut pending_system: Option<String> = None;
                 let mut pending_expression: Option<String> = None;
                 let mut pending_stem: Option<StemDir> = None;
@@ -1083,6 +1100,12 @@ pub fn import_mscx_styled(text: &str, style: Option<String>) -> Result<ImportRep
                         if let (Some(b), Some(last)) = (text_of(el, "symbol").and_then(|s| Breath::from_mscx(&s)), raws.last_mut()) {
                             native_hold = plain(&["symbol", "eid"]);
                             last.breath = Some(b);
+                        }
+                    }
+                    if el.has_tag_name("FiguredBass") {
+                        if let Some(t) = crate::figured::from_mscx(el) {
+                            pending_figures = Some(t);
+                            native_hold = true;
                         }
                     }
                     // another instrument from this measure on
@@ -1267,11 +1290,13 @@ pub fn import_mscx_styled(text: &str, style: Option<String>) -> Result<ImportRep
                             }
                             let mut pitches = Vec::new();
                             let mut note_strings: Vec<u8> = Vec::new();
+                            let mut note_fingers: Vec<String> = Vec::new();
                             let mut tie = false;
                             if is_chord {
                                 for note in el.children().filter(|c| c.is_element() && c.has_tag_name("Note")) {
                                     let Some(midi) = int_of(note, "pitch") else { continue };
                                     // string numbers: MuseScore counts from the highest string at 0, MusicXML from 1
+                                    note_fingers.push(note.children().find_map(simple_fingering).unwrap_or_default());
                                     note_strings.push(int_of(note, "string").map_or(0, |v| (v + 1).clamp(0, 255) as u8));
                                     let tpc = int_of(note, "tpc").map(|v| v as i32);
                                     pitches.push(if staves[si].percussion { Pitch::from_midi(midi as i32, true) } else { spell(midi as i32, tpc) });
@@ -1299,7 +1324,7 @@ pub fn import_mscx_styled(text: &str, style: Option<String>) -> Result<ImportRep
                                                 _ => false,
                                             }
                                     };
-                                    for c in note.children().filter(|c| c.is_element() && !NOTE_SKIP.contains(&c.tag_name().name()) && !read(c)) {
+                                    for c in note.children().filter(|c| c.is_element() && !NOTE_SKIP.contains(&c.tag_name().name()) && !read(c) && simple_fingering(*c).is_none()) {
                                         extras.push(Extra { place: ExtraPlace::Note(midi as i32), xml: src(c) });
                                     }
                                 }
@@ -1375,7 +1400,7 @@ pub fn import_mscx_styled(text: &str, style: Option<String>) -> Result<ImportRep
                                 if !own.is_default() {
                                     adjust.push(Adjusted { of: Target::Note, how: own });
                                 }
-                                raws.push(Raw { cross: int_of(el, "move").or_else(|| int_of(el, "staffMove")).unwrap_or(0).clamp(-3, 3) as i8, adjust, start: pos.max(0) as u32, ticks: real.max(0) as u32, pitches, rest, tie, tup, extras, dynamic: pending_dyn.take(), articulations, strings: if staves[si].tab { note_strings } else { Vec::new() }, text: pending_text.take(), tech: tech_read, guitar: guitar_fx, system_text: pending_system.take(), expression: pending_expression.take(), stem: text_of(el, "StemDirection").and_then(|t| StemDir::from_name(&t)).or(pending_stem.take()), beam: text_of(el, "BeamMode").and_then(|t| BeamMode::from_mscx(&t)), file_beam: None, fermata: pending_fermata.take().map(|f| f.0), breath: None, grace: Some(std::mem::take(&mut pending_grace)).filter(|_| !rest).unwrap_or_default(), arpeggio: el.children().find_map(|c| match native_effect(c) { Some(Native::Arpeggio(a)) => Some(a), _ => None }), tremolo: el.children().find_map(|c| match native_effect(c) { Some(Native::Tremolo(t)) => Some(t), _ => None }), gliss: el.children().filter(|c| c.has_tag_name("Note") && !staves[si].tab).flat_map(|note| note.children()).find(|c| c.has_tag_name("Spanner") && c.attribute("type") == Some("Glissando") && child(*c, "next").is_some()).map(|c| if child(c, "Glissando").and_then(|g| text_of(g, "subtype")).as_deref() == Some("1") { Gliss::Wavy } else { Gliss::Straight }), lyrics: if rest { Vec::new() } else { el.children().filter_map(|c| lyric_of(c)).map(|(mut l, ext)| { if ext > 0 { l.extend_to = Some(SpPos { measure: mi, tick: (pos + real + ext as i64).max(0) as u32 }); } l }).collect() } });
+                                raws.push(Raw { cross: int_of(el, "move").or_else(|| int_of(el, "staffMove")).unwrap_or(0).clamp(-3, 3) as i8, adjust, start: pos.max(0) as u32, ticks: real.max(0) as u32, pitches, rest, tie, tup, extras, dynamic: pending_dyn.take(), articulations, strings: if staves[si].tab { note_strings } else { Vec::new() }, fingers: note_fingers, figures: pending_figures.take(), text: pending_text.take(), tech: tech_read, guitar: guitar_fx, system_text: pending_system.take(), expression: pending_expression.take(), stem: text_of(el, "StemDirection").and_then(|t| StemDir::from_name(&t)).or(pending_stem.take()), beam: text_of(el, "BeamMode").and_then(|t| BeamMode::from_mscx(&t)), file_beam: None, fermata: pending_fermata.take().map(|f| f.0), breath: None, grace: Some(std::mem::take(&mut pending_grace)).filter(|_| !rest).unwrap_or_default(), arpeggio: el.children().find_map(|c| match native_effect(c) { Some(Native::Arpeggio(a)) => Some(a), _ => None }), tremolo: el.children().find_map(|c| match native_effect(c) { Some(Native::Tremolo(t)) => Some(t), _ => None }), gliss: el.children().filter(|c| c.has_tag_name("Note") && !staves[si].tab).flat_map(|note| note.children()).find(|c| c.has_tag_name("Spanner") && c.attribute("type") == Some("Glissando") && child(*c, "next").is_some()).map(|c| if child(c, "Glissando").and_then(|g| text_of(g, "subtype")).as_deref() == Some("1") { Gliss::Wavy } else { Gliss::Straight }), lyrics: if rest { Vec::new() } else { el.children().filter_map(|c| lyric_of(c)).map(|(mut l, ext)| { if ext > 0 { l.extend_to = Some(SpPos { measure: mi, tick: (pos + real + ext as i64).max(0) as u32 }); } l }).collect() } });
                             }
                             pos += real;
                         }

@@ -2,6 +2,8 @@ import { drumPos } from "./drum";
 import { pageGeometry } from "./paginate";
 import { tremoloPair, ClefKind, clefAt, instruments, EventData, measureLen, PPQ, notatedTicks, partKeyAt, PartKey, Pitch, pitchMidi, Score, timeAt, TimeSig, Transpose, voiceCount, voiceEvents } from "./types";
 
+/** Height of one level of figured bass. */
+export const FIG_LINE = 11;
 export const SP = 10; // staff space in px
 export const STAFF_H = SP * 4;
 const PART_GAP = 56;
@@ -477,7 +479,8 @@ export function layoutScore(score: Score, width?: number, opts: LayoutOptions = 
   const nParts = score.parts.length;
   // Lyrics hang below each staff, one line per verse, so the gap grows with the verses in use.
   const verses = viewed.reduce((a, p) => Math.max(a, ...p.measures.flatMap((m) => [m.events, ...(m.voices ?? [])]).flatMap((evs) => evs.flatMap((e) => (e.lyrics ?? []).map((y) => y.verse + 1)))), 0);
-  const lyricGap = verses ? verses * LYRIC_LINE + 4 + (viewed.some((p) => p.tab_only) ? TAB_LYRIC_DY : 0) : 0;
+  const figLines = viewed.reduce((a, p) => Math.max(a, ...p.measures.flatMap((m) => [m.events, ...(m.voices ?? [])]).flatMap((evs) => evs.map((e) => (e.figures ? e.figures.split(/\s+/).length : 0)))), 0);
+  const lyricGap = (verses ? verses * LYRIC_LINE + 4 + (viewed.some((p) => p.tab_only) ? TAB_LYRIC_DY : 0) : 0) + (figLines ? figLines * FIG_LINE + 2 : 0);
   const partGap = PART_GAP + lyricGap;
   // A part with a tuning also holds a tablature staff under its staff.
   const tabDy = STAFF_H + 56 + lyricGap;

@@ -4,7 +4,7 @@
 import { textScale } from "./textStyle";
 import { computeBeams, crossLane, flagsOf, HEAD_W } from "./beams";
 import { ORNAMENT_GLYPH } from "./glyphs";
-import { baseOf, lyricWidth, LYRIC_LINE, SP, STAFF_H, staffIdx, tabHeight, TAB_LYRIC_DY, type LayoutResult, type LEvent, type LLane, type LMeasure, type LSystem } from "./layout";
+import { baseOf, FIG_LINE, lyricWidth, LYRIC_LINE, SP, STAFF_H, staffIdx, tabHeight, TAB_LYRIC_DY, type LayoutResult, type LEvent, type LLane, type LMeasure, type LSystem } from "./layout";
 import { pageDrop } from "./paginate";
 import { placeRow, Skyline, type Wanted } from "./skyline";
 import { chordName, changeAt, clefAt, instruments, JUMP_TEXT, keyAt, transposeAt, measureLen, measureNumber, notatedTicks, showsNumber, voiceEvents, partLabel, type Score, type Spanner, type SpPos } from "./types";
@@ -115,6 +115,26 @@ function addLane(sky: Skyline, score: Score, own: LLane, tops: number[], m: LMea
     }
     for (const g of le.graces) sky.add(le.x + g.dx - 2, le.x + g.dx + 10, yTop - 26, yBot + 5);
 
+    // figured bass under the staff, level by level
+    if (ev.figures) {
+      const n = ev.figures.split(/\s+/).length;
+      sky.add(le.x + headW / 2 - 9, le.x + headW / 2 + 9, STAFF_H + 5, STAFF_H + 5 + n * FIG_LINE + 2);
+    }
+    // fingerings: the top note's over the chord (over the articulations that are there), the bottom one's under it
+    if (ev.fingers?.some((f) => f)) {
+      const f = ev.fingers;
+      const sgn = (ev.articulations ?? []).filter((a) => !ORNAMENT_GLYPH[a]).length;
+      const lift = !up && sgn ? 9 + (sgn - 1) * 7 : 0;
+      const fx = le.x + headW / 2;
+      if (f[f.length - 1] || ev.pitches!.length === 1) {
+        sky.add(fx - 5, fx + 5, yTop - 5 - lift - 15, yTop - 5 - lift);
+        top = Math.min(top, yTop - 5 - lift - 15);
+      }
+      if (ev.pitches!.length > 1 && f[0]) {
+        sky.add(fx - 5, fx + 5, yBot + 5, yBot + 16);
+        bottom = Math.max(bottom, yBot + 16);
+      }
+    }
     // articulations on the side of the head, ornaments and fermatas over everything (as `ScoreView` draws them)
     const marks = ev.articulations ?? [];
     const signs = marks.filter((a) => !ORNAMENT_GLYPH[a]).length;

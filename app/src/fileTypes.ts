@@ -1,5 +1,5 @@
 /** Which files NovaScore opens, and how. The Rust side reads the score formats (`read_score`). */
-export const SCORE_EXTENSIONS = ["nova", "mscz", "mscx", "musicxml", "xml", "mxl", "mid", "midi"];
+export const SCORE_EXTENSIONS = ["nova", "mscz", "mscx", "musicxml", "xml", "mxl", "mid", "midi", "gp3", "gp4", "gp5"];
 export const AUDIO_EXTENSIONS = ["wav", "mp3", "flac", "ogg", "oga", "m4a", "aac"];
 export const PRINT_EXTENSIONS = ["pdf", "png", "jpg", "jpeg", "tif", "tiff", "bmp", "gif"];
 export const RECENT_MAX = 10;
@@ -22,6 +22,7 @@ export const openFilters = () => [
   { name: "MuseScore", extensions: ["mscz", "mscx"] },
   { name: "MusicXML", extensions: ["musicxml", "xml", "mxl"] },
   { name: "MIDI", extensions: ["mid", "midi"] },
+  { name: "Guitar Pro", extensions: ["gp3", "gp4", "gp5"] },
   { name: "Audio", extensions: AUDIO_EXTENSIONS },
   { name: "Partitura impresa (PDF o imagen)", extensions: PRINT_EXTENSIONS },
 ];

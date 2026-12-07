@@ -104,6 +104,8 @@ const FIXED: Record<string, () => JSX.Element> = {
   "text.lyrics": word("Letra"),
   "text.chord": word("C7"),
   "text.diagram": word("▦"),
+  "text.fingering": word("1·3"),
+  "text.figured": word("⁶₄"),
   "text.system": word("Sistema"),
   "text.expression": word("dolce", true),
   "text.rehearsal": word("[A]"),

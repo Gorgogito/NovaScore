@@ -1,4 +1,5 @@
 /** Every command of NovaScore. To add one: define it here and name its id in `menus.ts` (menu, toolbar). */
+import { DRUMS } from "./drum";
 import { RECENT_MAX, recentLabel } from "./fileTypes";
 import { MIDI_MAX, type MidiInput } from "./state/midiTypes";
 import { api } from "./api";
@@ -257,6 +258,7 @@ export function createAppCommands({ ed, files, assistant, fret, text, playback, 
       { id: `note.enter.${letter}`, label: `Escribir ${letter.toUpperCase()}`, keys: [letter.toUpperCase()], run: () => ed.enterLetter(letter) },
       { id: `note.chord.${letter}`, label: `Añadir ${letter.toUpperCase()} al acorde`, keys: [`Shift+${letter.toUpperCase()}`], run: () => ed.addToChord(step) },
     ]),
+    ...DRUMS.map((d): Command => ({ id: `drum.${d.midi}`, label: d.name, title: `${d.name}${d.key ? ` (${d.key.toUpperCase()})` : ""}`, enabled: () => !!part()?.percussion, run: () => ed.enterDrum(d.midi) })),
     { id: "note.tie", label: "Ligadura de prolongación", button: "Ligadura", title: "Ligadura de prolongación (T)", keys: ["T"], run: ed.toggleTie },
     ...[0, 1, 2, 3].map((v): Command => ({ id: `note.voice.${v + 1}`, label: `Voz ${v + 1}`, button: String(v + 1), title: `Voz ${v + 1} (Ctrl+Alt+${v + 1})`, keys: [`Ctrl+Alt+${v + 1}`], checked: () => ed.cursor().voice === v, run: () => ed.setVoice(v) })),
     ...TUPLETS.map(([a, n, name, key]): Command => ({ id: `note.tuplet.${a}-${n}`, label: `${name} ${a}:${n}`, keys: key ? [key] : undefined, run: () => ed.makeTuplet(a, n) })),
@@ -297,6 +299,8 @@ export function createAppCommands({ ed, files, assistant, fret, text, playback, 
     { id: "stem.flip", label: "Invertir plica", button: "↕", keys: ["X"], run: () => ed.setStem("flip", document.querySelector("[data-cursor-stem]")?.getAttribute("data-cursor-stem") === "up") },
     ...BEAMS.map(([mode, button, label, title]): Command => ({ id: `beam.${mode ?? "auto"}`, label, button, title, checked: () => !!ed.cursorEvent() && (ed.cursorEvent()!.beam ?? null) === mode, run: () => ed.setBeam(mode) })),
     { id: "text.lyrics", label: "Letra", keys: ["L"], run: () => text.startLyrics() },
+    { id: "text.figured", label: "Bajo cifrado", title: "Cifras bajo la nota del bajo (6, #4, b…) (Ctrl+G)", keys: ["Ctrl+G"], run: () => text.openFigureEditor() },
+    { id: "text.fingering", label: "Digitación", title: "Dedo de cada nota (1 a 5; p i m a en la guitarra) (Ctrl+Mayús+F)", keys: ["Ctrl+Shift+F"], run: () => text.openFingerEditor() },
     { id: "text.diagram", label: "Diagrama de acorde", title: "Dibujo del mástil con la digitación del acorde (guitarra); «auto» la calcula del símbolo de acorde", keys: ["Shift+K"], run: () => text.openDiagramEditor(ed.cursor().m, ed.cursor().start) },
     { id: "text.chord", label: "Símbolo de acorde", keys: ["K"], run: () => text.openChordEditor(ed.cursor().m, ed.cursor().start) },
   ];

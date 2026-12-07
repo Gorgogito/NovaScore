@@ -748,6 +748,9 @@ fn write_event(out: &mut String, evs: &[Event], i: usize, voice: usize, mlen: u3
                 }
                 let tpc2 = mk.transpose.map_or(String::new(), |t| format!("\n{indent}    <tpc2>{}</tpc2>", tpc(&t.to_written(*p))));
                 let fret = mk.tab.get(pk).copied().flatten().map_or(String::new(), |(string, fret)| format!("\n{indent}    <fret>{fret}</fret>\n{indent}    <string>{string}</string>"));
+                if let Some(f) = e.fingers.get(pk).filter(|f| !f.is_empty()).filter(|_| !mk.tab_staff) {
+                    let _ = writeln!(out, "{indent}    <Fingering>\n{indent}      <text>{}</text>\n{indent}      </Fingering>", esc(f));
+                }
                 let _ = writeln!(out, "{indent}    <pitch>{written}</pitch>\n{indent}    <tpc>{}</tpc>{tpc2}{fret}\n{indent}    </Note>", tpc(p));
             }
             // an arpeggio or tremolo MuseScore had with settings of its own is written as it was
@@ -1077,6 +1080,21 @@ fn write_mscx(score: &Score) -> String {
                     }
                     with_chords = owned;
                     &with_chords
+                } else {
+                    evs
+                };
+                // Bajo cifrado: un <FiguredBass> antes de la nota, con su duración.
+                let with_figures: Vec<Event>;
+                let evs: &[Event] = if evs.iter().any(|e| e.figures.is_some()) {
+                    let mut owned = evs.to_vec();
+                    for e in owned.iter_mut() {
+                        let Some(levels) = e.figures.as_deref().and_then(crate::figured::parse) else { continue };
+                        if !e.extras.iter().any(|x| x.xml.starts_with("<FiguredBass>") && x.place == ExtraPlace::Before) {
+                            e.extras.insert(0, Extra { place: ExtraPlace::Before, xml: crate::figured::mscx(&levels, &frac(e.ticks as i64)) });
+                        }
+                    }
+                    with_figures = owned;
+                    &with_figures
                 } else {
                     evs
                 };
@@ -1481,7 +1499,8 @@ mod tests {
         assert_eq!(ev[0].dynamic, Some(Dynamic::Mf));
         assert_eq!(ev[0].articulations, vec![Artic::Staccato]);
         assert_eq!(ev[0].lyrics, vec![Lyric { verse: 0, text: "la".into(), syllabic: Syllabic::Single, extend_to: None }]);
-        assert!(ev[0].extras.iter().any(|x| x.place == ExtraPlace::Note(72) && x.xml.contains("Fingering")));
+        assert_eq!(ev[0].fingers, vec!["2".to_string()]);
+        assert!(ev[0].extras.iter().all(|x| !x.xml.contains("Fingering")), "a plain fingering is native now");
         assert!(ev[1].extras.iter().all(|x| !x.xml.contains("Slur")), "slurs become real spanners, not copied markup");
         assert_eq!(s.parts[0].spanners, vec![Spanner { kind: SpannerKind::Slur, voice: 0, start: SpPos { measure: 0, tick: 0 }, end: SpPos { measure: 0, tick: 960 }, endings: 0, adjust: Default::default(), part_adjust: Default::default() }]);
         assert!(ev[1].extras.iter().any(|x| x.place == ExtraPlace::After && x.xml.contains("Fermata")));
@@ -1679,5 +1698,51 @@ mod tests {
             assert!(r.score.key_changes.is_empty() && p.measures.iter().all(|m| m.events[0].text.is_none()));
         }
         assert_eq!(crate::io::programs(&s).iter().map(|e| (e.at, e.program)).collect::<Vec<_>>(), [(0, 0), (3840, 71), (7680, 73)]);
+    }
+
+    #[test]
+    fn fingerings_set_and_travel_through_both_formats() {
+        let mut s = Score::new("Piano", TimeSig { num: 4, den: 4 }, 0, 1);
+        s.parts[0].measures[0].events.clear();
+        s.parts[0].measures[0].events.push(Event::new(0, 960, Content::note(vec![Pitch::from_midi(60, false), Pitch::from_midi(64, false)], false)));
+        s.parts[0].measures[0].events.push(Event::new(960, 960, Content::note(vec![Pitch::from_midi(67, false)], false)));
+        s.parts[0].measures[0].events.push(Event::new(1920, 1920, Content::Rest));
+        s.set_fingering(0, 0, 0, 0, "1, 5").unwrap();
+        s.set_fingering(0, 0, 0, 960, "3").unwrap();
+        assert_eq!(s.parts[0].measures[0].events[0].fingers, vec!["1", "5"]);
+        assert!(s.set_fingering(0, 0, 0, 960, "1 2").is_err(), "more fingers than notes");
+        assert!(s.set_fingering(0, 0, 0, 1920, "1").is_err(), "a rest has none");
+        let via_mscx = import_mscx(&export_mscx(&s)).unwrap().score;
+        assert_eq!(via_mscx.parts[0].measures[0].events[0].fingers, vec!["1", "5"]);
+        assert_eq!(via_mscx.parts[0].measures[0].events[1].fingers, vec!["3"]);
+        let via_xml = crate::io::import_musicxml(&crate::io::export_musicxml(&s)).unwrap().score;
+        assert_eq!(via_xml.parts[0].measures[0].events[0].fingers, vec!["1", "5"]);
+        assert_eq!(via_xml.parts[0].measures[0].events[1].fingers, vec!["3"]);
+        // "-" leaves a note without one; empty text clears; editing the pitches drops them
+        s.set_fingering(0, 0, 0, 0, "- 2").unwrap();
+        assert_eq!(s.parts[0].measures[0].events[0].fingers, vec!["", "2"]);
+        s.set_fingering(0, 0, 0, 0, "").unwrap();
+        assert!(s.parts[0].measures[0].events[0].fingers.is_empty());
+        s.add_pitch(0, 0, 0, 960, Pitch::from_midi(72, false)).unwrap();
+        assert!(s.parts[0].measures[0].events[1].fingers.is_empty());
+    }
+
+    #[test]
+    fn figured_bass_travels_through_both_formats() {
+        let mut s = Score::new("Bajo", TimeSig { num: 4, den: 4 }, 0, 1);
+        s.parts[0].measures[0].events.clear();
+        for (i, d) in [48, 50, 43].into_iter().enumerate() {
+            s.parts[0].measures[0].events.push(Event::new(i as u32 * 480, if i == 2 { 960 } else { 480 }, Content::note(vec![Pitch::from_midi(d, false)], false)));
+        }
+        s.set_figures(0, 0, 0, 0, "6 #4").unwrap();
+        s.set_figures(0, 0, 0, 480, "b").unwrap();
+        s.set_figures(0, 0, 0, 960, "7# 5_").unwrap();
+        assert!(s.set_figures(0, 0, 0, 0, "hola").is_err());
+        let want = ["6 #4", "b", "7# 5_"];
+        let got = |sc: &Score| sc.parts[0].measures[0].events.iter().map(|e| e.figures.clone().unwrap_or_default()).collect::<Vec<_>>();
+        assert_eq!(got(&import_mscx(&export_mscx(&s)).unwrap().score), want);
+        assert_eq!(got(&crate::io::import_musicxml(&crate::io::export_musicxml(&s)).unwrap().score), want);
+        s.set_figures(0, 0, 0, 480, "").unwrap();
+        assert_eq!(s.parts[0].measures[0].events[1].figures, None);
     }
 }

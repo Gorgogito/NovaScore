@@ -1,7 +1,7 @@
 import { createEffect, createMemo, createSignal, For, on, onCleanup, onMount, Show, Match, Switch, untrack } from "solid-js";
-import { DRUM_X } from "./drum";
+import { DRUM_X, drumHeadGlyph } from "./drum";
 import { ACC_GLYPH, ARTIC_GLYPH, CLEFS, dynamicText, ORNAMENT_GLYPH, BREATH_GLYPH, FERMATA_GLYPH } from "./glyphs";
-import { GRACE_SCALE, JOINED_GAP, baseOf, cancelledSigns, LayoutResult, LEvent, LLane, LMeasure, LSystem, LYRIC_CHAR_W, LYRIC_LINE, SP, TAB_LYRIC_DY, TAB_SP, tabHeight, staffIdx, STAFF_H } from "./layout";
+import { GRACE_SCALE, JOINED_GAP, baseOf, cancelledSigns, LayoutResult, LEvent, LLane, LMeasure, LSystem, LYRIC_CHAR_W, LYRIC_LINE, FIG_LINE, SP, TAB_LYRIC_DY, TAB_SP, tabHeight, staffIdx, STAFF_H } from "./layout";
 import { harmonicNode, tabPositions } from "./tab";
 import { partLabel, showsNumber, tremoloPair, families, instruments, transposeAt, ClefKind, changeAt, clefAt, chordName, ChordMark, Cursor, FretDiagram, EventData, JUMP_TEXT, keyAt, lyricCovers, measureLen, measureNumber, notatedTicks, partKeyAt, Pitch, PPQ, pitchMidi, Score, Spanner, SpPos, voiceEvents } from "./types";
 import { findEvent, Mark, Selection } from "./selection";
@@ -393,7 +393,7 @@ export function ScoreView(props: Props) {
     // a stopped string has a cross for a head, a natural harmonic a diamond
     const fretted = !!part.tuning && !part.percussion;
     const guitarHead = !fretted ? null : ev.guitar?.dead ? [0xe0a7, 0xe0a8, 0xe0a9, 0xe0a9] : ev.guitar?.harmonic ? [0xe0d8, 0xe0d9, 0xe0db, 0xe0db] : null;
-    const headOf = (p: Pitch) => (guitarHead ? guitarHead[base >= 1920 * 2 ? 0 : base >= 1920 ? 0 : base >= 960 ? 1 : 2] : part.percussion && base < 1920 && DRUM_X.has(pitchMidi(p)) ? 0xe0a9 : head);
+    const headOf = (p: Pitch) => (guitarHead ? guitarHead[base >= 1920 * 2 ? 0 : base >= 1920 ? 0 : base >= 960 ? 1 : 2] : (part.percussion && drumHeadGlyph(pitchMidi(p), base)) || head);
     const infos = ev.pitches.map((p, i) => {
       const pos = staffIdx(part.percussion, p) - bottomIdx;
       return { i, p, pos, y: bottomY - pos * (SP / 2), disp: false };
@@ -535,6 +535,47 @@ export function ScoreView(props: Props) {
         <For each={infos}>
           {(n) => <text x={headX(n)} y={n.y} font-family="Bravura" font-size={FONT} fill={headColor(n.i)}>{g(headOf(n.p))}</text>}
         </For>
+        <Show when={ev.figures}>
+          <g class="figured-bass">
+            <For each={ev.figures!.split(/\s+/)}>
+              {(word, i) => {
+                const m = /^(bb|b|n|#|x)?(\d{1,2})?([bn#x+\/])?(_)?$/.exec(word);
+                if (!m) return null;
+                const SIGN: Record<string, string> = { bb: "", b: "", n: "", "#": "", x: "" };
+                const cx = le.x + headW / 2;
+                const y = bottomY + 16 + i() * FIG_LINE;
+                const suffix = m[3] ? (SIGN[m[3]] ? SIGN[m[3]] : m[3]) : "";
+                return (
+                  <>
+                    <Show when={m[1]}><text x={cx - (m[2] ? 3 : 0)} y={y - 3} text-anchor={m[2] ? "end" : "middle"} font-family="Bravura" font-size="14" fill="var(--ink)">{SIGN[m[1]!]}</text></Show>
+                    <Show when={m[2]}><text x={cx} y={y} text-anchor="middle" font-family="serif" font-size="12" fill="var(--ink)">{m[2]}</text></Show>
+                    <Show when={suffix}><text x={cx + (m[2] ? 3 : 0)} y={m[3] && SIGN[m[3]] ? y - 3 : y} text-anchor={m[2] ? "start" : "middle"} font-family={SIGN[m[3]!] ? "Bravura" : "serif"} font-size={SIGN[m[3]!] ? "14" : "12"} fill="var(--ink)">{suffix}</text></Show>
+                    <Show when={m[4]}><line x1={cx + 8} x2={le.slotX + le.slotW} y1={y - 3} y2={y - 3} stroke="var(--ink)" stroke-width={0.8} /></Show>
+                  </>
+                );
+              }}
+            </For>
+          </g>
+        </Show>
+        <Show when={ev.fingers?.some((f) => f)}>
+          <g class="fingering">
+            <For each={infos}>
+              {(n) => {
+                const f = ev.fingers?.[n.i];
+                if (!f) return null;
+                const top = n.pos === maxPos;
+                const bottom = n.pos === minPos;
+                // the top note's finger over the chord, the bottom one under it, the ones between to the left
+                const single = infos.length === 1;
+                const above = single || top;
+                const lift = !up && single && (ev.articulations ?? []).some((a) => !ORNAMENT_GLYPH[a]) ? 9 : 0;
+                const x = !single && !top && !bottom ? headX(n) - 6 : headX(n) + headW / 2;
+                const y = !single && !top && !bottom ? n.y + 3 : above ? topY - 10 - lift : botY + 15;
+                return <text class="finger" x={x} y={y} text-anchor="middle" font-family="serif" font-size="10" fill="var(--ink)">{f}</text>;
+              }}
+            </For>
+          </g>
+        </Show>
         <Show when={drag()?.at === `${partIdx}:${lane.voice}:${m.index}:${ev.start}` && drag()}>
           {(d) => {
             // where the dragged head would land, with the ledger lines it would need

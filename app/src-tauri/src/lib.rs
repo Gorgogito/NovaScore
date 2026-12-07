@@ -103,6 +103,22 @@ fn set_dynamic(state: State<AppState>, part: usize, voice: usize, measure: usize
     Ok(doc.score.clone())
 }
 
+/// Set the figured bass under the note at an event (empty text removes it).
+#[tauri::command]
+fn set_figures(state: State<AppState>, part: usize, voice: usize, measure: usize, start: u32, text: String) -> Res {
+    let mut doc = lock(&state);
+    doc.edit(|s| s.set_figures(part, voice, measure, start, &text)).map_err(|e| e.to_string())?;
+    Ok(doc.score.clone())
+}
+
+/// Set the fingerings of the note or chord at an event (empty text removes them).
+#[tauri::command]
+fn set_fingering(state: State<AppState>, part: usize, voice: usize, measure: usize, start: u32, text: String) -> Res {
+    let mut doc = lock(&state);
+    doc.edit(|s| s.set_fingering(part, voice, measure, start, &text)).map_err(|e| e.to_string())?;
+    Ok(doc.score.clone())
+}
+
 /// Set the staff text that starts at an event (empty text removes it).
 #[tauri::command]
 fn set_text(state: State<AppState>, part: usize, voice: usize, measure: usize, start: u32, text: String) -> Res {
@@ -1420,6 +1436,8 @@ fn read_score(path: &str) -> Result<(Score, Vec<String>), String> {
         }
         "mscz" | "mscx" => nova_core::mscx::import_mscz(&bytes)?,
         "mid" | "midi" => io::import_midi(&bytes)?,
+        // Guitar Pro 3-5 (6 and 7 get a message that says so)
+        "gp3" | "gp4" | "gp5" | "gpx" | "gp" => nova_core::gp::import_gp(&bytes)?,
         // plain MusicXML or compressed (.mxl)
         "musicxml" | "xml" | "mxl" => io::import_musicxml_bytes(&bytes)?,
         _ => return Err(format!("NovaScore no abre archivos «.{ext}».")),
@@ -1504,7 +1522,7 @@ pub fn run() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
-            get_score, toggle_repeat, toggle_marker, set_jump, set_dynamic, set_text, set_lyric, set_lyric_extend, set_string, toggle_articulation, toggle_spanner, remove_spanners, add_part, remove_part, update_part, new_score, enter_note, add_pitch, toggle_tie, get_sounds, export_pdf, export_mscz, startup_export, startup_export_part, quit, export_midi, export_musicxml, import_musicxml, import_midi, import_mscz, import_audio, omr_startup, omr_status, set_omr_path, import_omr, cancel_omr, piano_model_status, download_piano_model, cancel_piano_download, delete_piano_model, enter_rest, make_tuplet, clear_tuplet, delete_event, transpose_event, add_measures, insert_measures, delete_measures, copy_events, cut_events, paste_events, repeat_events, set_duration, enter_chord, midi_refresh, midi_select, midi_simulate, midi_out_refresh, midi_out_select, midi_out_start, midi_out_send, midi_out_stop, set_header, set_style, set_group, set_view, set_instrument_change, move_to_staff, move_instrument, set_frame, load_style, save_style, edit_pitch, remove_pitch, delete_events, transpose_events, toggle_articulation_events, toggle_hold, toggle_effect, toggle_guitar, set_page, toggle_break, set_part_layout, set_text_of, set_rehearsal, set_adjust, set_numbering, set_stem, set_beam, add_grace, edit_grace, remove_grace, toggle_grace_slur, set_dynamic_events, toggle_spanners, remove_spanners_spans,
+            get_score, toggle_repeat, toggle_marker, set_jump, set_dynamic, set_text, set_fingering, set_figures, set_lyric, set_lyric_extend, set_string, toggle_articulation, toggle_spanner, remove_spanners, add_part, remove_part, update_part, new_score, enter_note, add_pitch, toggle_tie, get_sounds, export_pdf, export_mscz, startup_export, startup_export_part, quit, export_midi, export_musicxml, import_musicxml, import_midi, import_mscz, import_audio, omr_startup, omr_status, set_omr_path, import_omr, cancel_omr, piano_model_status, download_piano_model, cancel_piano_download, delete_piano_model, enter_rest, make_tuplet, clear_tuplet, delete_event, transpose_event, add_measures, insert_measures, delete_measures, copy_events, cut_events, paste_events, repeat_events, set_duration, enter_chord, midi_refresh, midi_select, midi_simulate, midi_out_refresh, midi_out_select, midi_out_start, midi_out_send, midi_out_stop, set_header, set_style, set_group, set_view, set_instrument_change, move_to_staff, move_instrument, set_frame, load_style, save_style, edit_pitch, remove_pitch, delete_events, transpose_events, toggle_articulation_events, toggle_hold, toggle_effect, toggle_guitar, set_page, toggle_break, set_part_layout, set_text_of, set_rehearsal, set_adjust, set_numbering, set_stem, set_beam, add_grace, edit_grace, remove_grace, toggle_grace_slur, set_dynamic_events, toggle_spanners, remove_spanners_spans,
             set_tech, set_time, set_measure_len, set_barline, set_fifths, set_key, transpose_range, set_tempo_at, remove_tempo, set_swing, set_guitar, read_soundfont, export_images, write_wav, set_joined, set_clef_at, remove_clef, detect_chords, set_chord, set_fret_diagram, add_accompaniment, continue_phrase, harmonize, review_score, clear_chords, undo, redo, save_score, startup_file, open_score, recent_files, add_recent, clear_recent, autosave, recovery_info, recover_score, discard_recovery
         ])
         .run(tauri::generate_context!())

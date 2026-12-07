@@ -1355,6 +1355,9 @@ pub fn export_musicxml(score: &Score) -> String {
                                 let _ = writeln!(x, "      <note><grace{slash}/>{chord}<pitch><step>{}</step>{alter}<octave>{}</octave></pitch><voice>{}</voice><type>{}</type>{slur}</note>", STEPS[p.step as usize % 7], p.octave, v + 1, type_name(g.ticks));
                             }
                         }
+                        if let Some(levels) = e.figures.as_deref().and_then(crate::figured::parse) {
+                            let _ = writeln!(x, "      {}", crate::figured::xml(&levels, e.ticks, 480));
+                        }
                         let grace_end = if e.grace.iter().any(|g| g.slur) { "<slur type=\"stop\" number=\"7\"/>" } else { "" };
                         for (k, p) in pitches.iter().enumerate() {
                             // ties compare sounding pitches (the events store those), the file gets the written one
@@ -1413,7 +1416,11 @@ pub fn export_musicxml(score: &Score) -> String {
                             let orn = if k == 0 && (!xm[ei].orn.is_empty() || !signs.is_empty() || !tremolo.is_empty()) { format!("<ornaments>{}{signs}{tremolo}</ornaments>", xm[ei].orn) } else { String::new() };
                             let tup = if k == 0 { format!("{tnot}{}{grace_end}{orn}{artics}{}", xm[ei].slur, xml_holds(e)) } else { String::new() };
                             // tablature: string and fret of this note
+                            let finger = e.fingers.get(k).filter(|f| !f.is_empty() && !tabs.contains_key(&(mi, e.start)));
                             let mut tin = tabs.get(&(mi, e.start)).and_then(|v| v.get(k).copied().flatten()).map_or(String::new(), |f| format!("<string>{}</string><fret>{}</fret>", f.string, f.fret));
+                            if let Some(f) = finger {
+                                let _ = write!(tin, "<fingering>{}</fingering>", esc(f));
+                            }
                             if k == 0 {
                                 tin.push_str(&xml_tech(e, prev, next));
                             }
@@ -1741,6 +1748,22 @@ fn xml_guitar_of(el: &roxmltree::Node) -> crate::guitar::GuitarFx {
 }
 
 /// Guitar technique that starts at a `<note>` (hammer-on, pull-off, slide or bend).
+/// Fingerings of a note, in the order of its sorted pitches (empty when there are none).
+/// The fingering written on a MusicXML note ("" when there is none).
+fn xml_finger(el: &roxmltree::Node) -> String {
+    el.descendants().find(|c| c.has_tag_name("fingering")).and_then(|c| c.text()).map(|s| s.trim().to_string()).unwrap_or_default()
+}
+
+fn raw_fingers(r: &Raw) -> Vec<String> {
+    if r.rest || r.fingers.iter().all(|f| f.is_empty()) {
+        return Vec::new();
+    }
+    let mut pairs: Vec<(Pitch, String)> = r.pitches.iter().enumerate().map(|(i, p)| (*p, r.fingers.get(i).cloned().unwrap_or_default())).collect();
+    pairs.sort_by_key(|(p, _)| (p.midi(), p.step));
+    pairs.dedup_by_key(|(p, _)| p.midi());
+    pairs.into_iter().map(|(_, f)| f).collect()
+}
+
 fn xml_tech_of(el: &roxmltree::Node) -> Option<Tech> {
     let t = el.descendants().find(|c| c.has_tag_name("technical"))?;
     for c in t.children().filter(|c| c.is_element()) {
@@ -1795,6 +1818,9 @@ pub(crate) struct Raw {
     pub lyrics: Vec<Lyric>,
     pub text: Option<String>,
     pub strings: Vec<u8>,
+    /// Fingering of each of `pitches` (same order).
+    pub fingers: Vec<String>,
+    pub figures: Option<String>,
     pub tech: Option<Tech>,
     pub guitar: crate::guitar::GuitarFx,
 }
@@ -1821,7 +1847,7 @@ pub(crate) fn build_measures(voices: &[Vec<Vec<Raw>>], max_measures: usize, lens
                     let tuplet = r.tup.filter(|&(a, n, _)| tuplet_notated(r.ticks, a, n).map_or(false, valid_duration) && r.start + r.ticks <= mlen);
                     if let Some((a, n, gs)) = tuplet {
                         let content = if r.rest { Content::Rest } else { Content::note(r.pitches.clone(), r.tie) };
-                        events.push(Event { start: r.start, ticks: r.ticks, content, tuplet: Some(Tuplet { actual: a, normal: n, start: gs }), fermata: r.fermata, breath: r.breath, grace: r.grace.clone(), arpeggio: r.arpeggio, tremolo: r.tremolo, gliss: r.gliss, part_adjust: Vec::new(), cross: r.cross, stem: r.stem, beam: r.beam, system_text: r.system_text.clone(), expression: r.expression.clone(), extras: r.extras.clone(), dynamic: r.dynamic, articulations: r.articulations.clone(), lyrics: r.lyrics.clone(), text: r.text.clone(), strings: r.strings.clone(), tech: r.tech, guitar: r.guitar, adjust: r.adjust.clone() });
+                        events.push(Event { start: r.start, ticks: r.ticks, content, tuplet: Some(Tuplet { actual: a, normal: n, start: gs }), fermata: r.fermata, breath: r.breath, grace: r.grace.clone(), arpeggio: r.arpeggio, tremolo: r.tremolo, gliss: r.gliss, part_adjust: Vec::new(), cross: r.cross, stem: r.stem, beam: r.beam, system_text: r.system_text.clone(), expression: r.expression.clone(), extras: r.extras.clone(), dynamic: r.dynamic, articulations: r.articulations.clone(), lyrics: r.lyrics.clone(), text: r.text.clone(), strings: r.strings.clone(), fingers: raw_fingers(r), figures: r.figures.clone(), tech: r.tech, guitar: r.guitar, adjust: r.adjust.clone() });
                         pos = r.start + r.ticks;
                         continue;
                     }
@@ -1840,6 +1866,8 @@ pub(crate) fn build_measures(voices: &[Vec<Vec<Raw>>], max_measures: usize, lens
                     ev.lyrics = r.lyrics.clone();
                     ev.text = r.text.clone();
                     ev.strings = r.strings.clone();
+                    ev.fingers = raw_fingers(r);
+                    ev.figures = r.figures.clone();
                     ev.tech = r.tech;
                     ev.guitar = r.guitar;
                     ev.fermata = r.fermata;
@@ -2052,6 +2080,7 @@ pub fn import_musicxml(text: &str) -> Result<ImportReport, String> {
         let mut pending_expression: std::collections::HashMap<u32, String> = Default::default();
         let mut pending_grace: std::collections::HashMap<(u32, usize), Vec<Grace>> = Default::default();
         let mut pending_text: std::collections::HashMap<u32, String> = Default::default();
+        let mut pending_figures: Option<String> = None;
         let mut lyric_open: std::collections::HashMap<(u32, usize, u8), (usize, usize)> = Default::default();
         let mut trill_open: std::collections::HashMap<(u32, usize, String), (usize, i64)> = Default::default();
         let mut part_repeats: Vec<(usize, bool, u8)> = Vec::new();
@@ -2198,6 +2227,9 @@ pub fn import_musicxml(text: &str) -> Result<ImportReport, String> {
                                 part_tuning = Some(lines.iter().map(|l| l.1.clamp(0, 127) as u8).collect());
                             }
                         }
+                    }
+                    "figured-bass" => {
+                        pending_figures = crate::figured::from_xml(el);
                     }
                     "harmony" => {
                         if harmony_part.as_deref().map_or(true, |p| p == pid) {
@@ -2631,6 +2663,7 @@ pub fn import_musicxml(text: &str) -> Result<ImportReport, String> {
                                 if lsi == si && lvi == vi {
                                     let ev = &mut ms[mi][lei];
                                     ev.pitches.push(p);
+                                    ev.fingers.push(xml_finger(&el));
                                     ev.tie |= tie;
                                     ev.arpeggio = ev.arpeggio.or_else(|| xml_arpeggio(&el));
                                 }
@@ -2681,7 +2714,7 @@ pub fn import_musicxml(text: &str) -> Result<ImportReport, String> {
                                 adjust.push(Adjusted { of, how });
                             }
                         }
-                        ms[mi].push(Raw { cross, adjust, start: start.max(0) as u32, ticks: dur.max(0) as u32, pitches: pitch.into_iter().collect(), rest: rest || pitch.is_none(), tie, tup, extras: Vec::new(), dynamic: pending_dyn.remove(&staff), articulations, lyrics, text: pending_text.remove(&staff), strings: Vec::new(), tech: xml_tech_of(&el), guitar: xml_guitar_of(&el), fermata: el.descendants().find(|c| c.has_tag_name("fermata")).and_then(|f| Fermata::from_xml(f.text().unwrap_or("").trim())), breath: el.descendants().find_map(|c| if c.has_tag_name("breath-mark") { Some(Breath::Comma) } else if c.has_tag_name("caesura") { Some(Breath::Caesura) } else { None }), grace: pending_grace.remove(&(staff, vi)).filter(|_| !rest && pitch.is_some()).unwrap_or_default(), arpeggio: xml_arpeggio(&el), tremolo: el.descendants().find(|c| c.has_tag_name("tremolo")).and_then(|t| {
+                        ms[mi].push(Raw { cross, adjust, start: start.max(0) as u32, ticks: dur.max(0) as u32, pitches: pitch.into_iter().collect(), rest: rest || pitch.is_none(), tie, tup, extras: Vec::new(), dynamic: pending_dyn.remove(&staff), articulations, lyrics, text: pending_text.remove(&staff), strings: Vec::new(), fingers: vec![xml_finger(&el)], figures: { let f = pending_figures.take(); if rest || pitch.is_none() { None } else { f } }, tech: xml_tech_of(&el), guitar: xml_guitar_of(&el), fermata: el.descendants().find(|c| c.has_tag_name("fermata")).and_then(|f| Fermata::from_xml(f.text().unwrap_or("").trim())), breath: el.descendants().find_map(|c| if c.has_tag_name("breath-mark") { Some(Breath::Comma) } else if c.has_tag_name("caesura") { Some(Breath::Caesura) } else { None }), grace: pending_grace.remove(&(staff, vi)).filter(|_| !rest && pitch.is_some()).unwrap_or_default(), arpeggio: xml_arpeggio(&el), tremolo: el.descendants().find(|c| c.has_tag_name("tremolo")).and_then(|t| {
                             let n = t.text()?.trim().parse::<u8>().ok().filter(|n| (1..=3).contains(n))?;
                             match t.attribute("type") {
                                 Some("start") => Some(Tremolo::Pair(n)),

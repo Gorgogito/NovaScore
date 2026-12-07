@@ -50,16 +50,18 @@ export function Palettes(props: { registry: Registry; ctx: AppContext }) {
     { name: "Arpegios, trémolos y glissandos", ids: ids("fx.") },
     { name: "Calderones y respiraciones", ids: ids("mark.hold.") },
     { name: "Líneas", ids: ["mark.slur", "mark.crescendo", "mark.decrescendo", "mark.line.pedal", "mark.line.trill", "mark.volta1", "mark.volta2", "mark.remove"] },
-    { name: "Texto", ids: ["text.staff", "text.system", "text.expression", "text.rehearsal", "text.frame", "text.lyrics", "text.chord", "text.diagram"] },
+    { name: "Texto", ids: ["text.staff", "text.system", "text.expression", "text.rehearsal", "text.frame", "text.lyrics", "text.chord", "text.diagram", "text.fingering", "text.figured"] },
     { name: "Plicas y vigas", ids: ["stem.flip", "stem.up", "stem.down", "stem.auto", ...ids("beam.")] },
     { name: "Grupos irregulares", ids: ids("note.tuplet."), layout: "list" },
     { name: "Repeticiones y saltos", ids: ["mark.repeatStart", "mark.repeatEnd", "mark.volta1", "mark.volta2", "mark.segno", "mark.coda", "mark.toCoda", "mark.fine"] },
     { name: "Saltos (D.C., D.S.)", ids: ids("mark.jump."), layout: "list" },
     { name: "Saltos y página", ids: ["layout.systemBreak", "layout.pageBreak", "file.page"], layout: "list" },
     { name: "Tablatura", ids: ["tab.setup", "tab.fret", "tab.hammer", "tab.slide", ...ids("tab.bend."), "tab.release", "tab.prebend", "tab.prerelease", "tab.vibrato", "tab.palmmute", "tab.letring", "tab.dead", "tab.harmonic"] },
+    { name: "Batería", ids: ids("drum."), layout: "list", hint: "En la entrada de notas (N), escribe el instrumento elegido" },
   ];
-  // the tablature palette only when the instrument has one
-  const visible = () => palettes.filter((p) => p.name !== "Tablatura" || !!fret.tuning());
+  // the tablature palette only when the instrument has one, the drum kit only on percussion
+  const percussion = () => !!ed.score()?.parts[ed.cursor().part]?.percussion;
+  const visible = () => palettes.filter((p) => (p.name !== "Tablatura" || !!fret.tuning()) && (p.name !== "Batería" || percussion()));
   const plain = (s: string) => s.toLowerCase().normalize("NFD").replace(/\p{M}/gu, "");
   /** With a search, only the palettes with matches, already open and holding just them. */
   const shown = () => {

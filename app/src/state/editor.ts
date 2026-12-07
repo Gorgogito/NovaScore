@@ -465,6 +465,16 @@ export function createEditor() {
     else await enter(pitchFor(LETTER_STEP[letter], pendingAlter()));
   };
 
+  /** A drum chosen from the palette: written at the cursor in input mode. */
+  const enterDrum = async (midi: number) => {
+    if (!score()?.parts[cursor().part]?.percussion) return;
+    if (!inputMode()) {
+      setStatus("Activa la entrada de notas (N) para escribir la batería");
+      return;
+    }
+    await enter(pitchFromMidi(midi));
+  };
+
   const enterRest = async () => {
     const c = cursor();
     try {
@@ -985,7 +995,7 @@ export function createEditor() {
     score, cursor, setCursor, dur, setDur, dots, chooseDuration, chooseDots, pendingAlter, setPendingAlter, inputMode, setInputMode,
     setLastMidi, status, setStatus, dirty, setDirty, newInstrument, setNewInstrument, transposeScope, setTransposeScope,
     shown, viewed, partMode, viewStaves, showPart: (part: number | null) => batch(() => { setPartMode(part !== null); if (part !== null && !viewStaves()?.includes(part)) selectPart(part); }), viewPart, setPartLayout, layout, ticks, selection, mark, clearSelection, selectMeasure, selectAll, extendStaff, extendToEnd, selectMark, deleteMark, adjust, adjustMark, setFrame, insertFrame, apply, run, goToStart, cursorEvent, positions, move, moveWithSelection,
-    enterSounding, enterLetter, enterMidi, dragPitch, enterRest, toggleInputMode, toggleInputModeByKey, toggleAlter, enharmonic, chosenPitch, chosenIndex, stepInChord, targetNote, addToChord, toggleTie,
+    enterSounding, enterLetter, enterDrum, enterMidi, dragPitch, enterRest, toggleInputMode, toggleInputModeByKey, toggleAlter, enharmonic, chosenPitch, chosenIndex, stepInChord, targetNote, addToChord, toggleTie,
     deleteAtCursor, deleteBackwards, addSpanner, setDynamic, toggleArtic, pageView, setPageView, toggleHold, toggleEffect, toggleGuitar, moveStaff, setStem, setBeam, addGrace, toggleGraceSlur, chooseGrace, chosenGrace, stepGrace, addVolta, toggleRepeat, toggleMarker, setJump, removeSpanners,
     copy, cut, paste, repeatSelection, insertMeasure, deleteMeasures, setVoice, makeTuplet, clearTuplet, transpose, transposeRange, onPick, cycleString, selectPart, addInstrument,
   };

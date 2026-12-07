@@ -600,3 +600,24 @@ Basic Pitch: CPU, ~1–2 GB RAM. Demucs/MT3/piano de alta precisión: GPU NVIDIA
 
 ## 8. Contenido del traspaso
 `NovaScore-transfer.zip` (generado con `scripts/pack-project.ps1`; si Windows bloquea scripts, ejecutar su línea `tar -a -c -f …` a mano): código, `samples/`, fuentes y SoundFont, `CLAUDE.md`, `docs/` (este archivo + `claude-memory/`), `scripts/`. No incluye `target/`, `node_modules/`, `dist/`, `src-tauri/gen/` (se regeneran) ni las partituras personales del usuario.
+
+## Paridad con MuseScore, fase 6, percusión (2026-12-06)
+- `src/drum.ts`: tabla `DRUMS` (22 instrumentos GM: nombre, línea de MuseScore, cabeza, tecla). `drumPos = 8 - line`; `drumHeadGlyph(midi, ticks)` da la cabeza SMuFL. `crates/nova-core/src/drumset.xml` (lo que ve MuseScore al escribir `.mscz`) tiene las mismas líneas; el tom de piso (41) pasó a la línea 6.
+- Paleta «Batería» (solo con un pentagrama de percusión; órdenes `drum.<midi>`): en la entrada de notas (N) escribe el instrumento. Prueba: `tests/ui/drums.test.js`.
+
+## Paridad con MuseScore, fase 6, digitaciones (2026-12-06)
+- `Event.fingers: Vec<String>` (uno por altura, de la más grave; "" = ninguno; se borra al cambiar las alturas). `Score::set_fingering(part, voice, m, start, text)` (palabras separadas por espacios o comas, «-» = ninguno). Comando Tauri `set_fingering`; editor `.finger-editor` (Ctrl+Mayús+F, Texto ▸ Digitación).
+- `.mscx`: `<Fingering><text>` solo si no tiene nada más (`simple_fingering`; con desplazamiento o estilo propio sigue como `Extra` de la nota); MusicXML `<technical><fingering>`. Dibujo: la del extremo superior sobre la nota, la inferior debajo, las de en medio a la izquierda (`ScoreView.tsx` y `engrave.ts`). Prueba: `tests/ui/fingering.test.js`, `fingerings_set_and_travel_through_both_formats`. MuseScore 4.6 lo dibuja y lo relee igual (apila los de un acorde sobre la nota).
+
+
+## Paridad con MuseScore, fase 6, bajo cifrado (2026-12-06)
+- `crates/nova-core/src/figured.rs`: `Event.figures: Option<String>` (niveles separados por espacios; cada uno `[prefijo b bb n # x][1-15][sufijo b n # x + \ /][_]`). `Score::set_figures`, comando Tauri `set_figures`, editor `.figure-editor` (Ctrl+G). Formato `.mscx` aprendido importando un MusicXML con MuseScore 4.6: `<FiguredBass><ticks>1/4</ticks><FiguredBassItem><brackets b0..b4/><prefix>/<digit>/<suffix>/<continuationLine>` (códigos 1 bb, 2 b, 3 n, 4 #, 5 x, 6 +, 7 \, 8 /); un `<FiguredBass>` con paréntesis o contenido propio queda como `Extra`.
+- Dibujo bajo el pentagrama (`FIG_LINE` = 11 por nivel, sitio reservado en `layout.ts` y `engrave.ts`); la línea `_` llega al final del hueco de la nota. MuseScore 4.6 lo dibuja igual. Prueba: `tests/ui/figured.test.js`, `figured_bass_travels_through_both_formats`.
+
+
+## Paridad con MuseScore, fase 6, importar Guitar Pro (2026-12-06)
+- `crates/nova-core/src/gp.rs`: lee `.gp3`, `.gp4` y `.gp5` a un modelo propio (`Song`/`Track`/`GBeat`/`GNote`) y lo escribe como MusicXML en memoria, que entra por `import_musicxml`; después `set_chord` y `set_diagram` ponen los cifrados y diagramas. Se abre por `read_score` (extensiones `gp3`, `gp4`, `gp5`; `gpx`/`gp` dan un mensaje que lo explica).
+- **El formato se implementó a partir de la descripción publicada por PyGuitarPro (código leído, no ejecutado) y NO se ha comprobado con ningún archivo real de Guitar Pro**: las pruebas usan un escritor mínimo de la propia prueba (`fixture`), de modo que prueban la conversión, no la conformidad. Si un archivo real falla, lo más probable es un desajuste de bytes en una parte que se salta (acordes, mezclador, RSE de GP5 5.00 frente a 5.10). Falta un archivo `.gp5` real para cerrar esto.
+- Muestras: `samples/prueba.gp3|gp4|gp5` (`cargo test write_gp_samples -- --ignored` las regenera). Prueba de interfaz: `tests/ui/guitarpro.test.js`.
+
+- Sin verificar en MuseScore real: cabezas triangulares y de palmas del juego ampliado.

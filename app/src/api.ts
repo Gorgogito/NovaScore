@@ -125,6 +125,10 @@ export const api = {
   transpose: (part: number, voice: number, measure: number, start: number, semitones: number) =>
     invoke<Score>("transpose_event", { part, voice, measure, start, semitones }),
 
+  setFigures: (part: number, voice: number, measure: number, start: number, text: string) =>
+    invoke<Score>("set_figures", { part, voice, measure, start, text }),
+  setFingering: (part: number, voice: number, measure: number, start: number, text: string) =>
+    invoke<Score>("set_fingering", { part, voice, measure, start, text }),
   setText: (part: number, voice: number, measure: number, start: number, text: string) =>
     invoke<Score>("set_text", { part, voice, measure, start, text }),
   setTech: (part: number, voice: number, measure: number, start: number, tech: Tech | null) =>

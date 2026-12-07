@@ -82,9 +82,10 @@ Leyenda: ✅ está · 🟡 parcial · ❌ falta
 | Tablatura | 🟡 | Afinaciones habituales y propias, y cejilla (se oye; `.mscz` y MusicXML); vibrato, palm mute, let ring, notas muertas y armónicos naturales; tablatura enlazada al pentagrama en `.mscz`. Cejilla solo desde el principio y en todas las cuerdas; sin armónicos artificiales |
 | Bendings y dives | 🟡 | Bend, bend y soltar, pre-bend (y soltar), de ½ a 2 tonos, con sonido (rueda de tono); es el `<Bend>` antiguo de MuseScore, no el `GuitarBend` entre notas; sin dives de palanca |
 | Diagramas de acordes (trastes) | 🟡 | Dibujo, edición a mano (`x32010`), cálculo automático desde el acorde según la afinación y cejilla, `.mscz` y MusicXML. Sin dedos numerados ni biblioteca de acordes con extensiones |
-| Percusión | 🟡 | Entrada básica; sin panel ni juegos personalizables |
+| Percusión | 🟡 | Juego de 22 instrumentos GM con su línea y cabeza (cruz, cruz con círculo, rombo, triángulo, barra) y paleta «Batería»; `.mscz` lleva el juego completo. Sin juegos personalizables ni voces/plicas por instrumento |
 | Cifrado de acordes | ✅ | Sin estilos de tipografía ni reproducción propia |
-| Bajo cifrado, digitaciones | ❌ | |
+| Digitaciones | 🟡 | `Event.fingers` (uno por nota, hasta 4 caracteres: 1–5, p i m a); Ctrl+Mayús+F; `<Fingering>` de MuseScore y `<fingering>` de MusicXML. Sin posición ni tipo de letra a mano |
+| Bajo cifrado | 🟡 | `Event.figures` (texto: un nivel por palabra, `6 #4`, `7# 5_`); Ctrl+G; `<FiguredBass>` y `<figured-bass>`. Sin paréntesis, texto libre ni líneas de continuación que crucen compases |
 | Acordeón, arpa (pedales), mensural, slash | ❌ | |
 
 ### Texto
@@ -133,7 +134,8 @@ Es la distancia más grande: la maquetación actual (`layout.ts`) son unas 400 l
 | MusicXML, MIDI | ✅ | |
 | PDF | ✅ | |
 | PNG, SVG, audio (WAV/MP3/OGG/FLAC), vídeo MP4 | 🟡 | PNG (300 ppp) y SVG por página; audio solo WAV. Sin MP3, OGG, FLAC ni vídeo; sin elegir resolución ni transparencia |
-| Importar Guitar Pro, ABC, Capella y otros | ❌ | |
+| Importar Guitar Pro | 🟡 | `.gp3`, `.gp4` y `.gp5` (`gp.rs`): pistas con afinación y cejilla, tablatura, ligaduras, repeticiones y casillas, marcas de ensayo, tempo, cifrado y diagramas, hammer-on/pull-off, arrastres, bends, vibrato, silenciado, let ring, notas muertas, armónicos. Sin adornos, trémolos, volúmenes ni cambios de sonido. Guitar Pro 6/7 (`.gpx`, `.gp`) no. **Sin verificar con archivos reales de Guitar Pro** (solo con archivos escritos por la propia prueba) |
+| Importar ABC, Capella y otros | ❌ | |
 | Abrir cualquier formato desde «Abrir», archivos recientes, varias pestañas | 🟡 | Todos los formatos y recientes; sin pestañas |
 | Plantillas y asistente de nueva partitura | 🟡 | 15 plantillas en «Nueva partitura»; sin plantillas propias ni asistente por pasos |
 | Imprimir directamente | ✅ | Ctrl+P: la partitura o la parte en pantalla, con la vista previa del sistema |

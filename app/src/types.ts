@@ -58,7 +58,7 @@ export interface GuitarFx {
 }
 /** Name of a technique in the `toggle_guitar` command. */
 export type GuitarKind = BendShape | "vibrato" | "palmmute" | "letring" | "dead" | "harmonic";
-export type EventData = { start: number; ticks: number; guitar?: GuitarFx; tuplet?: Tuplet; dynamic?: string; articulations?: ArticKind[]; lyrics?: Lyric[]; text?: string; strings?: number[]; tech?: Tech; fermata?: FermataKind; breath?: BreathKind; grace?: Grace[]; arpeggio?: "normal" | "up" | "down"; tremolo?: { single: number } | { pair: number }; gliss?: "straight" | "wavy"; stem?: StemDir; beam?: BeamMode; system_text?: string; expression?: string;
+export type EventData = { start: number; ticks: number; guitar?: GuitarFx; tuplet?: Tuplet; dynamic?: string; articulations?: ArticKind[]; lyrics?: Lyric[]; text?: string; strings?: number[]; fingers?: string[]; figures?: string; tech?: Tech; fermata?: FermataKind; breath?: BreathKind; grace?: Grace[]; arpeggio?: "normal" | "up" | "down"; tremolo?: { single: number } | { pair: number }; gliss?: "straight" | "wavy"; stem?: StemDir; beam?: BeamMode; system_text?: string; expression?: string;
   /** Elements of the event drawn differently from usual. */
   adjust?: (Adjust & { of: AdjustTarget })[]; /** The same, in the part of its instrument. */ part_adjust?: (Adjust & { of: AdjustTarget })[]; /** Set by `displayScore` on tablature parts: the sounding MIDI pitches (the drawn ones are shifted). */ snd?: number[]; /** Written on the staff above (-1) or below (1) of its instrument. */ cross?: number } & (
   | { kind: "note"; pitches: Pitch[]; tie: boolean }

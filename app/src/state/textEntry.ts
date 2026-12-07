@@ -40,6 +40,40 @@ export function createTextEntry(ed: Editor) {
     }
   };
 
+  // ---- fingerings ----------------------------------------------------------------
+  const [fingerEdit, setFingerEdit] = createSignal<{ part: number; voice: number; measure: number; start: number; text: string; count: number; x: number; y: number } | null>(null);
+  const openFingerEditor = (x = 260, y = 230) => {
+    const c = cursor();
+    const ev = voiceEvents(score()!.parts[c.part].measures[c.m], c.voice)?.find((e) => e.start === c.start);
+    if (ev?.kind !== "note") { setStatus("Elige una nota para ponerle digitación."); return; }
+    setFingerEdit({ part: c.part, voice: c.voice, measure: c.m, start: c.start, text: (ev.fingers ?? []).map((f) => f || "-").join(" "), count: ev.pitches!.length, x, y });
+  };
+  const commitFinger = async (text: string) => {
+    const e = fingerEdit();
+    if (!e) return;
+    if (await run(api.setFingering(e.part, e.voice, e.measure, e.start, text))) {
+      setFingerEdit(null);
+      setStatus(text.trim() ? "Digitación puesta." : "Digitación quitada.");
+    }
+  };
+
+  // ---- figured bass -----------------------------------------------------------------
+  const [figureEdit, setFigureEdit] = createSignal<{ part: number; voice: number; measure: number; start: number; text: string; x: number; y: number } | null>(null);
+  const openFigureEditor = (x = 260, y = 230) => {
+    const c = cursor();
+    const ev = voiceEvents(score()!.parts[c.part].measures[c.m], c.voice)?.find((e) => e.start === c.start);
+    if (ev?.kind !== "note") { setStatus("Elige una nota del bajo para ponerle cifras."); return; }
+    setFigureEdit({ part: c.part, voice: c.voice, measure: c.m, start: c.start, text: ev.figures ?? "", x, y });
+  };
+  const commitFigure = async (text: string) => {
+    const e = figureEdit();
+    if (!e) return;
+    if (await run(api.setFigures(e.part, e.voice, e.measure, e.start, text))) {
+      setFigureEdit(null);
+      setStatus(text.trim() ? "Bajo cifrado puesto." : "Bajo cifrado quitado.");
+    }
+  };
+
   // ---- lyrics -----------------------------------------------------------------
   /** Una sílaba por nota; Espacio avanza, «-» avanza uniendo con guion, Retroceso vuelve atrás. */
   const [lyricEdit, setLyricEdit] = createSignal<{ verse: number; text: string } | null>(null);
@@ -168,6 +202,8 @@ export function createTextEntry(ed: Editor) {
   return {
     chordEdit, setChordEdit, openChordEditor, commitChord,
     diagramEdit, setDiagramEdit, openDiagramEditor, commitDiagram,
+    figureEdit, setFigureEdit, openFigureEditor, commitFigure,
+    fingerEdit, setFingerEdit, openFingerEditor, commitFinger,
     lyricEdit, setLyricEdit, startLyrics, lyricCommit, lyricUnderscore, lyricClearExtend, lyricBack,
     textEdit, setTextEdit, openTextEditor, commitText,
   };
