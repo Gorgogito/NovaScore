@@ -17,3 +17,17 @@ uiTest("accesibilidad", async (app, check) => {
   check("la barra de estado es una región viva", await ev(`document.querySelector(".status [role=status]")?.getAttribute("aria-live") === "polite"`));
   check("la partitura tiene nombre", (await ev(`document.querySelector("svg.score").getAttribute("aria-label")`)).startsWith("Partitura"));
 });
+
+uiTest("teclado sin ratón", async (app, check) => {
+  const { ev, key } = app;
+  await app.start();
+  await key("Tab");
+  // real Tab moves the focus; the test drives it with the same events the page gets
+  await ev(`document.querySelector('.palette-head').focus()`);
+  const before = await ev(`document.querySelector('.palette-head').getAttribute("aria-expanded")`);
+  await ev(`(() => { const e = new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }); document.activeElement.dispatchEvent(e); window.__enterPrevented = e.defaultPrevented; })()`);
+  check("Enter en un botón con el foco no se come la tecla", !(await ev(`window.__enterPrevented`)));
+  await ev(`document.activeElement.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }))`);
+  const after = await ev(`document.activeElement === document.body`);
+  check("Esc devuelve el foco a la partitura", after, before);
+});

@@ -65,6 +65,9 @@ export default function App() {
   const { Cell } = createCommandControls(registry);
 
   // ---- keyboard ----------------------------------------------------------
+  /** After Tab the keys drive the control that has the focus (Enter, Space) instead of the score; Esc or a click ends it. */
+  let keyboardNav = false;
+  const onPointer = () => { keyboardNav = false; };
   const onKey = async (e: KeyboardEvent) => {
     if (measureDialog() || scoreDialog() || pageDialog() || styleDialog() || changeDialog() || guitarDialog()) {
       if (e.key === "Escape") {
@@ -84,6 +87,19 @@ export default function App() {
     if (!ed.score() || files.modalOpen() || assistant.issues()) return;
     const tag = (e.target as HTMLElement).tagName;
     if (tag === "INPUT" || tag === "SELECT") return;
+    if (e.key === "Tab" && !e.ctrlKey && !e.altKey && !e.metaKey) {
+      keyboardNav = true;
+      return;
+    }
+    if (keyboardNav && !e.ctrlKey && !e.altKey && !e.metaKey) {
+      if (e.key === "Escape") {
+        keyboardNav = false;
+        (document.activeElement as HTMLElement | null)?.blur();
+        e.preventDefault();
+        return;
+      }
+      if ((e.target as Element).closest?.("button, [role=menuitem], [role=tab], summary, a")) return;
+    }
     if (e.altKey && !e.ctrlKey && !e.metaKey) {
       // Alt is only a shortcut with the arrows; the registry knows which
     } else if (!e.ctrlKey && !e.metaKey) {
@@ -110,11 +126,12 @@ export default function App() {
     ed.apply(await api.getScore(), false);
     playback.init();
     window.addEventListener("keydown", onKey);
+    window.addEventListener("mousedown", onPointer);
     await files.watchClose();
     await files.startup();
     await midi.start();
   });
-  onCleanup(() => window.removeEventListener("keydown", onKey));
+  onCleanup(() => { window.removeEventListener("keydown", onKey); window.removeEventListener("mousedown", onPointer); });
 
   return (
     <div class="app">

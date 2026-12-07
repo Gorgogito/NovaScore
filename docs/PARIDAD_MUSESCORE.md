@@ -147,7 +147,7 @@ Es la distancia más grande: la maquetación actual (`layout.ts`) son unas 400 l
 | Barra de menús, paletas personalizables y con búsqueda, espacios de trabajo | 🟡 | Paletas con búsqueda, «Mis favoritos» (clic derecho en un símbolo), mostrar u ocultar y reordenar paletas, y espacios de trabajo Avanzado, Básico, Guitarra y Batería. Sin crear paletas propias con nombre ni guardar espacios propios |
 | Atajos configurables, preferencias | 🟡 | Editar ▸ Preferencias (Ctrl+,): se cambia cualquier atajo pulsando las teclas, con aviso si le quita el atajo a otra orden, restablecer uno o todos; se guarda en el equipo. Solo un atajo por orden al editar; sin importar/exportar el mapa de atajos, sin más preferencias (carpetas, autoguardado, reproducción) |
 | Temas claro/oscuro, idiomas | 🟡 | Tema oscuro, claro o el del sistema (la hoja de la partitura sigue siendo clara). Solo español |
-| Accesibilidad (lector de pantalla, braille) | 🟡 | Región viva que dice el compás, el tiempo, la voz y la nota o acorde del cursor, barra de estado anunciada, foco visible. **Sin probar con un lector de pantalla real.** Las teclas sin modificador no llegan a la página, así que Tab no recorre los paneles. Sin braille |
+| Accesibilidad (lector de pantalla, braille) | 🟡 | Región viva que dice el compás, el tiempo, la voz y la nota o acorde del cursor, barra de estado anunciada, foco visible. **Sin probar con un lector de pantalla real.** Tab recorre los paneles y botones (Intro o Espacio los activan; Esc vuelve a la partitura); no se probó el recorrido completo, solo que las teclas no se pierden. Sin braille |
 | Plugins | ❌ |
 | Línea de órdenes | 🟡 |
 | Instaladores y versiones para Windows, macOS, Linux | ❌ (solo probado en Windows, compilando) |
