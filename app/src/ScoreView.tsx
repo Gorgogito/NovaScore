@@ -1457,7 +1457,7 @@ export function ScoreView(props: Props) {
   const brace = (x: number, top: number, bottom: number) => <text class="brace" transform={`translate(${x} ${bottom}) scale(2.2 ${(bottom - top) / STAFF_H})`} font-family="Bravura" font-size={FONT} fill="var(--ink)">{g(0xe000)}</text>;
 
   return (
-    <svg ref={svg} class="score" viewBox={`0 0 ${props.layout.width} ${props.layout.height}`} width={props.printMode ? String(props.layout.width) : "100%"} height={props.printMode ? String(props.layout.height) : undefined} role="img" aria-label="Partitura">
+    <svg ref={svg} class="score" viewBox={`0 0 ${props.layout.width} ${props.layout.height}`} width={props.printMode ? String(props.layout.width) : "100%"} height={props.printMode ? String(props.layout.height) : undefined} role="img" aria-label={`Partitura${props.score.title ? `: ${props.score.title}` : ""}`}>
       {/* the sheets of the page view, with their numbers */}
       <For each={props.printMode ? [] : (props.layout.pages ?? [])}>
         {(page, n) => (

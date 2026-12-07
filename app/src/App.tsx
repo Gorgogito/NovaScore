@@ -18,6 +18,7 @@ import { MenuBar } from "./ui/MenuBar";
 import { HelpDialog } from "./ui/HelpDialog";
 import { PreferencesDialog } from "./ui/PreferencesDialog";
 import { createPrefs } from "./state/prefs";
+import { describeCursor } from "./describe";
 import type { Registry } from "./commands";
 import { MeasureDialog } from "./ui/MeasureDialog";
 import { ScoreDialog } from "./ui/ScoreDialog";
@@ -155,11 +156,12 @@ export default function App() {
         </div>
       </div>
 
+      <div class="sr-only" aria-live="polite" aria-atomic="true" data-testid="cursor-description">{ed.score() ? describeCursor(ed.score()!, ed.cursor()) : ""}</div>
       <footer class="status">
         <span class="mode" classList={{ on: ed.inputMode() }}>{ed.inputMode() ? "ENTRADA" : "SELECCIÓN"}</span>
         <span>{ed.score() && measureNumber(ed.score()!, ed.cursor().m) === null ? "Anacrusa" : `Compás ${ed.score() ? measureNumber(ed.score()!, ed.cursor().m) : 1}`} · Voz {ed.cursor().voice + 1}</span>
         <span>Duración: {ed.ticks()} ticks</span>
-        <span class="grow">{ed.status()}</span>
+        <span class="grow" role="status" aria-live="polite">{ed.status()}</span>
         <Cell id="view.zoomOut" class="flat" />
         <span class="zoom">{zoom()}%</span>
         <Cell id="view.zoomIn" class="flat" />

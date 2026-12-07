@@ -61,7 +61,7 @@ uiTest("menús, paletas, barras y paneles", async (app, check) => {
     check("escribir en el buscador no toca la partitura", JSON.stringify(await score()) === JSON.stringify(before));
     await typeIn(".palettes .search", "zzz"); check("sin resultados lo dice", await ev(`document.querySelector(".palettes").textContent.includes("Nada coincide")`));
     await typeIn(".palettes .search", "");
-    await click(".palette-head"); check("una paleta se pliega", await ev(`document.querySelector(".palette-head").getAttribute("aria-expanded") === "false"`));
+    await click(".palette-head", 1); check("una paleta se pliega", await ev(`document.querySelectorAll(".palette-head")[1].getAttribute("aria-expanded") === "false"`));
 
     // panels
     const tab = () => ev(`document.querySelector(".tabs button.on")?.dataset.tab ?? "oculto"`);

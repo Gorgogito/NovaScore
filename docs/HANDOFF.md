@@ -615,6 +615,11 @@ Basic Pitch: CPU, ~1–2 GB RAM. Demucs/MT3/piano de alta precisión: GPU NVIDIA
 - Dibujo bajo el pentagrama (`FIG_LINE` = 11 por nivel, sitio reservado en `layout.ts` y `engrave.ts`); la línea `_` llega al final del hueco de la nota. MuseScore 4.6 lo dibuja igual. Prueba: `tests/ui/figured.test.js`, `figured_bass_travels_through_both_formats`.
 
 
+## Paridad con MuseScore, fase 7 (b y c): paletas y accesibilidad (2026-12-07)
+- `paletteLayout.ts` (puro, con `tests/paletteLayout.test.ts`): paletas ocultas, orden, favoritos y espacios de trabajo; `ui/Palettes.tsx` lo guarda en `localStorage` `novascore.palettes.layout`. «Mis favoritos» es la primera paleta (clic derecho en un símbolo).
+- `describe.ts` (puro, con `tests/describe.test.ts`): la frase del cursor; `App.tsx` la pone en un `div.sr-only aria-live="polite"`. Pruebas de interfaz `palettes.test.js` y `accessibility.test.js`.
+- Límite conocido: `App.tsx` hace `preventDefault` de las teclas sin modificador (para que la página no se desplace ni cambie de foco), así que Tab no navega por la interfaz. Arreglarlo exige decidir qué teclas se dejan pasar.
+
 ## Paridad con MuseScore, fase 7 (a): preferencias, atajos y tema (2026-12-07)
 - `commands.ts`: el registro ahora permite cambiar atajos (`setKeys` quita el atajo a quien lo tuviera, `reset`, `overrides`, `load`; `keysOf` es reactivo mediante la opción `track`) y `shortcutOf(KeyboardEvent)`. Los menús, la ayuda y los tooltips leen `registry.keysOf(c)`, no `c.keys`.
 - `state/prefs.ts` guarda en `localStorage` (`novascore.theme`, `novascore.keys`); `ui/PreferencesDialog.tsx` (Help `"preferences"`, orden `app.preferences`, Ctrl+,). Tema claro: `:root[data-theme="light"]` en `styles.css`.
