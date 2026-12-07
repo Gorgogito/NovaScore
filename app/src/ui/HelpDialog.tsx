@@ -8,7 +8,7 @@ export function HelpDialog(props: { registry: Registry; help: Help | null; onClo
   const rows = () => [
     ["Escribir una nota", "A – G"],
     ["Añadir una nota al acorde", "Mayús+A – G"],
-    ...props.registry.all().filter((c) => c.keys && !/^note\.(enter|chord)\./.test(c.id)).map((c) => [labelOf(c), c.keys!.map(displayShortcut).join("  ·  ")]),
+    ...props.registry.all().filter((c) => props.registry.keysOf(c).length && !/^note\.(enter|chord)\./.test(c.id)).map((c) => [labelOf(c), props.registry.keysOf(c).map(displayShortcut).join("  ·  ")]),
   ];
   return (
     <Show when={props.help}>

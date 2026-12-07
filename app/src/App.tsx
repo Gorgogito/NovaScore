@@ -16,6 +16,9 @@ import { createTextEntry } from "./state/textEntry";
 import { Dialogs } from "./ui/Dialogs";
 import { MenuBar } from "./ui/MenuBar";
 import { HelpDialog } from "./ui/HelpDialog";
+import { PreferencesDialog } from "./ui/PreferencesDialog";
+import { createPrefs } from "./state/prefs";
+import type { Registry } from "./commands";
 import { MeasureDialog } from "./ui/MeasureDialog";
 import { ScoreDialog } from "./ui/ScoreDialog";
 import { PageDialog } from "./ui/PageDialog";
@@ -52,7 +55,11 @@ export default function App() {
   const busy = () => !!(measureDialog() || scoreDialog() || pageDialog() || styleDialog() || changeDialog() || guitarDialog() || help() || !ed.score() || files.modalOpen() || assistant.issues() || ["INPUT", "SELECT"].includes(document.activeElement?.tagName ?? ""));
   const midi = createMidi(ed, playback, busy);
   const ctx: AppContext = { midi, ed, files, assistant, fret, text, playback, zoom, setZoom, panel, setPanel, help, setHelp, measureDialog, setMeasureDialog, scoreDialog, setScoreDialog, setChangeDialog, setPageDialog, setStyleDialog, setGuitarDialog };
-  const registry = createAppCommands(ctx);
+  const prefs = createPrefs();
+  let registryRef: Registry | undefined;
+  const registry = createAppCommands(ctx, { track: prefs.track, notify: prefs.notify(() => registryRef) });
+  registryRef = registry;
+  prefs.loadKeys(registry);
   const menus = buildMenus(registry);
   const { Cell } = createCommandControls(registry);
 
@@ -246,7 +253,8 @@ export default function App() {
           }}
         />
       </Show>
-      <HelpDialog registry={registry} help={help()} onClose={() => setHelp(null)} />
+      <HelpDialog registry={registry} help={help() === "preferences" ? null : help()} onClose={() => setHelp(null)} />
+      <PreferencesDialog registry={registry} prefs={prefs} open={help() === "preferences"} onClose={() => setHelp(null)} />
     </div>
   );
 }

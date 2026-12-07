@@ -3,6 +3,18 @@
   src: url("/fonts/Bravura.woff2") format("woff2");
 }
 
+/* Light theme: the same variables, light values (the score paper stays paper) */
+:root[data-theme="light"] {
+  --bg: #e9ebf0;
+  --panel: #f6f7fa;
+  --panel-2: #e3e6ee;
+  --line: #c4c9d6;
+  --text: #20232b;
+  --text-dim: #5d6475;
+  --accent: #2f63e0;
+  color-scheme: light;
+}
+
 :root {
   --bg: #1b1d23;
   --panel: #252830;
@@ -240,3 +252,13 @@ button.primary { background: var(--accent); border-color: var(--accent); color: 
   #print-root > svg { display: block; overflow: hidden; break-inside: avoid; }
   #print-root > svg:not(:last-of-type) { break-after: page; }
 }
+
+.dialog.prefs { width: 620px; max-height: 86vh; }
+.dialog.prefs h3 { margin: 6px 0 0; font-size: 14px; }
+.prefs-keys { overflow-y: auto; min-height: 120px; max-height: 46vh; }
+.prefs-keys table { width: 100%; border-collapse: collapse; }
+.prefs-keys td { padding: 2px 8px 2px 0; border-bottom: 1px solid var(--line); }
+.prefs-keys .keys { white-space: nowrap; }
+.keybtn { min-width: 70px; text-align: left; }
+.keybtn.capturing { border-color: var(--accent); }
+.prefs-notice { margin: 0; color: var(--text-dim); font-size: 12px; }

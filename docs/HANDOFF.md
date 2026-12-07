@@ -615,6 +615,11 @@ Basic Pitch: CPU, ~1–2 GB RAM. Demucs/MT3/piano de alta precisión: GPU NVIDIA
 - Dibujo bajo el pentagrama (`FIG_LINE` = 11 por nivel, sitio reservado en `layout.ts` y `engrave.ts`); la línea `_` llega al final del hueco de la nota. MuseScore 4.6 lo dibuja igual. Prueba: `tests/ui/figured.test.js`, `figured_bass_travels_through_both_formats`.
 
 
+## Paridad con MuseScore, fase 7 (a): preferencias, atajos y tema (2026-12-07)
+- `commands.ts`: el registro ahora permite cambiar atajos (`setKeys` quita el atajo a quien lo tuviera, `reset`, `overrides`, `load`; `keysOf` es reactivo mediante la opción `track`) y `shortcutOf(KeyboardEvent)`. Los menús, la ayuda y los tooltips leen `registry.keysOf(c)`, no `c.keys`.
+- `state/prefs.ts` guarda en `localStorage` (`novascore.theme`, `novascore.keys`); `ui/PreferencesDialog.tsx` (Help `"preferences"`, orden `app.preferences`, Ctrl+,). Tema claro: `:root[data-theme="light"]` en `styles.css`.
+- Prueba: `tests/ui/preferences.test.js` y una en `tests/commands.test.ts`.
+
 ## Paridad con MuseScore, fase 6, importar Guitar Pro (2026-12-06)
 - `crates/nova-core/src/gp.rs`: lee `.gp3`, `.gp4` y `.gp5` a un modelo propio (`Song`/`Track`/`GBeat`/`GNote`) y lo escribe como MusicXML en memoria, que entra por `import_musicxml`; después `set_chord` y `set_diagram` ponen los cifrados y diagramas. Se abre por `read_score` (extensiones `gp3`, `gp4`, `gp5`; `gpx`/`gp` dan un mensaje que lo explica).
 - **El formato se implementó a partir de la descripción publicada por PyGuitarPro (código leído, no ejecutado) y NO se ha comprobado con ningún archivo real de Guitar Pro**: las pruebas usan un escritor mínimo de la propia prueba (`fixture`), de modo que prueban la conversión, no la conformidad. Si un archivo real falla, lo más probable es un desajuste de bytes en una parte que se salta (acordes, mezclador, RSE de GP5 5.00 frente a 5.10). Falta un archivo `.gp5` real para cerrar esto.

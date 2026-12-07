@@ -145,8 +145,8 @@ Es la distancia más grande: la maquetación actual (`layout.ts`) son unas 400 l
 | Función | Estado |
 |---|---|
 | Barra de menús, paletas personalizables y con búsqueda, espacios de trabajo | ❌ |
-| Atajos configurables, preferencias | ❌ |
-| Temas claro/oscuro, idiomas | ❌ (solo español) |
+| Atajos configurables, preferencias | 🟡 | Editar ▸ Preferencias (Ctrl+,): se cambia cualquier atajo pulsando las teclas, con aviso si le quita el atajo a otra orden, restablecer uno o todos; se guarda en el equipo. Solo un atajo por orden al editar; sin importar/exportar el mapa de atajos, sin más preferencias (carpetas, autoguardado, reproducción) |
+| Temas claro/oscuro, idiomas | 🟡 | Tema oscuro, claro o el del sistema (la hoja de la partitura sigue siendo clara). Solo español |
 | Accesibilidad (lector de pantalla, braille) | ❌ |
 | Plugins | ❌ |
 | Línea de órdenes | 🟡 |

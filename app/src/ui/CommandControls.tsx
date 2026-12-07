@@ -7,7 +7,7 @@ export function createCommandControls(registry: Registry) {
   /** A button showing the command's symbol, or its text when it has none (`text` forces the text). */
   const Cell = (props: { id: string; class?: string; text?: boolean; children?: JSX.Element }) => {
     const c = registry.get(props.id);
-    const tip = () => c.title ?? labelOf(c) + (c.keys ? ` (${displayShortcut(c.keys[0])})` : "");
+    const tip = () => c.title ?? labelOf(c) + (registry.keysOf(c).length ? ` (${displayShortcut(registry.keysOf(c)[0])})` : "");
     return (
       <button class={`cell ${props.class ?? ""}`} data-command={c.id} classList={{ on: !!c.checked?.() }} title={tip()} aria-label={labelOf(c)} disabled={c.enabled ? !c.enabled() : false} onClick={() => void c.run()}>
         {props.children ?? (props.text ? labelOf(c) : (commandIcon(c.id) ?? buttonTextOf(c)))}
@@ -33,7 +33,7 @@ export function createCommandControls(registry: Registry) {
       <For each={props.ids}>
         {(id) => {
           const c = registry.get(id);
-          return <option value={id}>{labelOf(c)}{c.keys ? ` (${displayShortcut(c.keys[0])})` : ""}</option>;
+          return <option value={id}>{labelOf(c)}{registry.keysOf(c).length ? ` (${displayShortcut(registry.keysOf(c)[0])})` : ""}</option>;
         }}
       </For>
     </select>

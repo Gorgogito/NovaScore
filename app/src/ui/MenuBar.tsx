@@ -46,7 +46,7 @@ export function MenuBar(props: { menus: Menu[]; registry: Registry }) {
       >
         <span class="tick">{c.checked?.() ? "✓" : ""}</span>
         <span class="menu-label">{labelOf(c)}</span>
-        <span class="shortcut">{c.keys ? displayShortcut(c.keys[0]) : ""}</span>
+        <span class="shortcut">{props.registry.keysOf(c).length ? displayShortcut(props.registry.keysOf(c)[0]) : ""}</span>
       </button>
       </Show>
     );

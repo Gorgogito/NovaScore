@@ -1,7 +1,7 @@
 // npm test
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { chordsFor, createRegistry, displayShortcut, parseShortcut, type Command } from "../src/commands.ts";
+import { chordsFor, createRegistry, displayShortcut, parseShortcut, shortcutOf, type Command } from "../src/commands.ts";
 
 const cmd = (id: string, ...keys: string[]): Command => ({ id, label: id, keys, run: () => id });
 
@@ -42,4 +42,29 @@ test("shortcut text", () => {
   assert.equal(displayShortcut("Ctrl+Shift+Z"), "Ctrl+Mayús+Z");
   assert.equal(displayShortcut("Space"), "Espacio");
   assert.equal(displayShortcut("Shift+End"), "Mayús+Fin");
+});
+
+test("shortcuts can be changed, saved and restored", () => {
+  const r = createRegistry([cmd("tie", "T"), cmd("slur", "S"), cmd("undo", "Ctrl+Z"), cmd("none")]);
+  assert.equal(r.owner("S", "tie")?.id, "slur");
+  const lost = r.setKeys("tie", ["S"]);
+  assert.deepEqual(lost.map((c) => c.id), ["slur"]);
+  assert.equal(r.match({ key: "s" })?.id, "tie");
+  assert.equal(r.match({ key: "t" }), undefined);
+  assert.deepEqual(r.overrides(), { tie: ["S"], slur: [] });
+  const saved = JSON.parse(JSON.stringify(r.overrides()));
+  const r2 = createRegistry([cmd("tie", "T"), cmd("slur", "S"), cmd("undo", "Ctrl+Z"), cmd("none")]);
+  r2.load({ ...saved, ghost: ["X"], undo: ["Ctrl+"] });
+  assert.equal(r2.match({ key: "s" })?.id, "tie");
+  assert.equal(r2.match({ key: "z", ctrlKey: true })?.id, "undo");
+  r2.reset();
+  assert.deepEqual(r2.overrides(), {});
+  assert.equal(r2.match({ key: "t" })?.id, "tie");
+});
+
+test("a key press becomes the shortcut text commands use", () => {
+  assert.equal(shortcutOf({ key: "f", ctrlKey: true, shiftKey: true }), "Ctrl+Shift+F");
+  assert.equal(shortcutOf({ key: " " }), "Space");
+  assert.equal(shortcutOf({ key: "ArrowUp", altKey: true }), "Alt+ArrowUp");
+  assert.equal(shortcutOf({ key: "Control", ctrlKey: true }), undefined);
 });

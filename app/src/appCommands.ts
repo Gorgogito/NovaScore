@@ -3,7 +3,7 @@ import { DRUMS } from "./drum";
 import { RECENT_MAX, recentLabel } from "./fileTypes";
 import { MIDI_MAX, type MidiInput } from "./state/midiTypes";
 import { api } from "./api";
-import { Command, createRegistry } from "./commands";
+import { Command, createRegistry, type RegistryOptions } from "./commands";
 import { BASE, DUR_LABEL, KEY_NAMES, LETTER_STEP, TIME_SIGS } from "./constants";
 import { instruments, clefAt, ArticKind, BeamMode, Numbering, BarlineKind, BreathKind, EffectKind, EventData, GuitarKind, FermataKind, GraceKind, HoldKind, DYNAMICS, Jump, JUMP_TEXT, keyAt, SpannerKind, swingAt, tempoMarkAt, timeAt } from "./types";
 import type { Assistant } from "./state/assistant";
@@ -15,7 +15,7 @@ import { open } from "@tauri-apps/plugin-dialog";
 import type { TextEntry } from "./state/textEntry";
 
 export type Panel = "palettes" | "properties" | "instruments" | "assistant";
-export type Help = "shortcuts" | "about";
+export type Help = "shortcuts" | "about" | "preferences";
 
 export interface AppContext {
   /** Tab of the left panel (`null`: panel hidden). */
@@ -148,7 +148,8 @@ const SWINGS = [
   [120, 66, "Semicorcheas, atresillado (66 %)"],
 ] as const;
 
-export function createAppCommands({ ed, files, assistant, fret, text, playback, zoom, setZoom, panel, setPanel, setHelp, setMeasureDialog, setScoreDialog, setPageDialog, setStyleDialog, setChangeDialog, setGuitarDialog, midi }: AppContext) {
+export function createAppCommands(ctx: AppContext, opts: RegistryOptions = {}) {
+  const { ed, files, assistant, fret, text, playback, zoom, setZoom, panel, setPanel, setHelp, setMeasureDialog, setScoreDialog, setPageDialog, setStyleDialog, setChangeDialog, setGuitarDialog, midi } = ctx;
   const hasScore = () => !!ed.score();
   const guarded = (action: () => unknown) => () => files.guard(action);
   const curBend = () => {
@@ -225,6 +226,7 @@ export function createAppCommands({ ed, files, assistant, fret, text, playback, 
     { id: "view.zoomIn", label: "Acercar", button: "+", run: () => setZoom(Math.min(200, zoom() + 10)) },
     { id: "view.zoomReset", label: "Tamaño normal (100 %)", run: () => setZoom(100) },
     ...([["palettes", "Paletas", "F9"], ["properties", "Propiedades", "F6"], ["instruments", "Instrumentos y mezclador", "F7"], ["assistant", "Asistente", "F8"]] as const).map(([id, label, key]): Command => ({ id: `view.${id}`, label, keys: [key], checked: () => panel() === id, run: () => setPanel(panel() === id ? null : id) })),
+    { id: "app.preferences", label: "Preferencias…", title: "Tema de colores y atajos de teclado", keys: ["Ctrl+,"], run: () => setHelp("preferences") },
     { id: "help.shortcuts", label: "Atajos de teclado", keys: ["F1"], run: () => setHelp("shortcuts") },
     { id: "help.about", label: "Acerca de NovaScore", run: () => setHelp("about") },
     { id: "sound.soundfont", label: "Elegir SoundFont…", title: "Un archivo .sf2, .sf3 o .dls para reproducir; lo que no tenga suena con el incluido", run: async () => { const path = await open({ multiple: false, filters: [{ name: "SoundFont", extensions: ["sf2", "sf3", "sfogg", "dls"] }] }); if (typeof path === "string") await playback.setSoundfont(path); } },
@@ -422,5 +424,5 @@ export function createAppCommands({ ed, files, assistant, fret, text, playback, 
     { id: "assist.review", label: "Revisar", title: "Busca notas fuera de la tesitura del instrumento, voces cruzadas, quintas u octavas paralelas o directas y saltos melódicos de más de una octava", run: assistant.review },
   ];
 
-  return createRegistry([...fileCommands, ...editCommands, ...viewCommands, ...noteCommands, ...markCommands, ...scoreCommands, ...tabCommands, ...assistantCommands]);
+  return createRegistry([...fileCommands, ...editCommands, ...viewCommands, ...noteCommands, ...markCommands, ...scoreCommands, ...tabCommands, ...assistantCommands], opts);
 }
