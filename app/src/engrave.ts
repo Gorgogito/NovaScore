@@ -41,7 +41,7 @@ export const tickX = (m: LMeasure, tick: number) => {
 };
 
 /** Baseline, from the top of the first staff, of the line of rehearsal marks, tempos and system texts. */
-export const headY = (score: Score) => -36 - (score.chords?.length ? 18 : 0);
+export const headY = (score: Score) => -36 - (score.chords?.length ? 18 : 0) - (score.diagrams?.length ? 48 : 0);
 
 /** Where the system texts of a measure start: after the rehearsal mark and the tempo written at their place. */
 export const systemTexts = (score: Score, m: LMeasure) => {
@@ -348,6 +348,14 @@ export function engrave(score: Score, layout: LayoutResult): LayoutResult {
           return [{ key: "", x1: x, x2: x + chordName(c, keyAt(score, c.measure), transposeAt(score, score.parts[0], c.measure)).length * 8 * textScale(score, "chord"), y1: -8 - 11 * textScale(score, "chord"), y2: -5 }];
         });
         move(keys.chords(si), placeRow(sky, chords, "up"));
+        // the fretboard diagrams sit above the chord symbols (same numbers as in ScoreView)
+        for (const d of score.diagrams ?? []) {
+          const m = sys.measures.find((x) => x.index === d.measure);
+          if (!m) continue;
+          const w = (d.frets.length - 1) * 6;
+          const x = tickX(m, d.tick) + 6 - w / 2;
+          sky.add(x - 10, x + w + 4, -34 - 28 - 9, -26);
+        }
         // and so do the mark, the tempo and the system texts of each measure
         const y = headY(score);
         for (const m of sys.measures) {

@@ -54,6 +54,28 @@ export function TextEditors(props: { text: TextEntry; numberOf: (measure: number
         )}
       </Show>
 
+      <Show when={text.diagramEdit()}>
+        {(ed) => (
+          <div class="diagram-editor" style={{ position: "fixed", left: `${Math.max(8, Math.min(ed().x - 20, window.innerWidth - 420))}px`, top: `${Math.max(8, ed().y + 14)}px`, "z-index": 50, background: "var(--panel, #fff)", border: "1px solid var(--ink-dim, #888)", "border-radius": "6px", padding: "8px", "box-shadow": "0 2px 10px rgba(0,0,0,.3)", display: "flex", gap: "6px", "align-items": "center" }}>
+            <span>Diagrama, compás {props.numberOf(ed().measure)}:</span>
+            <input
+              ref={(el) => setTimeout(() => { el.focus(); el.select(); })}
+              value={ed().text}
+              size={12}
+              title="Una cifra por cuerda, de la más grave a la más aguda: x = no se toca, 0 = al aire (x32010). Con trastes de dos cifras, separados por comas. «auto» lo calcula del acorde"
+              placeholder="x32010 o auto"
+              onKeyDown={(e) => {
+                if (e.key === "Enter") { e.preventDefault(); void text.commitDiagram(e.currentTarget.value); }
+                else if (e.key === "Escape") { e.preventDefault(); text.setDiagramEdit(null); }
+              }}
+            />
+            <button onClick={() => void text.commitDiagram("auto")} title="Calcula la digitación del símbolo de acorde de este lugar">Automático</button>
+            <button onClick={() => void text.commitDiagram("")} title="Quitar este diagrama">Quitar</button>
+            <button onClick={() => text.setDiagramEdit(null)}>Cancelar</button>
+          </div>
+        )}
+      </Show>
+
       <Show when={text.chordEdit()}>
         {(ed) => (
           <div class="chord-editor" style={{ position: "fixed", left: `${Math.max(8, Math.min(ed().x - 20, window.innerWidth - 300))}px`, top: `${Math.max(8, ed().y + 14)}px`, "z-index": 50, background: "var(--panel, #fff)", border: "1px solid var(--ink-dim, #888)", "border-radius": "6px", padding: "8px", "box-shadow": "0 2px 10px rgba(0,0,0,.3)", display: "flex", gap: "6px", "align-items": "center" }}>

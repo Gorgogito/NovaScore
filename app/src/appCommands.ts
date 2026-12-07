@@ -297,6 +297,7 @@ export function createAppCommands({ ed, files, assistant, fret, text, playback, 
     { id: "stem.flip", label: "Invertir plica", button: "↕", keys: ["X"], run: () => ed.setStem("flip", document.querySelector("[data-cursor-stem]")?.getAttribute("data-cursor-stem") === "up") },
     ...BEAMS.map(([mode, button, label, title]): Command => ({ id: `beam.${mode ?? "auto"}`, label, button, title, checked: () => !!ed.cursorEvent() && (ed.cursorEvent()!.beam ?? null) === mode, run: () => ed.setBeam(mode) })),
     { id: "text.lyrics", label: "Letra", keys: ["L"], run: () => text.startLyrics() },
+    { id: "text.diagram", label: "Diagrama de acorde", title: "Dibujo del mástil con la digitación del acorde (guitarra); «auto» la calcula del símbolo de acorde", keys: ["Shift+K"], run: () => text.openDiagramEditor(ed.cursor().m, ed.cursor().start) },
     { id: "text.chord", label: "Símbolo de acorde", keys: ["K"], run: () => text.openChordEditor(ed.cursor().m, ed.cursor().start) },
   ];
 

@@ -3,7 +3,7 @@ import { DRUM_X } from "./drum";
 import { ACC_GLYPH, ARTIC_GLYPH, CLEFS, dynamicText, ORNAMENT_GLYPH, BREATH_GLYPH, FERMATA_GLYPH } from "./glyphs";
 import { GRACE_SCALE, JOINED_GAP, baseOf, cancelledSigns, LayoutResult, LEvent, LLane, LMeasure, LSystem, LYRIC_CHAR_W, LYRIC_LINE, SP, TAB_LYRIC_DY, TAB_SP, tabHeight, staffIdx, STAFF_H } from "./layout";
 import { harmonicNode, tabPositions } from "./tab";
-import { partLabel, showsNumber, tremoloPair, families, instruments, transposeAt, ClefKind, changeAt, clefAt, chordName, ChordMark, Cursor, EventData, JUMP_TEXT, keyAt, lyricCovers, measureLen, measureNumber, notatedTicks, partKeyAt, Pitch, PPQ, pitchMidi, Score, Spanner, SpPos, voiceEvents } from "./types";
+import { partLabel, showsNumber, tremoloPair, families, instruments, transposeAt, ClefKind, changeAt, clefAt, chordName, ChordMark, Cursor, FretDiagram, EventData, JUMP_TEXT, keyAt, lyricCovers, measureLen, measureNumber, notatedTicks, partKeyAt, Pitch, PPQ, pitchMidi, Score, Spanner, SpPos, voiceEvents } from "./types";
 import { findEvent, Mark, Selection } from "./selection";
 import { followScroll, systemsInBand } from "./viewport";
 import { adjustOf, look, sameMark } from "./adjust";
@@ -45,6 +45,7 @@ interface Props {
   mark?: Mark | null;
   /** Click on a chord symbol (screen position for the editor). */
   onChordClick?: (c: ChordMark, x: number, y: number) => void;
+  onDiagramClick?: (d: FretDiagram, x: number, y: number) => void;
   /** Click on a fret number of a tablature staff: the app moves that note to another string. */
   onTabClick?: (part: number, voice: number, measure: number, start: number, midi: number) => void;
   /** String line to highlight while entering notes by fret. */
@@ -1623,6 +1624,37 @@ export function ScoreView(props: Props) {
                     const x = tickX(m, c.tick);
                     return (
                       <text class="chord-symbol" x={x - 2} y={tops[0] - 8 + shift(keys.chords(index()))} fill="var(--ink)" style={props.onChordClick ? { cursor: "pointer" } : undefined} onClick={(e) => props.onChordClick?.(c, e.clientX, e.clientY)} {...textAttrs(props.score, "chord")}>{chordName(c, keyAt(props.score, c.measure), transposeAt(props.score, props.score.parts[props.layout.only?.[0] ?? 0], c.measure))}<title>{c.manual ? "Fijado a mano (se conserva al actualizar)" : "Detectado (se recalcula al actualizar)"}</title></text>
+                    );
+                  }}
+                </For>
+                <For each={(props.score.diagrams ?? []).filter((d) => sys.measures.some((m) => m.index === d.measure))}>
+                  {(d) => {
+                    const m = sys.measures.find((x) => x.index === d.measure)!;
+                    const n = d.frets.length;
+                    const base = d.base ?? 1;
+                    const gap = 6;
+                    const fh = 7;
+                    const w = (n - 1) * gap;
+                    const left = tickX(m, d.tick) + 6 - w / 2;
+                    const top = tops[0] - 34 - 4 * fh + shift(keys.chords(index()));
+                    const covered = (s: number) => !!d.barre && s >= d.barre.from && s <= d.barre.to && d.frets[s] === d.barre.fret;
+                    return (
+                      <g class="fret-diagram" style={props.onDiagramClick ? { cursor: "pointer" } : undefined} onClick={(e) => props.onDiagramClick?.(d, e.clientX, e.clientY)} fill="var(--ink)" stroke="var(--ink)">
+                        <For each={d.frets}>{(_, s) => <line x1={left + s() * gap} x2={left + s() * gap} y1={top} y2={top + 4 * fh} stroke-width={0.6} />}</For>
+                        <For each={[0, 1, 2, 3, 4]}>{(r) => <line x1={left} x2={left + w} y1={top + r * fh} y2={top + r * fh} stroke-width={r === 0 && base === 1 ? 2 : 0.6} />}</For>
+                        <For each={d.frets}>
+                          {(f, s) => (
+                            <>
+                              <Show when={f < 0}><text x={left + s() * gap} y={top - 2.5} font-size="8" text-anchor="middle" stroke="none">×</text></Show>
+                              <Show when={f === 0}><circle cx={left + s() * gap} cy={top - 4} r={1.9} fill="none" stroke-width={0.8} /></Show>
+                              <Show when={f > 0 && !covered(s())}><circle cx={left + s() * gap} cy={top + (f - base + 0.5) * fh} r={2.5} stroke="none" /></Show>
+                            </>
+                          )}
+                        </For>
+                        <Show when={d.barre}>{(b) => <rect x={left + b().from * gap - 2.5} y={top + (b().fret - base + 0.5) * fh - 2.3} width={(b().to - b().from) * gap + 5} height={4.6} rx={2.3} stroke="none" />}</Show>
+                        <Show when={base > 1}><text x={left - 3} y={top + fh * 0.5 + 3} font-size="8" text-anchor="end" stroke="none">{base}</text></Show>
+                        <title>Diagrama de acorde (clic para cambiarlo)</title>
+                      </g>
                     );
                   }}
                 </For>

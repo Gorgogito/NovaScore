@@ -103,6 +103,7 @@ const FIXED: Record<string, () => JSX.Element> = {
   "text.staff": word("Texto", true),
   "text.lyrics": word("Letra"),
   "text.chord": word("C7"),
+  "text.diagram": word("▦"),
   "text.system": word("Sistema"),
   "text.expression": word("dolce", true),
   "text.rehearsal": word("[A]"),

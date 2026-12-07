@@ -1051,7 +1051,7 @@ fn write_mscx(score: &Score) -> String {
                 };
                 // Cifrado: un <Harmony> antes del evento que suena en el tick del acorde (el primer pentagrama, primera voz).
                 let with_chords: Vec<Event>;
-                let evs: &[Event] = if pi == 0 && v == 0 && score.chords.iter().any(|c| c.measure == mi) {
+                let evs: &[Event] = if pi == 0 && v == 0 && (score.chords.iter().any(|c| c.measure == mi) || score.diagrams.iter().any(|d| d.measure == mi)) {
                     let mut owned = evs.to_vec();
                     // MuseScore ancla el cifrado a una nota: un acorde a mitad de nota larga se adelanta al inicio de la
                     // nota y, si caen varios en la misma, se queda el primero.
@@ -1065,6 +1065,14 @@ fn write_mscx(score: &Score) -> String {
                                 continue;
                             }
                             e.extras.insert(0, Extra { place: ExtraPlace::Before, xml: c.moved(-semitones, -steps).mscx_harmony(fifths) });
+                        }
+                    }
+                    // fret diagrams go in the same place, before the symbol
+                    for d in score.diagrams.iter().filter(|d| d.measure == mi) {
+                        if let Some(e) = owned.iter_mut().find(|e| e.start <= d.tick && d.tick < e.start + e.ticks) {
+                            if !e.extras.iter().any(|x| x.xml.starts_with("<FretDiagram>") && x.place == ExtraPlace::Before) {
+                                e.extras.insert(0, Extra { place: ExtraPlace::Before, xml: d.mscx() });
+                            }
                         }
                     }
                     with_chords = owned;

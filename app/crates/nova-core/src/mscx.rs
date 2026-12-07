@@ -863,6 +863,7 @@ pub fn import_mscx_styled(text: &str, style: Option<String>) -> Result<ImportRep
     // keyed by staff, kind, voice and start
     let mut line_adjusts: HashMap<(usize, SpannerKind, usize, usize, u32), Adjust> = Default::default();
     let mut harmony_chords: Vec<crate::chords::ChordMark> = Vec::new();
+    let mut diagrams: Vec<crate::diagrams::FretDiagram> = Vec::new();
     let mut capos = vec![0u8; staves.len()];
     let mut raw_staves: Vec<Vec<Vec<Vec<Raw>>>> = (0..staves.len()).map(|_| Vec::new()).collect(); // staff -> voice -> measure -> events
     let mut measure_extras: Vec<Vec<Vec<String>>> = (0..staves.len()).map(|_| Vec::new()).collect(); // staff -> measure -> fragments
@@ -1019,6 +1020,14 @@ pub fn import_mscx_styled(text: &str, style: Option<String>) -> Result<ImportRep
                             harmony_chords.push(crate::chords::ChordMark { measure: mi, tick: pos.max(0) as u32, root, quality, bass, manual: true, spelling: Some(spelling) });
                         }
                     }
+                    let native_diagram = si == 0 && vi == 0 && el.has_tag_name("FretDiagram") && crate::diagrams::FretDiagram::from_mscx(el, mi, pos.max(0) as u32).is_some();
+                    if native_diagram {
+                        diagrams.extend(crate::diagrams::FretDiagram::from_mscx(el, mi, pos.max(0) as u32));
+                        // MuseScore 4.6 keeps the chord symbol of a diagram inside it
+                        if let Some((root, quality, bass, spelling)) = el.children().find(|c| c.has_tag_name("Harmony")).and_then(harmony_of) {
+                            harmony_chords.push(crate::chords::ChordMark { measure: mi, tick: pos.max(0) as u32, root, quality, bass, manual: true, spelling: Some(spelling) });
+                        }
+                    }
                     // the capo the piece begins with belongs to the instrument; others stay as they came
                     if mi == 0 && pos == 0 {
                         if let Some(fret) = capo_of(el) {
@@ -1119,7 +1128,7 @@ pub fn import_mscx_styled(text: &str, style: Option<String>) -> Result<ImportRep
                         pending_stem = text_of(el, "StemDirection").and_then(|t| StemDir::from_name(&t));
                         native_hold = true;
                     }
-                    if preserve && plain_text.is_none() && !native_hold && !native_dyn && native_text.is_none() && !native_harmony && native_barline.is_none() && !VOICE_SKIP.contains(&el.tag_name().name()) && !(fretted && guitar_line(el).is_some()) && !el.has_tag_name("voice") {
+                    if preserve && plain_text.is_none() && !native_hold && !native_dyn && native_text.is_none() && !native_harmony && !native_diagram && native_barline.is_none() && !VOICE_SKIP.contains(&el.tag_name().name()) && !(fretted && guitar_line(el).is_some()) && !el.has_tag_name("voice") {
                         pending.push(Extra { place: ExtraPlace::Before, xml: src(el) });
                     }
                     match el.tag_name().name() {
@@ -1649,6 +1658,9 @@ pub fn import_mscx_styled(text: &str, style: Option<String>) -> Result<ImportRep
     harmony_chords.sort_by_key(|c| (c.measure, c.tick));
     harmony_chords.dedup_by_key(|c| (c.measure, c.tick));
     score.chords = harmony_chords;
+    diagrams.sort_by_key(|d| (d.measure, d.tick));
+    diagrams.dedup_by_key(|d| (d.measure, d.tick));
+    score.diagrams = diagrams;
     // the swing of the whole piece is in the style; texts change it from where they are
     if let Some(s) = style_text.as_deref().and_then(crate::swing::from_style) {
         swing_marks.entry((0, 0)).or_insert((s.unit, s.ratio));

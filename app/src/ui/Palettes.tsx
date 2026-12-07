@@ -50,7 +50,7 @@ export function Palettes(props: { registry: Registry; ctx: AppContext }) {
     { name: "Arpegios, trémolos y glissandos", ids: ids("fx.") },
     { name: "Calderones y respiraciones", ids: ids("mark.hold.") },
     { name: "Líneas", ids: ["mark.slur", "mark.crescendo", "mark.decrescendo", "mark.line.pedal", "mark.line.trill", "mark.volta1", "mark.volta2", "mark.remove"] },
-    { name: "Texto", ids: ["text.staff", "text.system", "text.expression", "text.rehearsal", "text.frame", "text.lyrics", "text.chord"] },
+    { name: "Texto", ids: ["text.staff", "text.system", "text.expression", "text.rehearsal", "text.frame", "text.lyrics", "text.chord", "text.diagram"] },
     { name: "Plicas y vigas", ids: ["stem.flip", "stem.up", "stem.down", "stem.auto", ...ids("beam.")] },
     { name: "Grupos irregulares", ids: ids("note.tuplet."), layout: "list" },
     { name: "Repeticiones y saltos", ids: ["mark.repeatStart", "mark.repeatEnd", "mark.volta1", "mark.volta2", "mark.segno", "mark.coda", "mark.toCoda", "mark.fine"] },

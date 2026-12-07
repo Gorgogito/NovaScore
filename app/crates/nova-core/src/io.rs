@@ -1025,7 +1025,7 @@ fn xml_pc(step: &str, alter: i64) -> Option<u8> {
 }
 
 /// `<harmony>` de un acorde; `offset` son ticks tras el inicio del evento donde se escribe.
-fn xml_harmony(c: &ChordMark, fifths: i8, offset: u32) -> String {
+fn xml_harmony(c: &ChordMark, fifths: i8, offset: u32, diagram: Option<&crate::diagrams::FretDiagram>) -> String {
     let (root, bass) = c.tpcs(fifths);
     let (rs, ra) = crate::chords::tpc_name(root);
     let mut h = String::from("      <harmony><root>");
@@ -1041,6 +1041,9 @@ fn xml_harmony(c: &ChordMark, fifths: i8, offset: u32) -> String {
             let _ = write!(h, "<bass-alter>{ba}</bass-alter>");
         }
         h.push_str("</bass>");
+    }
+    if let Some(d) = diagram {
+        h.push_str(&d.xml_frame());
     }
     if offset > 0 {
         let _ = write!(h, "<offset>{offset}</offset>");
@@ -1241,7 +1244,7 @@ pub fn export_musicxml(score: &Score) -> String {
                     let fifths = part.transpose_at(mi).map_or(score.key_at(mi), |t| t.written_fifths(score.key_at(mi)));
                     let (semitones, steps) = score.chord_shift(pi, mi);
                     for c in score.chords.iter().filter(|c| c.measure == mi && e.start <= c.tick && c.tick < e.start + e.ticks) {
-                        x.push_str(&xml_harmony(&c.moved(-semitones, -steps), fifths, c.tick - e.start));
+                        x.push_str(&xml_harmony(&c.moved(-semitones, -steps), fifths, c.tick - e.start, score.diagram_at(mi, c.tick)));
                     }
                 }
                 if v == 0 && ei == 0 && mi > 0 {
@@ -2015,6 +2018,7 @@ pub fn import_musicxml(text: &str) -> Result<ImportReport, String> {
     let mut file_beams: std::collections::HashMap<(usize, usize, usize, u32), String> = Default::default();
     // Cifrado (`<harmony>`) de la primera parte que lo trae: (compás, tick) → acorde.
     let mut harmony_chords: Vec<ChordMark> = Vec::new();
+    let mut harmony_diagrams: Vec<crate::diagrams::FretDiagram> = Vec::new();
     let mut harmony_part: Option<String> = None;
     let mut harmony_skipped = 0usize;
     // where the staves of each part start, for the part groups
@@ -2210,6 +2214,9 @@ pub fn import_musicxml(text: &str) -> Result<ImportReport, String> {
                                     let written = ChordMark { measure: mi, tick: (pos + off).max(0) as u32, root: pc(root), quality, bass: pc(bass), manual: true, spelling: Some([root as i8, bass as i8]) };
                                     let (semitones, steps) = part_tr.map_or((0, 0), |t| (t.chromatic as i32, 7 * t.chromatic as i32 - 12 * t.diatonic as i32));
                                     harmony_chords.push(written.moved(semitones, steps));
+                                    if let Some(d) = child_named(el, "frame").and_then(|f| crate::diagrams::FretDiagram::from_xml_frame(f, mi, written.tick)) {
+                                        harmony_diagrams.push(d);
+                                    }
                                 }
                                 // «none» y los rótulos de texto no son acordes; el resto (sus, aug…) no se reconocen
                                 (Some(_), None) if kind_text.as_deref().map_or(false, |k| k != "none" && k != "other") => harmony_skipped += 1,
@@ -2809,6 +2816,9 @@ pub fn import_musicxml(text: &str) -> Result<ImportReport, String> {
     harmony_chords.sort_by_key(|c| (c.measure, c.tick));
     harmony_chords.dedup_by_key(|c| (c.measure, c.tick));
     score.chords = harmony_chords;
+    harmony_diagrams.sort_by_key(|d| (d.measure, d.tick));
+    harmony_diagrams.dedup_by_key(|d| (d.measure, d.tick));
+    score.diagrams = harmony_diagrams;
     if harmony_skipped > 0 {
         warnings.push(format!("{harmony_skipped} acordes con una calidad no reconocida (suspendidos, aumentados…) no se importaron."));
     }

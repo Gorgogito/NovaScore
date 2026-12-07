@@ -36,7 +36,7 @@ export function buildMenus(registry: Registry): Menu[] {
         { label: "Líneas", items: ["mark.slur", "mark.crescendo", "mark.decrescendo", S, ...group("mark.line.")] },
         { label: "Repeticiones", items: ["mark.repeatStart", "mark.repeatEnd", "mark.volta1", "mark.volta2"] },
         { label: "Saltos", items: ["mark.segno", "mark.coda", "mark.toCoda", "mark.fine", S, ...group("mark.jump.")] },
-        { label: "Texto", items: ["text.staff", "text.system", "text.expression", "text.rehearsal", "text.frame", S, "text.lyrics", "text.chord"] },
+        { label: "Texto", items: ["text.staff", "text.system", "text.expression", "text.rehearsal", "text.frame", S, "text.lyrics", "text.chord", "text.diagram"] },
         "instrument.change",
         { label: "Plicas y vigas", items: ["stem.flip", "stem.up", "stem.down", "stem.auto", S, ...group("beam.")] },
         { label: "Notación cruzada", items: ["staff.up", "staff.down"] },

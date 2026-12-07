@@ -9,6 +9,7 @@ pub mod beats;
 pub mod assist;
 pub mod bars;
 pub mod chords;
+pub mod diagrams;
 pub mod clipboard;
 pub mod clefs;
 pub use clefs::ClefChange;
@@ -915,6 +916,9 @@ pub struct Score {
     /// Chord symbols shown above the first staff (each lasts until the next one).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub chords: Vec<chords::ChordMark>,
+    /// Guitar chord diagrams (fretboards) above the first staff.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub diagrams: Vec<diagrams::FretDiagram>,
     /// Which measure numbers are printed.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub numbering: Option<engraving::Numbering>,
@@ -1085,6 +1089,7 @@ impl Score {
             barlines: Vec::new(),
             ms_style: None,
             chords: Vec::new(),
+            diagrams: Vec::new(),
 
             numbering: None,
 
@@ -2310,6 +2315,7 @@ impl Score {
         // un acorde que queda fuera de su compás acortado ya no tiene dónde dibujarse
         let lens: Vec<u32> = (0..self.parts.first().map_or(0, |p| p.measures.len())).map(|i| self.measure_len(i)).collect();
         self.chords.retain(|c| lens.get(c.measure).map_or(false, |&l| c.tick < l));
+        self.diagrams.retain(|d| lens.get(d.measure).map_or(false, |&l| d.tick < l));
         self.trim_tempo_changes();
         self.trim_clef_changes();
     }

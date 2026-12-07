@@ -24,6 +24,22 @@ export function createTextEntry(ed: Editor) {
     }
   };
 
+  // ---- chord diagrams ----------------------------------------------------------
+  const [diagramEdit, setDiagramEdit] = createSignal<{ measure: number; tick: number; text: string; x: number; y: number } | null>(null);
+  const diagramText = (frets: number[]) => (frets.some((f) => f > 9) ? frets.map((f) => (f < 0 ? "x" : f)).join(",") : frets.map((f) => (f < 0 ? "x" : f)).join(""));
+  const openDiagramEditor = (measure: number, tick: number, x = 260, y = 230) => {
+    const cur = score()?.diagrams?.find((d) => d.measure === measure && d.tick === tick);
+    setDiagramEdit({ measure, tick, text: cur ? diagramText(cur.frets) : "auto", x, y });
+  };
+  const commitDiagram = async (text: string) => {
+    const e = diagramEdit();
+    if (!e) return;
+    if (await run(api.setFretDiagram(e.measure, e.tick, text))) {
+      setDiagramEdit(null);
+      setStatus(text.trim() ? `Diagrama puesto en el compás ${e.measure + 1}.` : `Diagrama del compás ${e.measure + 1} quitado.`);
+    }
+  };
+
   // ---- lyrics -----------------------------------------------------------------
   /** Una sílaba por nota; Espacio avanza, «-» avanza uniendo con guion, Retroceso vuelve atrás. */
   const [lyricEdit, setLyricEdit] = createSignal<{ verse: number; text: string } | null>(null);
@@ -151,6 +167,7 @@ export function createTextEntry(ed: Editor) {
 
   return {
     chordEdit, setChordEdit, openChordEditor, commitChord,
+    diagramEdit, setDiagramEdit, openDiagramEditor, commitDiagram,
     lyricEdit, setLyricEdit, startLyrics, lyricCommit, lyricUnderscore, lyricClearExtend, lyricBack,
     textEdit, setTextEdit, openTextEditor, commitText,
   };

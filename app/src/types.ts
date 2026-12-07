@@ -327,8 +327,19 @@ export interface Score {
   parts: Part[];
   /** Chord symbols above the first staff; each lasts until the next one. */
   chords?: ChordMark[];
+  /** Guitar chord diagrams above the first staff. */
+  diagrams?: FretDiagram[];
   numbering?: Numbering;
   page?: PageSetup;
+}
+
+/** Fretboard diagram: one fret per string from the lowest (-1 muted, 0 open); `base` is the first fret drawn. */
+export interface FretDiagram {
+  measure: number;
+  tick: number;
+  frets: number[];
+  base?: number;
+  barre?: { fret: number; from: number; to: number };
 }
 
 export interface ChordMark {

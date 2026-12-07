@@ -10,6 +10,7 @@ export const JOINED_GAP = 40;
 const SYSTEM_GAP = 70;
 /** Extra space between systems when chord symbols are drawn above the first staff. */
 const CHORD_GAP = 30;
+const DIAGRAM_GAP = 40;
 /** Height of one verse line of lyrics, and the approximate width of one lyric character. */
 export const LYRIC_LINE = 14;
 export const LYRIC_CHAR_W = 6.2;
@@ -425,6 +426,7 @@ export function layoutScore(score: Score, width?: number, opts: LayoutOptions = 
       return [me.events, ...(me.voices ?? [])].every((evs) => evs.every((e) => e.kind === "rest" && !e.text && !e.system_text && !e.expression && !e.dynamic && !e.lyrics?.length && !e.articulations?.length && !e.fermata && !e.breath));
     }) &&
     !(score.chords ?? []).some((c) => c.measure === m) &&
+    !(score.diagrams ?? []).some((c) => c.measure === m) &&
     !(score.measure_lengths ?? []).some((c) => c.measure === m) &&
     !(score.barlines ?? []).some((c) => c.measure === m || c.measure === m - 1) &&
     !(score.tempo_changes ?? []).some((c) => !c.hidden && c.measure === m) &&
@@ -516,9 +518,9 @@ export function layoutScore(score: Score, width?: number, opts: LayoutOptions = 
   const systems: LSystem[] = [];
   // rehearsal marks and system texts need a line of their own above the system
   const headed = score.parts.some((p) => p.measures.some((m) => m.rehearsal || [m.events, ...(m.voices ?? [])].some((evs) => evs.some((e) => e.system_text))));
-  const sysGap = SYSTEM_GAP + (score.chords?.length ? CHORD_GAP : 0) + (headed ? 18 : 0) + lyricGap;
+  const sysGap = SYSTEM_GAP + (score.chords?.length ? CHORD_GAP : 0) + (score.diagrams?.length ? DIAGRAM_GAP : 0) + (headed ? 18 : 0) + lyricGap;
   let framed = 0;
-  let used_height = 0;
+  let used_height = score.diagrams?.length ? DIAGRAM_GAP : 0;
   lines.forEach((line, li) => {
     const boxed = score.parts[0]?.measures[line[0].index]?.frame;
     const frame = boxed && { measure: line[0].index, height: boxed.height, text: boxed.text };

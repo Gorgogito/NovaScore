@@ -206,6 +206,7 @@ export const api = {
   removeTempo: (measure: number, tick: number) => invoke<Score>("remove_tempo", { measure, tick }),
   detectChords: () => invoke<Score>("detect_chords"),
   setChord: (measure: number, tick: number, text: string, view: number | null) => invoke<Score>("set_chord", { measure, tick, text, view }),
+  setFretDiagram: (measure: number, tick: number, text: string) => invoke<Score>("set_fret_diagram", { measure, tick, text }),
   clearChords: () => invoke<Score>("clear_chords"),
   undo: () => invoke<Score>("undo"),
   redo: () => invoke<Score>("redo"),

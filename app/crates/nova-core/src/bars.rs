@@ -54,6 +54,7 @@ impl Score {
         self.swing.iter_mut().filter(|c| (c.measure, c.tick) != (0, 0)).for_each(|c| shift(&mut c.measure));
         self.barlines.iter_mut().for_each(|c| shift(&mut c.measure));
         self.chords.iter_mut().for_each(|c| shift(&mut c.measure));
+        self.diagrams.iter_mut().for_each(|d| shift(&mut d.measure));
         for p in &mut self.parts {
             p.clef_changes.iter_mut().for_each(|c| shift(&mut c.measure));
             p.instrument_changes.iter_mut().for_each(|c| shift(&mut c.measure));
@@ -123,6 +124,8 @@ impl Score {
         self.barlines.iter_mut().for_each(|c| up(&mut c.measure));
         self.chords.retain(|c| !gone(c.measure));
         self.chords.iter_mut().for_each(|c| up(&mut c.measure));
+        self.diagrams.retain(|d| !gone(d.measure));
+        self.diagrams.iter_mut().for_each(|d| up(&mut d.measure));
         self.tempo_changes.retain(|c| !gone(c.measure));
         self.tempo_changes.iter_mut().for_each(|c| up(&mut c.measure));
         for p in &mut self.parts {
